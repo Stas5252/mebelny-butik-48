@@ -54,7 +54,8 @@
   const worktopHeight = 888;
   function blockingFeatures(s,kind) {
     const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,worktopHeight];
-    return features(s).filter(f => f.sill < top && f.sill+f.height > bottom)
+    return features(s).filter(f => !(kind === 'lower' && f.type === 'window' && f.legacyLow) &&
+      f.sill < top && f.sill+f.height > bottom)
       .map(f => featureBox(s,f,f.type === 'window' ? 1 : undefined));
   }
   const catalog = {
@@ -282,18 +283,32 @@
     if (Array.isArray(savedFeatures)) {
       for (const saved of savedFeatures.slice(0,12)) {
         const candidates = legacyProject && saved.type === 'window' ? [saved,{...defaults[0],automatic:false}] : [saved];
-        const f = candidates.find(candidate => {
+        let f;
+        for (const candidate of candidates) {
           const next = {...s,features:[...s.features,candidate]};
-          return validFeatures(next) && s.modules.every(m =>
-            gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b));
-        });
+          if (!validFeatures(next)) continue;
+          const blocked = (project) => s.modules.filter(m =>
+            !gaps(project,m).some(([a,b]) => m.start >= a && m.start <= b));
+          const conflicts = blocked(next);
+          if (!conflicts.length) {f = candidate; break;}
+          if (candidate.type === 'window' && candidate.sill < worktopHeight &&
+              conflicts.every(m => category(m) === 'lower')) {
+            const raised = {...candidate,sill:worktopHeight,automatic:false};
+            next.features[next.features.length-1] = raised;
+            if (validFeatures(next) && !blocked(next).length) {f = raised; break;}
+            const legacyWindow = {...candidate,legacyLow:true,automatic:false};
+            next.features[next.features.length-1] = legacyWindow;
+            if (!blocked(next).length) {f = legacyWindow; break;}
+          }
+        }
         if (!f) continue;
         const {type,wall,start,width,height,sill,depth} = f;
         const matches = (item) => ['type','wall','start','width','height','sill','depth'].every(k => f[k] === item[k]);
         const matchesDefault = defaults.some(matches);
         const automatic = f.automatic === true ? matchesDefault || !legacy.some(matches) :
           f.automatic === undefined && matchesDefault;
-        s.features.push({type,wall,start,width,height,sill,depth,...(automatic || f.automatic !== undefined ? {automatic} : {})});
+        s.features.push({type,wall,start,width,height,sill,depth,...(automatic || f.automatic !== undefined ? {automatic} : {}),
+          ...(f.legacyLow === true ? {legacyLow:true} : {})});
       }
     }
     for (const item of furniture) {
@@ -318,8 +333,8 @@
     }) : []) : modules;
     return restore({layout,width,depth,height,finish,legacyIslandTop,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
-      const [type,wall,start,width,height,sill,depth,automatic] = f;
-      return {type,wall,start,width,height,sill,depth,automatic};
+      const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
+      return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
     }) : room ?? undefined,modules:parts.map(([id,type,row,start,width]) =>
       ({id,type,row,start,width}))});
   }
@@ -601,7 +616,7 @@
     $('add-feature').disabled = features(state).length >= 12;
   }
   function changeFeature(index,change) {
-    const list = features(state).map((f,i) => i === index ? {...f,...change,automatic:false} : f);
+    const list = features(state).map((f,i) => i === index ? {...f,...change,automatic:false,legacyLow:false} : f);
     if (list[index]?.type === 'window' && list[index].sill < worktopHeight && state.modules.some(m =>
       category(m) === 'lower' && !gaps({...state,features:list},m).some(([a,b]) => m.start >= a && m.start <= b))) {
       renderEditor();
@@ -974,7 +989,8 @@
     const {layout,width,depth,height,finish,modules} = state;
     const data = [layout,width,depth,height,finish,modules.map(({id,type,row,start,width}) =>
       [id.toString(36),type,row,start.toString(36),width.toString(36)].join(',')).join(';')];
-    data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth,automatic}) => [type,wall,start,width,height,sill,depth,!!automatic]));
+    data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth,automatic,legacyLow}) =>
+      [type,wall,start,width,height,sill,depth,!!automatic,...(legacyLow ? [true] : [])]));
     if (state.legacyIslandTop) data.push(true);
     url.hash = 'project='+shareCode(data);
     return url.href;

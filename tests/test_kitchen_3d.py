@@ -758,6 +758,23 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#editor-message')).to_contain_text('Окно перекрывает нижний модуль')
         context.close()
 
+    def test_restore_keeps_low_windows_above_saved_base_cabinets(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        for height, sill in [(500, 888), (1700, 270)]:
+            project = {'layout': 'line', 'width': 4250, 'depth': 3000, 'height': 2400,
+                       'modules': [{'id': 1, 'type': 'sink', 'row': 'back', 'start': 1200, 'width': 600}],
+                       'features': [{'type': 'window', 'wall': 'back', 'start': 1200, 'width': 900,
+                                     'sill': 270, 'height': height, 'depth': 0}]}
+            code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+            page.goto(f'{page.url}?project={code}')
+            for _ in range(2):
+                expect(page.locator('#plan [data-room-feature=window]')).to_have_count(1)
+                expect(page.locator('#feature-0-sill')).to_have_value(str(sill))
+                expect(page.locator('#plan [data-module="1"] rect').first).to_have_attribute('x', '1208')
+                page.reload()
+        context.close()
+
     def test_restore_drops_conflicting_features_without_moving_cabinets(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
