@@ -420,19 +420,20 @@
   const undo = [];
   const redo = [];
   const current = () => state.modules.find((m) => m.id === selected);
-  function dragPosition(m, from, delta) {
+  function dragPosition(m, from, delta, snap = true) {
     const ranges = gaps(state,m);
     const containsStart = ([a,b]) => from >= a && from <= b;
     const range = ranges.find(containsStart);
     const desired = from+delta;
-    if (range) return snapInGap(rows(state)[m.row],range,desired);
+    const position = bounds => snap ? snapInGap(rows(state)[m.row],bounds,desired) : clamp(desired,...bounds);
+    if (range) return position(range);
     // Only allow escape from a saved low window, never through another cabinet.
     const available = gaps(state,m,true).find(containsStart);
     if (!available) return from;
     const clear = ranges.filter(([a,b]) => a >= available[0] && b <= available[1]);
     const exit = delta > 0 ? clear.find(([a]) => a > from) : clear.reverse().find(([,b]) => b < from);
     if (!exit || (delta > 0 ? desired < exit[0] : desired > exit[1])) return from;
-    return snapInGap(rows(state)[m.row],exit,desired);
+    return position(exit);
   }
   function save() {
     try {
@@ -615,6 +616,10 @@
   function deleteSelected() {
     commit({...state,modules:state.modules.filter((m) => m.id !== selected)});
   }
+  function nudge(delta) {
+    const m = current();
+    if (m) edit({},dragPosition(m,m.start,delta,false));
+  }
   function edit(change, desired) {
     if (!current()) return;
     const next = copy(state);
@@ -625,7 +630,7 @@
       announce('Для острова нужна высота 888 мм и глубина 600 мм.');
       return;
     }
-    const pos = locate(next,m,desired ?? m.start);
+    const pos = desired ?? locate(next,m,m.start);
     if (pos === null) {
       renderEditor();
       announce('В этом ряду не хватает места.');
@@ -1147,7 +1152,7 @@
       const id = Number(target.dataset.module);
       select(id,e.key === 'Enter' || e.key === ' ');
       if (e.key.startsWith('Arrow')) {
-        edit({},current().start+(['ArrowLeft','ArrowUp'].includes(e.key) ? -50 : 50));
+        nudge(['ArrowLeft','ArrowUp'].includes(e.key) ? -50 : 50);
         svg.querySelector('[data-module="'+id+'"]')?.focus();
       }
     });
@@ -1628,8 +1633,8 @@
     $('module-width').addEventListener('change',(e) => edit({width:Number(e.target.value)}));
     $('size-form').addEventListener('submit',applySizes);
     $('module-wall').addEventListener('change',(e) => edit({row:e.target.value}));
-    $('move-back').addEventListener('click',() => edit({},current().start-50));
-    $('move-next').addEventListener('click',() => edit({},current().start+50));
+    $('move-back').addEventListener('click',() => nudge(-50));
+    $('move-next').addEventListener('click',() => nudge(50));
     $('remove').addEventListener('click',deleteSelected);
     $('quick-remove').addEventListener('click',deleteSelected);
     $('quick-less').addEventListener('click',() => stepWidth(-1));

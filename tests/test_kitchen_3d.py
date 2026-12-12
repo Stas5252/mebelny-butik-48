@@ -159,6 +159,26 @@ class KitchenPlannerTests(unittest.TestCase):
         shared.close()
         context.close()
 
+    def test_nudge_preserves_millimetre_offset_and_stops_at_neighbour(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = dict(layout='line', width=3000, depth=3000, height=2700, features=[], modules=[
+            dict(type='base', id=1, row='back', start=1371, width=600),
+            dict(type='base', id=2, row='back', start=2040, width=600)])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        module = page.locator('#plan [data-module="1"]')
+        module.press('Enter')
+        page.locator('#move-next').click()
+        expect(page.locator('#exact-start')).to_have_value('1421')
+        page.locator('#move-back').click()
+        expect(page.locator('#exact-start')).to_have_value('1371')
+        module.press('ArrowRight')
+        expect(page.locator('#exact-start')).to_have_value('1421')
+        module.press('ArrowRight')
+        expect(page.locator('#exact-start')).to_have_value('1440')
+        context.close()
+
     def test_shallow_base_and_deeper_upper_are_both_draggable(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
