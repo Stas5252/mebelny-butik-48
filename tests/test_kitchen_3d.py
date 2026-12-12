@@ -583,6 +583,27 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#print-plan')).to_contain_text('Фартук: Стекло')
         context.close()
 
+    def test_landscape_fullscreen_keeps_quick_actions_above_dock(self):
+        context = self.browser.new_context(viewport={'width': 667, 'height': 375}, has_touch=True)
+        page = self.open_planner(context)
+        page.locator('#dismiss-hint').tap()
+        page.locator('#view3d').tap()
+        page.locator('#fullscreen').tap()
+        expect(page.locator('#fullscreen')).to_have_attribute('aria-pressed', 'true')
+        page.locator('#view2d').tap()
+        module = page.locator('#plan [data-module="5"]').bounding_box()
+        x, y = module['x']+module['width']/2, module['y']+module['height']/2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x+15, y)
+        page.mouse.up()
+        copy = page.locator('#quick-copy')
+        expect(copy).to_be_in_viewport(ratio=1)
+        copy.tap(trial=True, timeout=3000)
+        box = copy.bounding_box()
+        self.assertLessEqual(box['y']+box['height'], page.locator('.dock').bounding_box()['y'])
+        context.close()
+
     def test_short_phone_touch_drag_and_odd_wall_grid(self):
         context = self.browser.new_context(viewport={'width': 375, 'height': 560},
                                            is_mobile=True, has_touch=True)
