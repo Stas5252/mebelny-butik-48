@@ -52,7 +52,10 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (!event.isPrimary || event.button !== 0 || pointer) return;
     const hit = pick(event);
     if (!hit) {edit.deselect();return;}
-    const plane = new T.Plane(new T.Vector3(0,1,0),-hit.point.y);
+    const direction = ray.ray.direction;
+    const normal = direction.clone().addScaledVector(hit.axis,-direction.dot(hit.axis));
+    if (normal.lengthSq() < .015**2) return;
+    const plane = new T.Plane().setFromNormalAndCoplanarPoint(normal.normalize(),hit.point);
     pointer = {id:event.pointerId,x:event.clientX,y:event.clientY,plane,origin:hit.point,direction:hit.axis,offset:0};
     controls.enabled = false;
     canvas.setPointerCapture(event.pointerId);
@@ -63,7 +66,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (pointer?.id !== event.pointerId) return;
     if (!pointer.moved && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y) < 6) return;
     const line = pointerRay(event);
-    if (Math.abs(line.direction.y) < .015) return;
+    if (Math.abs(line.direction.dot(pointer.plane.normal)) < .015) return;
     const point = line.intersectPlane(pointer.plane,new T.Vector3());
     if (!point) return;
     pointer.moved = true;

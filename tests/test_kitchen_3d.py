@@ -377,6 +377,44 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(page.locator('#plan').evaluate('el => getComputedStyle(el).touchAction'), 'none')
         context.close()
 
+    def test_front_view_drags_upper_cabinet_at_camera_height(self):
+        context = self.browser.new_context(viewport={'width': 1200, 'height': 900})
+        page = self.open_planner(context)
+        project = {'layout': 'line', 'width': 3600, 'depth': 3000, 'height': 2700,
+                   'modules': [{'id': 1, 'type': 'cabinet', 'row': 'back', 'start': 1200, 'width': 600}]}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.locator('#dismiss-hint').click()
+        page.evaluate("""() => {
+            const Renderer = THREE.WebGLRenderer;
+            THREE.WebGLRenderer = function (...args) {
+                const renderer = new Renderer(...args);
+                const render = renderer.render;
+                renderer.render = function(scene, camera) {
+                    if (camera.isPerspectiveCamera && scene.environment) {
+                        window.frontPoints = () => [1.5, 2.1].map(x => {
+                            const b = renderer.domElement.getBoundingClientRect();
+                            const p = new THREE.Vector3(x,camera.position.y,.34).project(camera);
+                            return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
+                        });
+                    }
+                    return render.call(renderer,scene,camera);
+                };
+                return renderer;
+            };
+        }""")
+        page.locator('#view3d').click(timeout=75000)
+        page.wait_for_function('window.frontPoints', timeout=75000)
+        page.locator('[data-camera=front]').click()
+        start, end = page.evaluate('frontPoints()')
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*end, steps=5)
+        page.mouse.up()
+        page.wait_for_function("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
+            .modules[0].start === 1800""")
+        context.close()
+
     def test_estimate_omits_unfitted_parts(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
