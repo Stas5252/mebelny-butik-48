@@ -725,6 +725,12 @@ class KitchenPlannerTests(unittest.TestCase):
             page.locator(f'[data-add={module}]').click()
         starts = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules.map(m => m.start)")
         self.assertEqual(starts, [0, 900, 1500])
+        window = page.locator('#plan [data-room-feature=window]')
+        self.assertTrue(window.evaluate("""el => Boolean(
+            document.querySelector('#plan [data-module="1"]').compareDocumentPosition(el)
+                & Node.DOCUMENT_POSITION_FOLLOWING
+        )"""))
+        expect(window).to_have_attribute('pointer-events', 'none')
         context.close()
 
     def test_low_window_blocks_base_cabinets_and_worktop(self):

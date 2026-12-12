@@ -750,6 +750,7 @@
       if (length !== state.depth) svg.append(text(x,length/2,mm.format(length)+' мм',
         {transform:`rotate(-90 ${x} ${length/2})`,'font-size':100}));
     }
+    const openings = [];
     for (const f of features(state)) {
       const b = featureBox(state,f,f.depth || 80);
       const g = shape('g',{'data-room-feature':f.type});
@@ -759,7 +760,10 @@
           f.wall === 'back' ? -48 : f.wall === 'front' ? state.depth+48 : b.z+b.d/2,
           f.width+(f.depth ? ' × '+f.depth : ''),{'font-size':80,'paint-order':'stroke',stroke:'#fff','stroke-width':12,
             ...(['left','right'].includes(f.wall) ? {transform:`rotate(-90 ${f.wall === 'left' ? -65 : state.width+65} ${b.z+b.d/2})`} : {})}));
-      svg.append(g);
+      if (f.type === 'window' || f.type === 'door') {
+        g.setAttribute('pointer-events','none');
+        openings.push(g);
+      } else svg.append(g);
     }
     for (const {x,z} of cornerUnits(state)) {
       const unit = shape('g',{'data-corner-unit':'','aria-label':cornerName});
@@ -782,6 +786,7 @@
       g.append(text(horizontal ? b.x+b.w/2 : b.x+b.w*.73,horizontal ? b.z+b.d*.82 : b.z+b.d/2+130,String(m.width),{'font-size':69,'pointer-events':'none',fill:'#28231c',stroke:'#fffbeb','stroke-width':13,'paint-order':'stroke'}));
       svg.append(g);
     }
+    svg.append(...openings);
   }
   function planPoint(e) {
     const svg = $('plan');
