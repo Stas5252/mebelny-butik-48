@@ -51,6 +51,7 @@ button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:
 .quick-edit button{padding-inline:8px}
 .quick-edit select{width:auto;max-width:185px;margin:0;font-size:13px}
 #plan,#scene,#scene canvas{width:100%;height:100%;display:block}
+#plan{-webkit-user-select:none;user-select:none}
 #plan [data-module]{touch-action:none;cursor:grab}
 #plan [data-module]:active{cursor:grabbing}
 .viewport,#plan,#scene,#scene canvas{touch-action:none}

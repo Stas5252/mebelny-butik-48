@@ -1068,6 +1068,11 @@
       $('view3d').disabled = true;
     },{
       deselect,
+      cameraChanged(preset) {
+        const tools = $('camera-tools');
+        tools.querySelector('[data-camera][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+        if (preset) tools.querySelector(`[data-camera="${preset}"]`).setAttribute('aria-pressed','true');
+      },
       start(id) {
         const m = state.modules.find((item) => item.id === id);
         if (!m) return;
@@ -1552,7 +1557,6 @@
       if (!view || !button) return;
       if (button.dataset.motion) view.moveCamera(button.dataset.motion);
       else view.setCamera(button.dataset.camera);
-      for (const b of $('camera-tools').querySelectorAll('[data-camera]')) b.setAttribute('aria-pressed',String(b === button));
     });
     $('undo').addEventListener('click',() => {
       if (!undo.length) return;

@@ -98,6 +98,8 @@ class KitchenPlannerTests(unittest.TestCase):
         page.mouse.move(*start)
         page.mouse.down()
         page.mouse.move(*end, steps=4)
+        self.assertEqual(page.evaluate('getSelection().toString()'), '')
+        expect(page.locator('#plan')).to_have_css('user-select', 'none')
         page.mouse.up()
         wall = page.locator('[data-room-feature=partition] rect')
         expect(wall).to_have_attribute('width', '900')
@@ -637,6 +639,24 @@ class KitchenPlannerTests(unittest.TestCase):
         copy.tap(trial=True, timeout=3000)
         box = copy.bounding_box()
         self.assertLessEqual(box['y']+box['height'], page.locator('.dock').bounding_box()['y'])
+        context.close()
+
+    def test_phone_camera_gestures_clear_preset(self):
+        context = self.browser.new_context(viewport={'width': 390, 'height': 844},
+                                           is_mobile=True, has_touch=True)
+        page = self.open_planner(context, first_visit=True)
+        page.locator('#dismiss-hint').tap()
+        bounds = page.locator('#scene canvas').bounding_box()
+        cdp = context.new_cdp_session(page)
+        studio = page.locator('[data-camera=studio]')
+        for start, end in [([100], [190]), ([100, 220], [60, 270])]:
+            expect(studio).to_have_attribute('aria-pressed', 'true')
+            for action, xs in [('touchStart', start), ('touchMove', end), ('touchEnd', [])]:
+                points = [{'id': i, 'x': bounds['x']+x, 'y': bounds['y']+45} for i, x in enumerate(xs)]
+                cdp.send('Input.dispatchTouchEvent', {'type': action, 'touchPoints': points})
+            expect(studio).to_have_attribute('aria-pressed', 'false')
+            studio.tap()
+            expect(studio).to_have_attribute('aria-pressed', 'true')
         context.close()
 
     def test_short_phone_touch_drag_and_odd_wall_grid(self):

@@ -228,7 +228,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     dirty = true;
     if (!frame) frame = requestAnimationFrame(animate);
   }
-  controls.addEventListener('change',() => {moving = true;schedule();});
+  controls.addEventListener('change',() => {edit.cameraChanged();moving = true;schedule();});
   controls.addEventListener('start',() => {autoFrame = false;});
   function invalidate() {resize();schedule();}
   function resize() {
@@ -259,6 +259,12 @@ window.createKitchenScene = function (host, onLost, edit) {
     invalidate();
   }
   function setCamera(next, aspect = host.parentElement.clientWidth/Math.max(1,host.parentElement.clientHeight)) {
+    // Clear any residual orbit momentum before applying an exact preset.
+    if (moving) {
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = true;
+    }
     preset = next;
     const [w,d,layout] = dims;
     const zoom = Math.max(1,1.15/Math.max(.65,aspect));
@@ -289,7 +295,9 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
       camera.position.sub(controls.target).setLength(radius).add(controls.target);
     }
-    controls.update();invalidate();
+    controls.update();
+    edit.cameraChanged(next);
+    invalidate();
   }
   function build(s, parts, palette, selected, corners) {
     hits.length = 0;
