@@ -47,7 +47,7 @@
       {id:12,type:'cabinet',row:'back',start:3000,width:600}
     ]
   };
-  const own = (obj, name) => Object.prototype.hasOwnProperty.call(obj, name);
+  const own = (obj, name) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(obj, name);
   function rows(s) {
     const result = {back:{x:0,z:0,axis:'x',start:s.layout === 'corner' || s.layout === 'u' ? 600 : 0,end:s.width - (s.layout === 'u' ? 600 : 0)}};
     if (s.layout === 'corner' || s.layout === 'u') result.left = {x:0,z:0,axis:'z',start:600,end:s.depth};
@@ -97,7 +97,7 @@
     return best;
   }
   function restore(raw) {
-    if (!raw || !own(layouts,raw.layout) || !raw.finish || !Array.isArray(raw.modules) || raw.modules.length > 48) return null;
+    if (!raw || !own(layouts,raw.layout) || !Array.isArray(raw.modules) || raw.modules.length > 48) return null;
     const s = {layout:raw.layout,finish:{},modules:[]};
     for (const [k,[min,max]] of Object.entries(constraints)) {
       if (!Number.isInteger(raw[k]) || raw[k] < min || raw[k] > max) return null;
@@ -105,9 +105,8 @@
     }
     if (s.layout === 'island' && !canIsland(s)) return null;
     for (const [k,options] of Object.entries({...finishes,color:colors})) {
-      const value = raw.finish[k] === undefined ? {floor:'oak','upper-facade':'same'}[k] : raw.finish[k];
-      if (!own(options,value)) return null;
-      s.finish[k] = value;
+      const value = raw.finish?.[k];
+      s.finish[k] = own(options,value) ? value : k === 'upper-facade' ? 'same' : initial.finish[k];
     }
     for (const m of raw.modules) {
       if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || s.modules.some((item) => item.id === m.id) ||
@@ -127,7 +126,7 @@
     return restore({layout,width,depth,height,finish,modules:modules.map(([id,type,row,start,width]) =>
       ({id,type,row,start,width}))});
   }
-  function load() {
+  function renderInitialProject() {
     const url = new URL(location.href);
     const fragment = new URLSearchParams(url.hash.slice(1));
     const code = fragment.get('project') || url.searchParams.get('project');
@@ -135,24 +134,29 @@
       try {
         const imported = code.length < 10000 && decodeProject(code);
         if (imported) {
-          try {
-            localStorage.setItem(key,JSON.stringify(imported));
+          state = imported;
+          render();
+          if (save()) {
             if (fragment.has('project')) {
               fragment.delete('project');
               url.hash = fragment.toString();
             }
             url.searchParams.delete('project');
-            history.replaceState(history.state,'',url);
-          } catch (_) {}
-          return imported;
+            try { history.replaceState(history.state,'',url); } catch (_) {}
+          }
+          return;
         }
       } catch (_) {}
       $('project-status').textContent = 'Не удалось открыть проект по этой ссылке. Показан сохранённый проект или пример.';
     }
+    state = loadDraft();
+    render();
+  }
+  function loadDraft() {
     try { return restore(JSON.parse(localStorage.getItem(key))) || copy(initial); }
     catch (_) { return copy(initial); }
   }
-  let state = load();
+  let state;
   let selected = null;
   let addWall = 'back';
   let drag = null;
@@ -163,8 +167,13 @@
   const undo = [];
   const current = () => state.modules.find((m) => m.id === selected);
   function save() {
-    try { localStorage.setItem(key,JSON.stringify(state)); }
-    catch (_) { $('project-status').textContent = 'Не удалось сохранить проект в браузере. Скопируйте ссылку, чтобы сохранить проект.'; }
+    try {
+      localStorage.setItem(key,JSON.stringify(state));
+      return true;
+    } catch (_) {
+      $('project-status').textContent = 'Не удалось сохранить проект в браузере. Скопируйте ссылку, чтобы сохранить проект.';
+      return false;
+    }
   }
   function announce(message) { $('editor-message').textContent = message; }
   function commit(next, before = state) {
@@ -173,8 +182,8 @@
     if (undo.length > 50) undo.shift();
     state = next;
     announce('');
-    save();
     render();
+    save();
   }
   function reflow(next) {
     const list = next.modules;
@@ -661,7 +670,7 @@
       } else changeRoom({[k]:Math.round(n)});
     });
     for (const [k,items] of Object.entries(finishes)) {
-      options($(k),Object.entries(items).map(([id,item]) => [id,item[0]]),state.finish[k]);
+      options($(k),Object.entries(items).map(([id,item]) => [id,item[0]]),initial.finish[k]);
       $(k).addEventListener('change',(e) => commit({...state,finish:{...state.finish,[k]:e.target.value}}));
     }
     $('colors').replaceChildren(...Object.entries(colors).map(([id,[label,color]]) => {
@@ -712,11 +721,11 @@
       if (!undo.length) return;
       state = undo.pop();
       announce('Последнее изменение отменено.');
-      save();
       render();
+      save();
     });
     installDrag();
-    render();
+    renderInitialProject();
     installProjectActions();
     installLead();
   }

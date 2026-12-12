@@ -72,6 +72,48 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#estimate-body .spec')).to_contain_text('модулей: 0')
         context.close()
 
+    def test_invalid_share_finishes_default_and_failed_import_preserves_draft(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        url = page.url
+        key = 'mb48-kitchen-project-v1'
+        project = {
+            'layout': 'line', 'width': 4200, 'depth': 3000, 'height': 2700, 'modules': [],
+            'finish': {'color': ['blue'], 'facade': 42, 'upper-facade': ['ivory'],
+                       'worktop': 'not-a-finish', 'handles': 'black', 'plinth': None, 'floor': {}},
+        }
+
+        def share():
+            code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+            return f'{url}?project={code}'
+
+        page.goto(share())
+        expect(page.locator('#estimate-body .spec')).to_contain_text('4200')
+        self.assertEqual(page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).finish', key),
+                         {'color': 'sage', 'facade': 'enamel', 'upper-facade': 'same',
+                          'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak'})
+        saved = page.evaluate('(key) => localStorage.getItem(key)', key)
+        project['layout'] = ['line']
+        page.goto(share())
+        expect(page.locator('#project-status')).to_contain_text('Не удалось открыть проект')
+        self.assertEqual(page.evaluate('(key) => localStorage.getItem(key)', key), saved)
+
+        project['layout'] = 'line'
+        project['width'] = 4800
+        page.add_init_script("""(() => {
+            const set = Element.prototype.setAttribute;
+            Element.prototype.setAttribute = function (name, value) {
+                if (this.id === 'plan' && name === 'viewBox' && value === '-280 -320 5360 3640')
+                    throw new Error('Simulated render failure');
+                return set.call(this, name, value);
+            };
+        })()""")
+        page.goto(share())
+        expect(page.locator('#project-status')).to_contain_text('Не удалось открыть проект')
+        expect(page.locator('#estimate-body .spec')).to_contain_text('4200')
+        self.assertEqual(page.evaluate('(key) => localStorage.getItem(key)', key), saved)
+        context.close()
+
     def test_imported_draft_and_large_lead_keep_project(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
