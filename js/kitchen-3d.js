@@ -165,7 +165,7 @@
   }
   function restore(raw) {
     if (!raw || !own(layouts,raw.layout) || !Array.isArray(raw.modules) || raw.modules.length > 48) return null;
-    const s = {layout:raw.layout,finish:{},modules:[]};
+    const s = {layout:raw.layout,finish:{},modules:[],features:[]};
     for (const [k,[min,max]] of Object.entries(constraints)) {
       if (!Number.isInteger(raw[k]) || raw[k] < min || raw[k] > max) return null;
       s[k] = raw[k];
@@ -176,12 +176,6 @@
         Number.isInteger(raw.walls[k]) && raw.walls[k] >= 900 && raw.walls[k] <= s.depth)) return null;
       s.walls = Object.fromEntries(['left','right'].filter(k => raw.walls[k] != null).map(k => [k,raw.walls[k]]));
     }
-    if (raw.features !== undefined) {
-      if (!Array.isArray(raw.features)) return null;
-      s.features = raw.features;
-      if (!validFeatures(s)) return null;
-      s.features = s.features.map(({type,wall,start,width,height,sill,depth}) => ({type,wall,start,width,height,sill,depth}));
-    }
     for (const [k,options] of Object.entries({...finishes,color:colors})) {
       const value = raw.finish?.[k];
       s.finish[k] = own(options,value) ? value : k === 'upper-facade' ? 'same' : initial.finish[k];
@@ -189,15 +183,23 @@
     for (const m of raw.modules) {
       if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || s.modules.some((item) => item.id === m.id) ||
           !own(catalog,m.type) || !own(rows(s),m.row) || !catalog[m.type][2].includes(m.width) ||
-          !Number.isInteger(m.start) || !gaps(raw.features === undefined ? {...s,features:[]} : s,m)
-            .some(([a,b]) => m.start >= a && m.start <= b)) return null;
+          !Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
       s.modules.push({id:m.id,type:m.type,row:m.row,start:m.start,width:m.width});
     }
     if (raw.features === undefined) {
+      delete s.features;
       const defaults = features(s);
       const filtered = defaults.filter(f => s.modules.every(m =>
         gaps({...s,features:[f]},m).some(([a,b]) => m.start >= a && m.start <= b)));
       if (filtered.length !== defaults.length) s.features = filtered;
+    } else if (Array.isArray(raw.features)) {
+      for (const f of raw.features.slice(0,12)) {
+        const next = {...s,features:[...s.features,f]};
+        if (!validFeatures(next) || !s.modules.every(m =>
+          gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b))) continue;
+        const {type,wall,start,width,height,sill,depth} = f;
+        s.features.push({type,wall,start,width,height,sill,depth});
+      }
     }
     return s;
   }
@@ -212,8 +214,11 @@
       const [id,type,row,start,width] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36)];
     }) : []) : modules;
-    return restore({layout,width,depth,height,finish,walls:walls ?? undefined,features:room?.map(([type,wall,start,width,height,sill,depth]) =>
-      ({type,wall,start,width,height,sill,depth})),modules:parts.map(([id,type,row,start,width]) =>
+    return restore({layout,width,depth,height,finish,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
+      if (!Array.isArray(f)) return null;
+      const [type,wall,start,width,height,sill,depth] = f;
+      return {type,wall,start,width,height,sill,depth};
+    }) : room ?? undefined,modules:parts.map(([id,type,row,start,width]) =>
       ({id,type,row,start,width}))});
   }
   function renderInitialProject() {

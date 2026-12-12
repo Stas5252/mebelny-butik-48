@@ -569,6 +569,27 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(starts, [0, 900, 1500])
         context.close()
 
+    def test_restore_drops_conflicting_features_without_moving_cabinets(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = {'layout': 'line', 'width': 3600, 'depth': 3000, 'height': 2700,
+                   'modules': [{'id': 7, 'type': 'cabinet', 'row': 'back', 'start': 0, 'width': 600}],
+                   'features': [
+                       {'type': 'window', 'wall': 'back', 'start': 0, 'width': 900, 'sill': 1050, 'height': 900, 'depth': 0},
+                       {'type': 'door', 'wall': 'front', 'start': 500, 'width': 800, 'sill': 0, 'height': 2000, 'depth': 0},
+                       {'type': 'column', 'wall': 'front', 'start': 800, 'width': 400, 'sill': 0, 'height': 2700, 'depth': 300},
+                       {'type': 'window', 'wall': 'right', 'start': 700, 'width': 500, 'sill': 1050, 'height': 900, 'depth': 0}]}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.evaluate("(project) => localStorage.setItem('mb48-kitchen-project-v1', JSON.stringify(project))", project)
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(1)
+        expect(page.locator('#feature-1-wall')).to_have_value('right')
+        page.goto(f'{page.url}?project={code}')
+        recovered = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(recovered['modules'], project['modules'])
+        self.assertEqual(recovered['features'], [project['features'][1], project['features'][3]])
+        context.close()
+
     def test_legacy_u_project_preserves_right_wall_cabinet(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
