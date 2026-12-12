@@ -277,7 +277,7 @@ class KitchenPlannerTests(unittest.TestCase):
                     if (camera.isPerspectiveCamera && scene.environment) {
                         window.point = (z) => {
                             const b = renderer.domElement.getBoundingClientRect();
-                            const p = new THREE.Vector3(.58,.48,z).project(camera);
+                            const p = new THREE.Vector3(.3,.895,z).project(camera);
                             return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
                         };
                     }
@@ -305,7 +305,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.mouse.move(*end, steps=5)
         page.mouse.up()
         expect(page.locator('#quick-name')).to_contain_text('Бутылочница')
-        self.assertGreater(page.evaluate(stored), 1800)
+        self.assertEqual(page.evaluate(stored), 2200)
         page.wait_for_function("""() => document.querySelector('#scene canvas') &&
             !document.querySelector('#scene').hidden""")
         self.save_screenshot(page, 'kitchen-desktop-selection.png')
@@ -318,12 +318,60 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#quick-copy').click()
         expect(page.locator('#plan [data-module]')).to_have_count(14)
         page.locator('#quick-type').select_option('base')
-        expect(page.locator('#quick-name')).to_have_text('Тумба · 400 мм')
+        expect(page.locator('#quick-name')).to_have_text('Тумба · 500 мм')
         page.locator('#quick-remove').click()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
         page.evaluate('window.print = () => {}')
         page.locator('#print').click()
         expect(page.locator('#print-plan')).to_contain_text('Фартук: Стекло')
+        context.close()
+
+    def test_short_phone_touch_drag_and_odd_wall_grid(self):
+        context = self.browser.new_context(viewport={'width': 375, 'height': 560},
+                                           is_mobile=True, has_touch=True)
+        page = self.open_planner(context)
+        page.locator('#dismiss-hint').tap()
+        page.locator('#plan').scroll_into_view_if_needed()
+        cdp = context.new_cdp_session(page)
+        project = {'layout': 'corner', 'width': 3600, 'depth': 3001, 'height': 2700,
+                   'modules': [{'id': 7, 'type': 'fridge', 'row': 'left', 'start': 1200, 'width': 1200}]}
+        project['modules'][0]['width'] = 600
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}#project={code}')
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(1)
+        plan = page.locator('#plan')
+        plan.scroll_into_view_if_needed()
+        x, y, end_y = plan.evaluate("""el => {
+            const m = el.getScreenCTM();
+            const a = new DOMPoint(300, 1500).matrixTransform(m);
+            const b = new DOMPoint(300, 2950).matrixTransform(m);
+            return [a.x,a.y,b.y];
+        }""")
+        for kind, touch_y in [('touchStart', y), *[('touchMove', y+(end_y-y)*i/8) for i in range(1,9)],
+                              ('touchEnd', None)]:
+            cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints':
+                     [] if touch_y is None else [{'x': x, 'y': touch_y}]})
+        page.wait_for_function("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules[0].start === 2400""")
+        quick = page.locator('#quick-edit')
+        expect(quick).to_be_visible()
+        canvas = page.locator('#viewport').bounding_box()
+        self.assertGreaterEqual(quick.bounding_box()['y'], canvas['y']+canvas['height'])
+        self.assertEqual(page.locator('#plan').evaluate('el => getComputedStyle(el).touchAction'), 'none')
+        context.close()
+
+    def test_estimate_omits_unfitted_parts(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = {'layout': 'line', 'width': 3600, 'depth': 3000, 'height': 2700,
+                   'modules': [{'id': i, 'type': kind, 'row': 'back', 'start': start, 'width': 600}
+                               for i, kind, start in [(1, 'shelves', 0), (2, 'bar', 600), (3, 'drawers', 1200)]]}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        values = page.locator('#estimate-body dl')
+        for label, amount in [('Ручки', 1650), ('Цоколь', 390)]:
+            value = values.locator('div').filter(has=page.get_by_text(label, exact=True)).locator('dd')
+            self.assertEqual(int(''.join(filter(str.isdecimal, value.inner_text()))), amount)
         context.close()
 
     def test_iphone_bottom_sheet_and_consent_submission(self):
