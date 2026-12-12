@@ -200,12 +200,17 @@
     }
     const defaults = automaticFeatures(s);
     const legacy = legacyFeatures(s);
-    const savedFeatures = raw.features === undefined ? legacy : raw.features;
+    const legacyProject = raw.features === undefined;
+    const savedFeatures = legacyProject ? legacy : raw.features;
     if (Array.isArray(savedFeatures)) {
-      for (const f of savedFeatures.slice(0,12)) {
-        const next = {...s,features:[...s.features,f]};
-        if (!validFeatures(next) || !s.modules.every(m =>
-          gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b))) continue;
+      for (const saved of savedFeatures.slice(0,12)) {
+        const candidates = legacyProject && saved.type === 'window' ? [saved,defaults[0]] : [saved];
+        const f = candidates.find(candidate => {
+          const next = {...s,features:[...s.features,candidate]};
+          return validFeatures(next) && s.modules.every(m =>
+            gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b));
+        });
+        if (!f) continue;
         const {type,wall,start,width,height,sill,depth} = f;
         const matches = (item) => ['type','wall','start','width','height','sill','depth'].every(k => f[k] === item[k]);
         const matchesDefault = defaults.some(matches);

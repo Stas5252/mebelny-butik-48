@@ -666,6 +666,23 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#plan [data-room-feature=door]')).to_have_count(0)
         context.close()
 
+    def test_legacy_sample_keeps_window_clear_of_fridge(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        page.locator('#room-width').fill('3700')
+        page.locator('#room-width').press('Tab')
+        project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        del project['features']
+        project['width'] = 3600
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        expect(page.locator('#plan [data-room-feature=window]')).to_have_count(1)
+        expect(page.locator('#feature-0-start')).to_have_value('1800')
+        expect(page.locator('#feature-0-width')).to_have_value('1140')
+        recovered = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(recovered['modules'], project['modules'])
+        context.close()
+
     def test_iphone_bottom_sheet_and_consent_submission(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         context = engine.new_context(**self.playwright.devices['iPhone 13'])
