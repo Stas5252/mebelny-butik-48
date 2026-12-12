@@ -27,7 +27,7 @@ h1{font-size:clamp(32px,5vw,54px)}
 h3{font-size:21px}
 .studio{display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,368px);gap:16px;align-items:start}
 .drawing,.editor,.receipt,.lead{background:var(--paper);border:1px solid var(--line);border-radius:16px;min-width:0}
-.drawing{overflow:hidden}
+.drawing{overflow:hidden;position:relative}
 .tools{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:12px 14px;border-bottom:1px solid var(--line)}
 .segmented{display:flex;gap:4px}
 .segmented button{min-width:0}
@@ -40,7 +40,7 @@ button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:
 .studio:fullscreen .editor{overflow:auto}
 .camera-tools{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;max-width:calc(100% - 16px);gap:4px;padding:4px;background:#fffdf6e8;border:1px solid #cfc2ae;border-radius:11px;white-space:nowrap;box-shadow:0 4px 16px #20141022}
 .camera-tools button{padding:6px 10px;font-size:12px}
-.quick-edit{position:absolute;z-index:1;top:8px;left:8px;right:auto;max-width:calc(100% - 16px);display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:5px;background:#fffcf4f5;border:1px solid var(--line);border-radius:10px;box-shadow:0 3px 12px #20141024;font-size:13px}
+.quick-edit{position:absolute;z-index:1;top:77px;left:8px;max-width:calc(100% - 16px);display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:5px;background:#fffcf4f5;border:1px solid var(--line);border-radius:10px;box-shadow:0 3px 12px #20141024;font-size:13px}
 .quick-edit strong{padding-inline:5px}
 .quick-edit button{padding-inline:8px}
 .quick-edit select{width:auto;max-width:185px;margin:0;font-size:13px}
@@ -105,8 +105,10 @@ textarea{resize:vertical}
   .studio.is-3d .viewport{height:clamp(290px,48svh,480px)}
   .studio:fullscreen .drawing{height:100%}
   .camera-tools{bottom:6px}
-  .quick-edit strong{flex-basis:100%}
-  .quick-edit select{max-width:118px}
+  .quick-edit{position:static;max-width:none;margin:4px 8px 0;box-shadow:none;display:grid;grid-template-columns:repeat(4,1fr)}
+  .quick-edit strong,.quick-edit select{grid-column:1/-1}
+  .quick-edit select{width:100%;max-width:none}
+  .quick-edit button{min-height:40px}
   .plan-tip{padding:8px 10px;min-height:0}
   .tools{padding:8px}.tools button{padding-inline:9px}
   .editor{display:none;position:fixed;z-index:5;bottom:calc(65px + env(safe-area-inset-bottom));left:0;right:0;max-height:54vh;max-height:54dvh;overflow:auto;overscroll-behavior:contain;border-radius:16px 16px 0 0;box-shadow:0 -10px 36px #271b1730;padding:10px 14px}

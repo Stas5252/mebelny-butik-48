@@ -361,6 +361,12 @@
     $('editor').classList.remove('open');
     $('open-editor').setAttribute('aria-expanded','false');
     if ($('editor').contains(document.activeElement)) (lastFocus || $('open-editor')).focus({preventScroll:true});
+    deselect();
+  }
+  function deselect() {
+    if (selected === null) return;
+    selected = null;
+    render();
   }
   function select(id, open) {
     selected = id;
@@ -422,6 +428,9 @@
   }
   function installDrag() {
     const svg = $('plan');
+    svg.addEventListener('click',(e) => {
+      if (!e.target.closest('[data-module]') && !drag) deselect();
+    });
     svg.addEventListener('pointerdown',(e) => {
       const target = e.target.closest('[data-module]');
       if (!target || !e.isPrimary || e.button !== 0) return;
@@ -472,6 +481,7 @@
       setView('2d','3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.');
       $('view3d').disabled = true;
     },{
+      deselect,
       start(id) {
         const m = state.modules.find((item) => item.id === id);
         if (!m) return;

@@ -24,6 +24,9 @@ window.createKitchenScene = function (host, onLost, edit) {
   const ray = new T.Raycaster();
   const canvas = renderer.domElement;
   let pointer, outline, outlineOrigin;
+  canvas.addEventListener('click',(event) => {
+    if (!pick(event)) edit.deselect();
+  });
   function pick(event) {
     const rect = canvas.getBoundingClientRect();
     camera.updateMatrixWorld();
