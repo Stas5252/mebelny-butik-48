@@ -139,6 +139,7 @@
   const moduleDepth = (module) => module.type === 'table' ? 750 : module.type === 'stool' ? 475 :
     module.type === 'cornerUpper' ? 600 : category(module) === 'upper' ? 340 : baseDepth;
   function islandTop(s) {
+    if (s.legacyIslandTop) return null;
     const modules = s.modules.filter(m => m.row === 'island');
     if (!modules.length) return null;
     const row = rows(s).island;
@@ -168,21 +169,22 @@
     if (!row || (module.row === 'island' && kind !== 'lower') || ((module.row === 'furniture') !== (kind === 'furniture'))) return [];
     const occupied = s.modules.filter((m) => m.id !== module.id && m.row === module.row && overlap(category(m),kind));
     if (module.type === 'cornerUpper' && (s.layout === 'line' || s.layout === 'island' || module.row !== 'back')) return [];
-    const footprint = box(s,module,moduleDepth(module)+(module.row === 'island' ? islandOverhang : 0));
+    const footprint = box(s,module,moduleDepth(module)+(module.row === 'island' && !s.legacyIslandTop ? islandOverhang : 0));
     const crossRow = s.modules.filter(m => m.id !== module.id && m.row !== module.row &&
       ((kind === 'furniture' && category(m) !== 'upper') ||
        (category(m) === 'furniture' && kind !== 'upper') ||
        (module.type === 'cornerUpper' && ['upper','tall'].includes(category(m))) ||
        (m.type === 'cornerUpper' && ['upper','tall'].includes(kind))));
-    const obstacles = [...blockingFeatures(s,kind),...crossRow.filter(m => m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
+    const obstacles = [...blockingFeatures(s,kind),...crossRow.filter(m => s.legacyIslandTop || m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
     const top = islandTop(s);
     if (kind === 'furniture' && top) obstacles.push(top);
     const occupy = (start,end) => occupied.push({start:Math.floor(start),width:Math.ceil(end)-Math.floor(start)});
     for (const b of obstacles) {
-      if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z && module.row !== 'island') occupy(b.x-row.x,b.x+b.w-row.x);
+      if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z &&
+          (module.row !== 'island' || s.legacyIslandTop)) occupy(b.x-row.x,b.x+b.w-row.x);
       if (row.axis === 'z' && b.x < footprint.x+footprint.w && b.x+b.w > footprint.x) occupy(b.z-row.z,b.z+b.d-row.z);
     }
-    if (module.row === 'island') {
+    if (module.row === 'island' && !s.legacyIslandTop) {
       const other = islandTop({...s,modules:s.modules.filter(m => m.id !== module.id)});
       for (const b of obstacles) {
         if (b.z >= footprint.z+footprint.d || b.z+b.d <= footprint.z-islandLip) continue;
@@ -225,8 +227,27 @@
     return best;
   }
   function restore(raw) {
+    const legacy = raw?.layout === 'island' && raw.legacyIslandTop === true;
+    const restored = restoreProject(raw,legacy);
+    if (legacy || raw?.layout !== 'island' || !Array.isArray(raw.modules)) return restored;
+    if (restored && restored.features.length === (raw.features?.length ?? 2) &&
+        restored.modules.length === raw.modules.length &&
+        restored.modules.every((m,i) => m.start === raw.modules[i].start)) return restored;
+    const previous = restoreProject(raw,true);
+    const originalPositions = new Map(raw.modules.map(m => [m?.id,m?.start]));
+    const unchanged = (project) => project.modules.filter(m => originalPositions.get(m.id) === m.start).length;
+    if (previous && (!restored ||
+        previous.features.length > restored.features.length ||
+        previous.modules.length > restored.modules.length ||
+        unchanged(previous) > unchanged(restored))) {
+      return previous;
+    }
+    return restored;
+  }
+  function restoreProject(raw,legacyIslandTop) {
     if (!raw || !own(layouts,raw.layout) || !Array.isArray(raw.modules) || raw.modules.length > 48) return null;
     const s = {layout:raw.layout,finish:{},modules:[],features:[]};
+    if (legacyIslandTop) s.legacyIslandTop = true;
     for (const [k,[min,max]] of Object.entries(constraints)) {
       if (!Number.isInteger(raw[k]) || raw[k] < min || raw[k] > max) return null;
       s[k] = raw[k];
@@ -289,12 +310,12 @@
   function decodeProject(code) {
     const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
     if (!Array.isArray(value)) return restore(value);
-    const [layout,width,depth,height,finish,modules,walls,room] = value;
+    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop] = value;
     const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
       const [id,type,row,start,width] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36)];
     }) : []) : modules;
-    return restore({layout,width,depth,height,finish,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
+    return restore({layout,width,depth,height,finish,legacyIslandTop,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
       const [type,wall,start,width,height,sill,depth,automatic] = f;
       return {type,wall,start,width,height,sill,depth,automatic};
@@ -425,6 +446,7 @@
   }
   function changeRoom(changes) {
     const next = {...copy(state),...changes};
+    if (next.layout !== 'island') delete next.legacyIslandTop;
     if (next.walls) for (const k of ['left','right']) if (next.walls[k] > next.depth) next.walls[k] = next.depth;
     if (next.features && !changes.features) {
       const defaults = automaticFeatures(next);
@@ -918,6 +940,7 @@
     const data = [layout,width,depth,height,finish,modules.map(({id,type,row,start,width}) =>
       [id.toString(36),type,row,start.toString(36),width.toString(36)].join(',')).join(';')];
     data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth,automatic}) => [type,wall,start,width,height,sill,depth,!!automatic]));
+    if (state.legacyIslandTop) data.push(true);
     url.hash = 'project='+shareCode(data);
     return url.href;
   }

@@ -415,7 +415,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
       if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
       if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,face);
-      if (!upper && !tall && type!=='sink' && row !== 'island') horizontal(cabinet,0,.869,.007,w+.003,d+.030);
+      if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,.869,.007,w+.003,d+.030);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         box(cabinet,cx,cy,zpos,fw,fh,.020,material);
       }
@@ -502,7 +502,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         const basin = s.finish.basin === 'black' ? dark : steel;
         const sw=Math.min(w*.75,.48), sd=.40;
         for (const sign of [-1,1]) {
-          if (row !== 'island') {
+          if (row !== 'island' || !s.islandWorktop) {
             horizontal(cabinet,sign*(w+sw)/4,.869,.007,(w-sw)/2+.004,d+.03);
             horizontal(cabinet,0,.869,sign*(d+sd)/4+.007,sw,(d-sd)/2+.019);
           }

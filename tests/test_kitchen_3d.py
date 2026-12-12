@@ -348,6 +348,34 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual([m['row'] for m in saved['modules'][-2:]], ['furniture', 'furniture'])
         context.close()
 
+    def test_legacy_island_preserves_door_and_dining_positions(self):
+        context = self.browser.new_context()
+        context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        page = self.open_planner(context)
+        door = {'type': 'door', 'wall': 'front', 'start': 700, 'width': 600,
+                'height': 2000, 'sill': 0, 'depth': 0, 'automatic': False}
+        project = {'layout': 'island', 'width': 3600, 'depth': 2700, 'height': 2700,
+                   'features': [door],
+                   'modules': [{'id': 1, 'type': 'base', 'row': 'island', 'start': 0, 'width': 600},
+                               {'id': 2, 'type': 'stool', 'row': 'furniture', 'start': 1300, 'width': 450}]}
+        key = 'mb48-kitchen-project-v1'
+        page.evaluate("([key, project]) => localStorage.setItem(key, JSON.stringify(project))", [key, project])
+        page.reload()
+        expect(page.locator('#plan [data-module="2"] rect').first).to_have_attribute('x', '1308')
+        expect(page.locator('#plan [data-island-worktop]')).to_have_count(0)
+        page.locator('#share').click()
+        expect(page.locator('#project-status')).to_contain_text('скопирована')
+        link = page.evaluate('navigator.clipboard.readText()')
+        page = context.new_page()
+        page.goto(link)
+        for _ in range(2):
+            saved = page.evaluate('(key) => JSON.parse(localStorage.getItem(key))', key)
+            self.assertEqual(saved['modules'], project['modules'])
+            self.assertEqual(saved['features'], [door])
+            expect(page.locator('#plan [data-module="2"] rect').first).to_have_attribute('x', '1308')
+            page.reload()
+        context.close()
+
     def test_odd_width_island_keeps_dining_positions_integer_on_restore(self):
         context = self.browser.new_context()
         context.grant_permissions(['clipboard-read', 'clipboard-write'])
