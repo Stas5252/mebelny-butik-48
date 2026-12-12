@@ -281,7 +281,8 @@
     const legacyProject = raw.features === undefined;
     const savedFeatures = legacyProject ? legacy : raw.features;
     if (Array.isArray(savedFeatures)) {
-      for (const saved of savedFeatures.slice(0,12)) {
+      const savedItems = savedFeatures.slice(0,12);
+      for (const [index,saved] of savedItems.entries()) {
         const candidates = legacyProject && saved.type === 'window' ? [saved,{...defaults[0],automatic:false}] : [saved];
         let f;
         for (const candidate of candidates) {
@@ -295,7 +296,9 @@
               conflicts.every(m => category(m) === 'lower')) {
             const raised = {...candidate,sill:worktopHeight,automatic:false};
             next.features[next.features.length-1] = raised;
-            if (validFeatures(next) && !blocked(next).length) {f = raised; break;}
+            const fitsRemaining = savedItems.slice(index+1).every(other =>
+              !validFeatures({...s,features:[candidate,other]}) || validFeatures({...s,features:[raised,other]}));
+            if (fitsRemaining && validFeatures(next) && !blocked(next).length) {f = raised; break;}
             const legacyWindow = {...candidate,legacyLow:true,automatic:false};
             next.features[next.features.length-1] = legacyWindow;
             if (!blocked(next).length) {f = legacyWindow; break;}

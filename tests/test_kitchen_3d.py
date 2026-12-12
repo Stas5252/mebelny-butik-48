@@ -779,6 +779,20 @@ class KitchenPlannerTests(unittest.TestCase):
                 page.reload()
         context.close()
 
+    def test_legacy_low_window_does_not_displace_second_window(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        window = dict(type='window', wall='back', start=1200, width=900, height=500, depth=0)
+        project = dict(layout='line', width=3600, depth=3000, height=2400,
+                       modules=[dict(id=1, type='sink', row='back', start=1200, width=600)],
+                       features=[dict(window, sill=270), dict(window, sill=1000)])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.reload()
+        expect(page.locator('#feature-0-sill')).to_have_value('270')
+        expect(page.locator('#feature-1-sill')).to_have_value('1000')
+        context.close()
+
     def test_restore_drops_conflicting_features_without_moving_cabinets(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
