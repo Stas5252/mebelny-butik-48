@@ -441,12 +441,10 @@
   }
   function installDrag() {
     const svg = $('plan');
-    svg.addEventListener('click',(e) => {
-      if (!e.target.closest('[data-module]') && !drag) deselect();
-    });
     svg.addEventListener('pointerdown',(e) => {
+      if (!e.isPrimary || e.button !== 0 || drag) return;
       const target = e.target.closest('[data-module]');
-      if (!target || !e.isPrimary || e.button !== 0) return;
+      if (!target) {deselect();return;}
       const id = Number(target.dataset.module);
       const m = state.modules.find((item) => item.id === id);
       drag = {id:e.pointerId,start:planPoint(e),clientX:e.clientX,clientY:e.clientY,module:m.id,from:m.start,snapshot:copy(state),moved:false};
@@ -857,6 +855,13 @@
     });
     installDrag();
     renderInitialProject();
+    let firstVisit = true;
+    try {
+      const viewKey = key+'-opened';
+      firstVisit = !sessionStorage.getItem(viewKey);
+      sessionStorage.setItem(viewKey,'1');
+    } catch (_) {}
+    if (firstVisit) setView('3d');
     installProjectActions();
     installLead();
   }

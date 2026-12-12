@@ -24,9 +24,6 @@ window.createKitchenScene = function (host, onLost, edit) {
   const ray = new T.Raycaster();
   const canvas = renderer.domElement;
   let pointer, outline, outlineOrigin;
-  canvas.addEventListener('click',(event) => {
-    if (!pick(event)) edit.deselect();
-  });
   function pointerRay(event) {
     const rect = canvas.getBoundingClientRect();
     camera.updateMatrixWorld();
@@ -54,7 +51,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     if (!event.isPrimary || event.button !== 0 || pointer) return;
     const hit = pick(event);
-    if (!hit) return;
+    if (!hit) {edit.deselect();return;}
     const plane = new T.Plane(new T.Vector3(0,1,0),-hit.point.y);
     pointer = {id:event.pointerId,x:event.clientX,y:event.clientY,plane,origin:hit.point,direction:hit.axis,offset:0};
     controls.enabled = false;

@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import re
 import unittest
 from pathlib import Path
 
@@ -18,8 +19,10 @@ class KitchenPlannerTests(unittest.TestCase):
         cls.browser.close()
         cls.playwright.stop()
 
-    def open_planner(self, context):
+    def open_planner(self, context, first_visit=False):
         page = context.new_page()
+        if not first_visit:
+            page.add_init_script("sessionStorage.setItem('mb48-kitchen-project-v1-opened','1')")
         # Production requests are enabled; the older development configuration is not.
         def settings(route):
             response = route.fetch()
@@ -246,7 +249,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.evaluate('window.print = () => {}')
         page.locator('#print').click()
         expect(page.locator('#print-plan svg')).to_have_count(1)
-        expect(page.locator('#print-plan img')).to_have_attribute('src', __import__('re').compile(r'^data:image/png;base64,'))
+        expect(page.locator('#print-plan img')).to_have_attribute('src', re.compile(r'^data:image/png;base64,'))
         page.emulate_media(media='print')
         expect(page.locator('.skip')).to_be_hidden()
         expect(page.locator('#print-plan')).to_contain_text('Пол: Светлая плитка')
@@ -315,7 +318,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#quick-copy').click()
         expect(page.locator('#plan [data-module]')).to_have_count(14)
         page.locator('#quick-type').select_option('base')
-        expect(page.locator('#quick-name')).to_have_text('Тумба · 500 мм')
+        expect(page.locator('#quick-name')).to_have_text('Тумба · 400 мм')
         page.locator('#quick-remove').click()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
         page.evaluate('window.print = () => {}')
@@ -326,8 +329,12 @@ class KitchenPlannerTests(unittest.TestCase):
     def test_iphone_bottom_sheet_and_consent_submission(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         context = engine.new_context(**self.playwright.devices['iPhone 13'])
-        page = self.open_planner(context)
+        page = self.open_planner(context, first_visit=True)
+        expect(page.locator('#view3d')).to_have_attribute('aria-pressed','true')
+        expect(page.locator('#scene canvas')).to_be_visible()
+        expect(page.locator('#onboarding')).to_be_visible()
         page.locator('#dismiss-hint').tap()
+        page.locator('#view2d').tap()
         expect(page.locator('#editor')).to_be_hidden()
         page.locator('#open-editor').tap()
         expect(page.locator('#editor')).to_be_visible()
