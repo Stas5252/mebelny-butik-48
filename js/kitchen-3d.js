@@ -11,12 +11,13 @@
   const featureNames = {window:'Окно',door:'Дверь',column:'Колонна',duct:'Короб'};
   const sideLength = (s,wall) => s.walls?.[wall] ?? s.depth;
   const wallLength = (s,wall) => wall === 'back' || wall === 'front' ? s.width : sideLength(s,wall);
-  function features(s) {
-    return s.features ?? [
-      {type:'window',wall:'left',start:Math.round(sideLength(s,'left')*.6),width:Math.min(1450,Math.round(sideLength(s,'left')*.38)),height:Math.min(1120,s.height-1260),sill:1060,depth:0},
-      {type:'door',wall:'front',start:s.width-960,width:840,height:2000,sill:0,depth:0}
+  function automaticFeatures(s) {
+    return [
+      {type:'window',wall:'left',start:Math.round(sideLength(s,'left')*.6),width:Math.min(1450,Math.round(sideLength(s,'left')*.38)),height:Math.min(1120,s.height-1260),sill:1060,depth:0,automatic:true},
+      {type:'door',wall:'front',start:s.width-960,width:840,height:2000,sill:0,depth:0,automatic:true}
     ];
   }
+  const features = (s) => s.features ?? automaticFeatures(s);
   function featureBox(s,f,depth = f.depth || 600) {
     if (f.wall === 'back') return {x:f.start,z:0,w:f.width,d:depth};
     if (f.wall === 'front') return {x:f.start,z:s.depth-depth,w:f.width,d:depth};
@@ -186,14 +187,18 @@
           !Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
       s.modules.push({id:m.id,type:m.type,row:m.row,start:m.start,width:m.width});
     }
-    const savedFeatures = raw.features === undefined ? features({...s,features:undefined}) : raw.features;
+    const defaults = automaticFeatures(s);
+    const savedFeatures = raw.features === undefined ? defaults : raw.features;
     if (Array.isArray(savedFeatures)) {
       for (const f of savedFeatures.slice(0,12)) {
         const next = {...s,features:[...s.features,f]};
         if (!validFeatures(next) || !s.modules.every(m =>
           gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b))) continue;
         const {type,wall,start,width,height,sill,depth} = f;
-        s.features.push({type,wall,start,width,height,sill,depth});
+        const defaultFeature = defaults.find(item => item.type === type);
+        const automatic = f.automatic === true || (f.automatic === undefined && defaultFeature &&
+          ['wall','start','width','height','sill','depth'].every(k => f[k] === defaultFeature[k]));
+        s.features.push({type,wall,start,width,height,sill,depth,...(automatic || f.automatic === false ? {automatic:!!automatic} : {})});
       }
     }
     return s;
@@ -211,8 +216,8 @@
     }) : []) : modules;
     return restore({layout,width,depth,height,finish,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
-      const [type,wall,start,width,height,sill,depth] = f;
-      return {type,wall,start,width,height,sill,depth};
+      const [type,wall,start,width,height,sill,depth,automatic] = f;
+      return {type,wall,start,width,height,sill,depth,automatic};
     }) : room ?? undefined,modules:parts.map(([id,type,row,start,width]) =>
       ({id,type,row,start,width}))});
   }
@@ -300,6 +305,10 @@
   function changeRoom(changes) {
     const next = {...copy(state),...changes};
     if (next.walls) for (const k of ['left','right']) if (next.walls[k] > next.depth) next.walls[k] = next.depth;
+    if (next.features && !changes.features) {
+      const defaults = automaticFeatures(next);
+      next.features = next.features.map(f => f.automatic ? defaults.find(item => item.type === f.type) ?? f : f);
+    }
     if (next.layout === 'island' && !canIsland(next)) {
       renderEditor();
       announce('Для острова нужно помещение не меньше 2400 × 2700 мм.');
@@ -413,7 +422,7 @@
     $('add-feature').disabled = features(state).length >= 12;
   }
   function changeFeature(index,change) {
-    const list = features(state).map((f,i) => i === index ? {...f,...change} : f);
+    const list = features(state).map((f,i) => i === index ? {...f,...change,automatic:false} : f);
     changeRoom({features:list});
   }
   function addFeature() {
@@ -759,7 +768,7 @@
     const {layout,width,depth,height,finish,modules} = state;
     const data = [layout,width,depth,height,finish,modules.map(({id,type,row,start,width}) =>
       [id.toString(36),type,row,start.toString(36),width.toString(36)].join(',')).join(';')];
-    data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth}) => [type,wall,start,width,height,sill,depth]));
+    data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth,automatic}) => [type,wall,start,width,height,sill,depth,!!automatic]));
     url.hash = 'project='+shareCode(data);
     return url.href;
   }
