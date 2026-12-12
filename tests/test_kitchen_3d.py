@@ -374,6 +374,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#plan').scroll_into_view_if_needed()
         cdp = context.new_cdp_session(page)
         project = {'layout': 'corner', 'width': 3600, 'depth': 3001, 'height': 2700,
+                   'features': [],
                    'modules': [{'id': 7, 'type': 'fridge', 'row': 'left', 'start': 1200, 'width': 600}]}
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url}#project={code}')
@@ -456,6 +457,7 @@ class KitchenPlannerTests(unittest.TestCase):
         context.grant_permissions(['clipboard-read', 'clipboard-write'])
         page = self.open_planner(context)
         page.locator('.room-details summary').click()
+        page.locator('#feature-0-wall').select_option('right')
         page.locator('#length-left').fill('2700')
         page.locator('#length-left').press('Tab')
         page.locator('#feature-0-width').fill('1000')
