@@ -46,6 +46,16 @@ class KitchenPlannerTests(unittest.TestCase):
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url.split("?")[0]}?project={code}')
 
+    def test_home_and_phone_available_without_javascript(self):
+        context = self.browser.new_context(java_script_enabled=False, viewport={'width': 360, 'height': 640})
+        self.addCleanup(context.close)
+        page = self.guarded_page(context)
+        page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
+        expect(page.locator('#startup noscript p')).to_be_visible()
+        expect(page.locator('#startup span')).to_be_hidden()
+        page.locator('#startup a[href="./"]').click(trial=True, timeout=3000)
+        page.locator('footer a[href="tel:+79042822376"]').click(trial=True, timeout=3000)
+
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
