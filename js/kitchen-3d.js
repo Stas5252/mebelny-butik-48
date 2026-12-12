@@ -99,19 +99,20 @@
     if (row.end-pos >= module.width) ranges.push([pos,row.end-module.width]);
     return ranges;
   }
-  function snapInGap(row, width, [a,b], desired) {
+  function snapInGap(row, [a,b], desired) {
     const first = row.start+Math.ceil((a-row.start)/50)*50;
     const last = row.start+Math.floor((b-row.start)/50)*50;
-    const grid = first <= last ? clamp(row.start+Math.round((desired-row.start)/50)*50,first,last) : null;
-    if (b === row.end-width && (grid === null || Math.abs(b-desired) < Math.abs(grid-desired))) return b;
-    return grid;
+    let best = first <= last ? clamp(row.start+Math.round((desired-row.start)/50)*50,first,last) : a;
+    for (const edge of [a,b]) {
+      if (Math.abs(edge-desired) < Math.abs(best-desired)) best = edge;
+    }
+    return best;
   }
   function locate(s, module, desired) {
     let best = null;
     const row = rows(s)[module.row];
     for (const range of gaps(s,module)) {
-      const n = snapInGap(row,module.width,range,desired);
-      if (n === null) continue;
+      const n = snapInGap(row,range,desired);
       if (best === null || Math.abs(n-desired) < Math.abs(best-desired)) best = n;
     }
     return best;
@@ -190,7 +191,7 @@
   function dragPosition(m, from, delta) {
     const range = gaps(state,m).find(([a,b]) => from >= a && from <= b);
     if (!range) return from;
-    return snapInGap(rows(state)[m.row],m.width,range,from+delta) ?? from;
+    return snapInGap(rows(state)[m.row],range,from+delta);
   }
   function save() {
     try {

@@ -101,6 +101,13 @@ class KitchenPlannerTests(unittest.TestCase):
             .modules.find(m => m.id === 1).start"""), 1801)
         expect(corners).to_have_count(1)
         expect(page.locator('#estimate-body .spec')).to_contain_text('угловых: 1')
+        page.locator('#add-wall').select_option('back')
+        page.locator('[data-add=base]').click()
+        page.locator('#plan [data-module="3"]').press('ArrowRight')
+        for _ in range(12):
+            page.locator('#plan [data-module="3"]').press('ArrowRight')
+        self.assertEqual(page.evaluate("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
+            .modules.find(m => m.id === 3).start"""), 1201)
         context.close()
 
     def test_invalid_share_finishes_default_and_failed_import_preserves_draft(self):
