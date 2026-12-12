@@ -390,9 +390,18 @@
   const redo = [];
   const current = () => state.modules.find((m) => m.id === selected);
   function dragPosition(m, from, delta) {
-    const range = gaps(state,m).find(([a,b]) => from >= a && from <= b);
-    if (!range) return from;
-    return snapInGap(rows(state)[m.row],range,from+delta);
+    const ranges = gaps(state,m);
+    const containsStart = ([a,b]) => from >= a && from <= b;
+    const range = ranges.find(containsStart);
+    const desired = from+delta;
+    if (range) return snapInGap(rows(state)[m.row],range,desired);
+    // Only allow escape from a saved low window, never through another cabinet.
+    const available = gaps(state,m,true).find(containsStart);
+    if (!available) return from;
+    const clear = ranges.filter(([a,b]) => a >= available[0] && b <= available[1]);
+    const exit = delta > 0 ? clear.find(([a]) => a > from) : clear.reverse().find(([,b]) => b < from);
+    if (!exit || (delta > 0 ? desired < exit[0] : desired > exit[1])) return from;
+    return snapInGap(rows(state)[m.row],exit,desired);
   }
   function save() {
     try {

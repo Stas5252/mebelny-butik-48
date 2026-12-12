@@ -914,6 +914,16 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#feature-0-height').press('Tab')
         page.reload()
         expect(page.locator('#feature-0-height')).to_have_value('400')
+        module = page.locator('#plan [data-module="1"]')
+        bounds = module.bounding_box()
+        x, y = bounds['x']+bounds['width']/2, bounds['y']+bounds['height']/2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x+bounds['width']*2, y, steps=5)
+        page.mouse.up()
+        self.assertGreaterEqual(page.evaluate('JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules[0].start'), 2100)
+        page.locator('#undo').click()
+        page.locator('[data-tab=room]').click()
         page.locator('#next-modules').click()
         for _ in range(3):
             page.locator('[data-add=base]').click()
