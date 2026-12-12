@@ -13,7 +13,7 @@
   const wallLength = (s,wall) => wall === 'back' || wall === 'front' ? s.width : sideLength(s,wall);
   function features(s) {
     return s.features ?? [
-      {type:'window',wall:'left',start:Math.round(sideLength(s,'left')*.4),width:Math.min(1450,Math.round(sideLength(s,'left')*.43)),height:Math.min(1120,s.height-1260),sill:1060,depth:0},
+      {type:'window',wall:'left',start:Math.round(sideLength(s,'left')*.6),width:Math.min(1450,Math.round(sideLength(s,'left')*.38)),height:Math.min(1120,s.height-1260),sill:1060,depth:0},
       ...(s.layout === 'u' ? [] : [{type:'door',wall:'front',start:s.width-960,width:840,height:2000,sill:0,depth:0}])
     ];
   }
@@ -38,7 +38,8 @@
   }
   function blockingFeatures(s,kind) {
     const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,888];
-    return features(s).filter(f => f.type !== 'window' && f.sill < top && f.sill+f.height > bottom).map(f => featureBox(s,f));
+    return features(s).filter(f => (f.type !== 'window' || kind !== 'lower') && f.sill < top && f.sill+f.height > bottom)
+      .map(f => featureBox(s,f,f.type === 'window' ? 1 : undefined));
   }
   const catalog = {
     base: ['Тумба', 'lower', [300,400,450,500,600,800,900], 600, 12800, 'Т'],
@@ -191,7 +192,7 @@
     }
     if (raw.features === undefined) {
       const defaults = features(s);
-      const filtered = defaults.filter(f => f.type !== 'door' || s.modules.every(m =>
+      const filtered = defaults.filter(f => s.modules.every(m =>
         gaps({...s,features:[f]},m).some(([a,b]) => m.start >= a && m.start <= b)));
       if (filtered.length !== defaults.length) s.features = filtered;
     }

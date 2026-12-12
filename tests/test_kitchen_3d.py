@@ -476,6 +476,22 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(shared.locator('#length-left')).to_have_value('2700')
         context.close()
 
+    def test_window_blocks_upper_and_tall_but_not_base(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = {'layout': 'line', 'width': 3600, 'depth': 3000, 'height': 2700, 'modules': [],
+                   'features': [{'type': 'window', 'wall': 'back', 'start': 0, 'width': 900,
+                                 'sill': 1050, 'height': 850, 'depth': 0}]}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.locator('#next-modules').click()
+        for kind, module in [('lower', 'base'), ('upper', 'cabinet'), ('tall', 'fridge')]:
+            page.locator('#category').select_option(kind)
+            page.locator(f'[data-add={module}]').click()
+        starts = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules.map(m => m.start)")
+        self.assertEqual(starts, [0, 900, 1500])
+        context.close()
+
     def test_legacy_u_project_preserves_right_wall_cabinet(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
