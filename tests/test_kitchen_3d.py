@@ -83,6 +83,24 @@ class KitchenPlannerTests(unittest.TestCase):
         page.reload()
         expect(corners).to_have_count(0)
         expect(page.locator('#estimate-body .spec')).to_contain_text('модулей: 0')
+        page.locator('#room-width').fill('3001')
+        page.locator('#room-width').press('Tab')
+        page.locator('#next-modules').click()
+        page.locator('[data-add=base]').click()
+        page.locator('#add-wall').select_option('right')
+        page.locator('[data-add=base]').click()
+        start, end = page.locator('#plan').evaluate("""el => [900, 2350].map(x => {
+            const p = new DOMPoint(x, 300).matrixTransform(el.getScreenCTM());
+            return [p.x,p.y];
+        })""")
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*end, steps=5)
+        page.mouse.up()
+        self.assertEqual(page.evaluate("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
+            .modules.find(m => m.id === 1).start"""), 1801)
+        expect(corners).to_have_count(1)
+        expect(page.locator('#estimate-body .spec')).to_contain_text('угловых: 1')
         context.close()
 
     def test_invalid_share_finishes_default_and_failed_import_preserves_draft(self):
@@ -351,7 +369,7 @@ class KitchenPlannerTests(unittest.TestCase):
                               ('touchEnd', None)]:
             cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints':
                      [] if touch_y is None else [{'x': x, 'y': touch_y}]})
-        page.wait_for_function("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules[0].start === 2400""")
+        page.wait_for_function("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules[0].start === 2401""")
         quick = page.locator('#quick-edit')
         expect(quick).to_be_visible()
         canvas = page.locator('#viewport').bounding_box()
