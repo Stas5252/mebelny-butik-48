@@ -24,9 +24,9 @@
     const doorWidth = Math.min(840,Math.round(s.width*.31));
     return [
       {type:'window',wall:'left',start:Math.min(wall-width-130,Math.max(830,Math.round(wall*.4))),
-        width,height:Math.min(1120,s.height-1260),sill:1060,depth:0,automatic:true},
+        width,height:Math.min(1120,s.height-1260),sill:1060,depth:0,automatic:false},
       ...(s.layout === 'u' ? [] : [{type:'door',wall:'front',start:s.width-doorWidth-120,
-        width:doorWidth,height:2000,sill:0,depth:0,automatic:true}])
+        width:doorWidth,height:2000,sill:0,depth:0,automatic:false}])
     ];
   }
   function featureBox(s,f,depth = f.depth || 600) {
@@ -199,17 +199,19 @@
       s.modules.push({id:m.id,type:m.type,row:m.row,start:m.start,width:m.width});
     }
     const defaults = automaticFeatures(s);
-    const savedFeatures = raw.features === undefined ? legacyFeatures(s) : raw.features;
+    const legacy = legacyFeatures(s);
+    const savedFeatures = raw.features === undefined ? legacy : raw.features;
     if (Array.isArray(savedFeatures)) {
       for (const f of savedFeatures.slice(0,12)) {
         const next = {...s,features:[...s.features,f]};
         if (!validFeatures(next) || !s.modules.every(m =>
           gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b))) continue;
         const {type,wall,start,width,height,sill,depth} = f;
-        const defaultFeature = defaults.find(item => item.type === type);
-        const automatic = f.automatic === true || (f.automatic === undefined && defaultFeature &&
-          ['wall','start','width','height','sill','depth'].every(k => f[k] === defaultFeature[k]));
-        s.features.push({type,wall,start,width,height,sill,depth,...(automatic || f.automatic === false ? {automatic:!!automatic} : {})});
+        const matches = (item) => ['type','wall','start','width','height','sill','depth'].every(k => f[k] === item[k]);
+        const matchesDefault = defaults.some(matches);
+        const automatic = f.automatic === true ? matchesDefault || !legacy.some(matches) :
+          f.automatic === undefined && matchesDefault;
+        s.features.push({type,wall,start,width,height,sill,depth,...(automatic || f.automatic !== undefined ? {automatic} : {})});
       }
     }
     return s;

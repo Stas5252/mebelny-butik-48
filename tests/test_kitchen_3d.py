@@ -653,6 +653,12 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#plan [data-room-feature=door]')).to_have_count(0)
         expect(page.locator('#feature-0-start')).to_have_value('1200')
         expect(page.locator('#feature-0-width')).to_have_value('1290')
+        page.reload()
+        page.locator('#room-width').fill('4200')
+        page.locator('#room-width').press('Tab')
+        expect(page.locator('#room-width')).to_have_value('4200')
+        expect(page.locator('#feature-0-start')).to_have_value('1200')
+        expect(page.locator('#feature-0-width')).to_have_value('1290')
         project['modules'][0]['start'] = 600
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url}?project={code}')
