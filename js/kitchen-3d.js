@@ -14,7 +14,7 @@
   function features(s) {
     return s.features ?? [
       {type:'window',wall:'left',start:Math.round(sideLength(s,'left')*.4),width:Math.min(1450,Math.round(sideLength(s,'left')*.43)),height:Math.min(1120,s.height-1260),sill:1060,depth:0},
-      {type:'door',wall:'front',start:s.width-960,width:840,height:2000,sill:0,depth:0}
+      ...(s.layout === 'u' ? [] : [{type:'door',wall:'front',start:s.width-960,width:840,height:2000,sill:0,depth:0}])
     ];
   }
   function featureBox(s,f,depth = f.depth || 600) {
@@ -185,8 +185,15 @@
     for (const m of raw.modules) {
       if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || s.modules.some((item) => item.id === m.id) ||
           !own(catalog,m.type) || !own(rows(s),m.row) || !catalog[m.type][2].includes(m.width) ||
-          !Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
+          !Number.isInteger(m.start) || !gaps(raw.features === undefined ? {...s,features:[]} : s,m)
+            .some(([a,b]) => m.start >= a && m.start <= b)) return null;
       s.modules.push({id:m.id,type:m.type,row:m.row,start:m.start,width:m.width});
+    }
+    if (raw.features === undefined) {
+      const defaults = features(s);
+      const filtered = defaults.filter(f => f.type !== 'door' || s.modules.every(m =>
+        gaps({...s,features:[f]},m).some(([a,b]) => m.start >= a && m.start <= b)));
+      if (filtered.length !== defaults.length) s.features = filtered;
     }
     return s;
   }

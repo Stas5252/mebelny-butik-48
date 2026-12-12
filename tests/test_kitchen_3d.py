@@ -476,6 +476,18 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(shared.locator('#length-left')).to_have_value('2700')
         context.close()
 
+    def test_legacy_u_project_preserves_right_wall_cabinet(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = {'layout': 'u', 'width': 3600, 'depth': 3000, 'height': 2700,
+                   'modules': [{'id': 1, 'type': 'base', 'row': 'right', 'start': 2400, 'width': 600}]}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        expect(page.locator('[data-layout=u]')).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('#plan [data-module]')).to_have_count(1)
+        expect(page.locator('#plan [data-room-feature=door]')).to_have_count(0)
+        context.close()
+
     def test_iphone_bottom_sheet_and_consent_submission(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         context = engine.new_context(**self.playwright.devices['iPhone 13'])
