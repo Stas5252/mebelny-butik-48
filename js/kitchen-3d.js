@@ -14,7 +14,7 @@
   function features(s) {
     return s.features ?? [
       {type:'window',wall:'left',start:Math.round(sideLength(s,'left')*.6),width:Math.min(1450,Math.round(sideLength(s,'left')*.38)),height:Math.min(1120,s.height-1260),sill:1060,depth:0},
-      ...(s.layout === 'u' ? [] : [{type:'door',wall:'front',start:s.width-960,width:840,height:2000,sill:0,depth:0}])
+      {type:'door',wall:'front',start:s.width-960,width:840,height:2000,sill:0,depth:0}
     ];
   }
   function featureBox(s,f,depth = f.depth || 600) {
@@ -186,14 +186,9 @@
           !Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
       s.modules.push({id:m.id,type:m.type,row:m.row,start:m.start,width:m.width});
     }
-    if (raw.features === undefined) {
-      delete s.features;
-      const defaults = features(s);
-      const filtered = defaults.filter(f => s.modules.every(m =>
-        gaps({...s,features:[f]},m).some(([a,b]) => m.start >= a && m.start <= b)));
-      if (filtered.length !== defaults.length) s.features = filtered;
-    } else if (Array.isArray(raw.features)) {
-      for (const f of raw.features.slice(0,12)) {
+    const savedFeatures = raw.features === undefined ? features({...s,features:undefined}) : raw.features;
+    if (Array.isArray(savedFeatures)) {
+      for (const f of savedFeatures.slice(0,12)) {
         const next = {...s,features:[...s.features,f]};
         if (!validFeatures(next) || !s.modules.every(m =>
           gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b))) continue;
@@ -269,7 +264,7 @@
   }
   function save() {
     try {
-      localStorage.setItem(key,JSON.stringify(state));
+      localStorage.setItem(key,JSON.stringify({...state,features:features(state)}));
       return true;
     } catch (_) {
       $('project-status').textContent = 'Не удалось сохранить проект в браузере. Скопируйте ссылку, чтобы сохранить проект.';
@@ -764,7 +759,7 @@
     const {layout,width,depth,height,finish,modules} = state;
     const data = [layout,width,depth,height,finish,modules.map(({id,type,row,start,width}) =>
       [id.toString(36),type,row,start.toString(36),width.toString(36)].join(',')).join(';')];
-    if (state.walls || state.features) data.push(state.walls ?? null,state.features?.map(({type,wall,start,width,height,sill,depth}) => [type,wall,start,width,height,sill,depth]) ?? null);
+    data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth}) => [type,wall,start,width,height,sill,depth]));
     url.hash = 'project='+shareCode(data);
     return url.href;
   }
