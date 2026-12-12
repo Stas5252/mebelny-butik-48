@@ -479,11 +479,13 @@ window.createKitchenScene = function (host, onLost, edit) {
       camera.updateProjectionMatrix();
     }
     try {
+      if (outline) outline.visible = false;
       if (door) door.visible = camera.position.x < dims[0]-.15 && camera.position.z < dims[1]-.32;
       if (rightWall) rightWall.visible = camera.position.x < dims[0]-.15;
       renderer.render(scene,camera);
       return canvas.toDataURL('image/png');
     } finally {
+      if (outline) outline.visible = true;
       if (hidden) {
         renderer.setSize(size.x,size.y,false);
         camera.aspect = aspect;

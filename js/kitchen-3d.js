@@ -515,7 +515,7 @@
     return {
       setCamera:scene.setCamera,
       snapshot:scene.snapshot,
-      draw(highlight = selected) {
+      draw() {
         const s = state;
         const parts = s.modules.map((m) => {
           const kind = category(m), depth = kind === 'upper' ? 340 : 600;
@@ -527,7 +527,7 @@
           front,upper:colors[upper][1],upperColor:upper,wall:finishes.wall[s.finish.wall][1],
           top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
           plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'
-        },highlight,cornerUnits(s).map(({x,z}) => ({x:x/1000,z:z/1000,size:cornerSize/1000})));
+        },selected,cornerUnits(s).map(({x,z}) => ({x:x/1000,z:z/1000,size:cornerSize/1000})));
       }
     };
   }
@@ -667,10 +667,9 @@
       try {
         if (!$('view3d').disabled) {
           view ||= make3d();
-          view.draw(null);
+          view.draw();
           const src = view.snapshot();
           if (src) visuals.append(element('img','',{src,alt:'Трёхмерный вид кухни'}));
-          if (mode === '3d' && selected !== null) view.draw();
         }
       } catch (_) {}
       const lines = summary().split('\n').map((line) => element('p',line));

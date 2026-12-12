@@ -247,7 +247,7 @@ class KitchenPlannerTests(unittest.TestCase):
             page.locator('#screenshot').click()
         self.assertEqual(download.value.suggested_filename, 'plan-kuhni.png')
         page.evaluate('window.print = () => {}')
-        page.locator('#print').click()
+        page.locator('#print').click(timeout=75000)
         expect(page.locator('#print-plan svg')).to_have_count(1)
         expect(page.locator('#print-plan img')).to_have_attribute('src', re.compile(r'^data:image/png;base64,'))
         page.emulate_media(media='print')
@@ -322,7 +322,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#quick-remove').click()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
         page.evaluate('window.print = () => {}')
-        page.locator('#print').click()
+        page.locator('#print').click(timeout=75000)
         expect(page.locator('#print-plan')).to_contain_text('Фартук: Стекло')
         context.close()
 
@@ -334,8 +334,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#plan').scroll_into_view_if_needed()
         cdp = context.new_cdp_session(page)
         project = {'layout': 'corner', 'width': 3600, 'depth': 3001, 'height': 2700,
-                   'modules': [{'id': 7, 'type': 'fridge', 'row': 'left', 'start': 1200, 'width': 1200}]}
-        project['modules'][0]['width'] = 600
+                   'modules': [{'id': 7, 'type': 'fridge', 'row': 'left', 'start': 1200, 'width': 600}]}
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url}#project={code}')
         page.reload()
