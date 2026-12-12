@@ -367,14 +367,15 @@
     render();
     save();
   }
-  function reflow(next) {
+  function reflow(next, packBack = false) {
     const list = next.modules;
     next.modules = [];
     for (const m of list) {
       const candidates = [m.row,...Object.keys(rows(next)).filter((row) => row !== m.row)];
       for (const row of candidates) {
         const shifted = {...m,row};
-        const pos = locate(next,shifted,m.start);
+        const desired = packBack && row === 'back' && category(m) !== 'upper' ? 0 : m.start;
+        const pos = locate(next,shifted,desired);
         if (pos === null) continue;
         next.modules.push({...shifted,start:pos});
         break;
@@ -389,7 +390,7 @@
     const base = draft.modules.find(m => m.type === 'base' && m.row !== 'back') ||
       draft.modules.find(m => m.type === 'base');
     const run = [base,sink].filter(Boolean);
-    if (!run.length && !draft.modules.length) return next;
+    if (!run.length) return next;
     let id = Math.max(0,...draft.modules.map(m => m.id));
     while (run.length < 2 && draft.modules.length < 48) {
       const cabinet = {id:++id,type:'base',width:row.end >= 1200 ? 600 : 400};
@@ -437,6 +438,18 @@
       announce('Проёмы или препятствия выходят за пределы стены либо перекрываются.');
     } else {
       const arranged = changes.layout === 'island' && state.layout !== 'island' ? seedIsland(next) : next;
+      if (arranged !== next) {
+        const ordered = arranged.modules.filter(m => m.row !== 'island' && category(m) !== 'upper')
+          .sort((a,b) => Number(a.row === 'back')-Number(b.row === 'back') || a.start-b.start);
+        const order = [...ordered,...arranged.modules.filter(m => !ordered.includes(m))];
+        const packed = {...arranged,modules:order};
+        if (reflow(packed,true)) {
+          const byId = new Map(packed.modules.map(m => [m.id,m]));
+          packed.modules = arranged.modules.map(m => byId.get(m.id));
+          commit(packed);
+          return;
+        }
+      }
       if (reflow(arranged)) {commit(arranged);return;}
       if (arranged !== next && reflow(next)) {commit(next);return;}
       renderEditor();
