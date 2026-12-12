@@ -99,10 +99,16 @@
     if (row.end-pos >= module.width) ranges.push([pos,row.end-module.width]);
     return ranges;
   }
+  function gridRange([a,b]) {
+    return [Math.ceil(a/50)*50,Math.floor(b/50)*50];
+  }
   function locate(s, module, desired) {
     let best = null;
-    for (const [a,b] of gaps(s,module)) {
-      const n = clamp(desired,a,b);
+    const snapped = Math.round(desired/50)*50;
+    for (const range of gaps(s,module)) {
+      const [a,b] = gridRange(range);
+      if (a > b) continue;
+      const n = clamp(snapped,a,b);
       if (best === null || Math.abs(n-desired) < Math.abs(best-desired)) best = n;
     }
     return best;
@@ -122,7 +128,7 @@
     for (const m of raw.modules) {
       if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || s.modules.some((item) => item.id === m.id) ||
           !own(catalog,m.type) || !own(rows(s),m.row) || !catalog[m.type][2].includes(m.width) ||
-          !Number.isInteger(m.start) || locate(s,m,m.start) !== m.start) return null;
+          !Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
       s.modules.push({id:m.id,type:m.type,row:m.row,start:m.start,width:m.width});
     }
     return s;
@@ -180,7 +186,9 @@
   const current = () => state.modules.find((m) => m.id === selected);
   function dragPosition(m, from, delta) {
     const range = gaps(state,m).find(([a,b]) => from >= a && from <= b);
-    return range ? clamp(from+Math.round(delta/50)*50,...range) : from;
+    if (!range) return from;
+    const [a,b] = gridRange(range);
+    return a <= b ? clamp(Math.round((from+delta)/50)*50,a,b) : from;
   }
   function save() {
     try {
