@@ -109,6 +109,8 @@ class SEOTests(unittest.TestCase):
    for tag,attrs in p.tags:
     value=attrs.get('src') if tag in ('script','img') else attrs.get('href') if tag in ('a','link') else None
     if not value:continue
+    if tag=='link' and attrs.get('rel') in ('icon','apple-touch-icon','manifest'):
+     self.assertFalse(value.startswith('/'),f'{name}: {value} escapes the project directory')
     url=urlsplit(value)
     if url.scheme and not value.startswith(BASE):continue
     relative=value[len(BASE):] if value.startswith(BASE) else value
