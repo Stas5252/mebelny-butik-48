@@ -414,22 +414,26 @@ class KitchenPlannerTests(unittest.TestCase):
                 const renderer = new Renderer(...args);
                 const render = renderer.render;
                 renderer.render = function(scene, camera) {
+                    const result = render.call(renderer,scene,camera);
                     if (camera.isPerspectiveCamera && scene.environment) {
-                        window.frontPoints = () => [1.5, 2.1].map(x => {
-                            const b = renderer.domElement.getBoundingClientRect();
-                            const p = new THREE.Vector3(x,camera.position.y,.34).project(camera);
-                            return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
-                        });
+                        window.sceneRendered = true;
+                        if (document.querySelector('[data-camera=front]').getAttribute('aria-pressed') === 'true') {
+                            window.frontPoints = [1.5, 2.1].map(x => {
+                                const b = renderer.domElement.getBoundingClientRect();
+                                const p = new THREE.Vector3(x,camera.position.y,.34).project(camera);
+                                return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
+                            });
+                        }
                     }
-                    return render.call(renderer,scene,camera);
+                    return result;
                 };
                 return renderer;
             };
         }""")
         page.locator('#view3d').click(timeout=75000)
-        page.wait_for_function('window.frontPoints', timeout=75000)
+        page.wait_for_function('window.sceneRendered', timeout=75000)
         page.locator('[data-camera=front]').click()
-        start, end = page.evaluate('frontPoints()')
+        start, end = page.wait_for_function('window.frontPoints', timeout=75000).json_value()
         page.mouse.move(*start)
         page.mouse.down()
         page.mouse.move(*end, steps=5)
