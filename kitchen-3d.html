@@ -8,26 +8,34 @@
   <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'none'">
   <link rel="canonical" href="https://mebelbutik-48.online/kitchen-3d.html">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio10">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio12">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer src="js/three.min.js"></script>
-  <script defer src="js/OrbitControls.js"></script>
-  <script defer src="js/kitchen-scene.js?v=studio10"></script>
-  <script defer src="js/contact-settings.js?v=20261103-legal2"></script>
-  <script defer src="js/kitchen-3d.js?v=studio11"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio12"></script>
+  <link rel="preload" as="script" id="three-script" href="js/three.min.js">
+  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio10">
+  <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
+  <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
+  <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
+  <link rel="preload" as="image" id="photo-parquet" href="images/kitchen-parquet.webp">
 </head>
 <body>
+  <div id="startup" role="status">
+    <strong>Мебельный бутик <b>48</b></strong>
+    <span>Загружаем конструктор кухни…</span>
+    <small>Если загрузка не заканчивается, проверьте соединение и обновите страницу.</small>
+    <noscript>Для работы конструктора включите JavaScript.</noscript>
+  </div>
   <div id="materials" hidden>
-    <img id="material-oak" src="images/kitchen-oak.webp" alt="">
-    <img id="material-ash" src="images/kitchen-ash.webp" alt="">
-    <img id="material-walnut" src="images/kitchen-walnut.webp" alt="">
-    <img id="material-marble" src="images/kitchen-marble.webp" alt="">
-    <img id="material-parquet" src="images/kitchen-parquet.webp" alt="">
+    <img id="material-oak" alt="">
+    <img id="material-ash" data-src="images/kitchen-ash.webp" alt="">
+    <img id="material-walnut" data-src="images/kitchen-walnut.webp" alt="">
+    <img id="material-marble" alt="">
+    <img id="material-parquet" alt="">
   </div>
   <a class="skip" href="#planner">К конструктору</a>
-  <main class="wrap" id="planner">
+  <main class="wrap" id="planner" inert>
     <h1 class="sr-only">3D-конструктор кухни</h1>
-    <noscript>Для работы конструктора нужен JavaScript.</noscript>
     <div class="studio" id="studio">
         <header class="tools">
           <a class="brand" href="./" title="Вернуться на сайт">Мебельный бутик <b>48</b></a>
@@ -45,7 +53,7 @@
           </div>
           <div class="segmented" role="group" aria-label="Вид проекта">
             <button id="view2d" type="button" aria-pressed="true" title="План 2D">2D</button>
-            <button id="view3d" type="button" aria-pressed="false" title="Вид 3D">3D</button>
+            <button id="view3d" type="button" aria-pressed="false" title="Загружаем 3D" disabled>3D</button>
             <button id="dimensions" type="button" data-icon="ruler" aria-pressed="true" aria-label="Размеры в миллиметрах" title="Размеры в 3D, мм" hidden><span>Размеры</span></button>
             <button id="fullscreen" type="button" data-icon="screen" title="На весь экран" aria-label="На весь экран" aria-pressed="false" hidden></button>
           </div>
@@ -90,6 +98,7 @@
           <button id="quick-remove" type="button" aria-label="Удалить выбранный модуль">✕</button>
         </div>
         <div class="onboarding" id="onboarding">
+          <span id="scene-loading" role="status">Загружаем 3D. План уже можно редактировать.</span>
           <span id="plan-tip">Выберите модуль на плане или перетащите его вдоль ряда.</span>
           <button type="button" id="dismiss-hint">Понятно</button>
         </div>
@@ -196,7 +205,7 @@
                 <div id="storage-grid" aria-hidden="true"></div>
                 <div><div id="opening-size" aria-live="polite"></div><strong id="storage-cost"></strong></div>
               </div>
-              <button type="button" id="view-storage" class="wide">Посмотреть внутри в 3D</button>
+              <button type="button" id="view-storage" class="wide" disabled>Посмотреть внутри в 3D</button>
               <button type="button" id="reset-storage" class="wide" hidden>Вернуть стандартное наполнение</button>
             </details>
           </div>
@@ -269,7 +278,7 @@
           <input name="website" type="text" hidden tabindex="-1" autocomplete="off">
           <label class="consent"><input name="consent" type="checkbox" required> <span>Даю отдельное <a href="consent.html" target="_blank" rel="noopener">согласие на обработку персональных данных</a>. <a href="privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a>.</span></label>
           <button class="primary wide" type="submit" id="lead-submit" disabled>Отправить проект →</button>
-          <p id="lead-status" role="status"></p>
+          <p id="lead-status" role="status">Загружаем настройки отправки…</p>
         </form>
       </div>
     </section>

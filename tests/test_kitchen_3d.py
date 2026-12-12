@@ -38,12 +38,85 @@ class KitchenPlannerTests(unittest.TestCase):
             page.route('**/js/contact-settings.js*', settings)
         page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
         expect(page.locator('#plan [data-module]')).to_have_count(12)
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
         return page
 
     def load_project(self, page, modules, layout='line', width=3600, features=None):
         project = dict(layout=layout, width=width, depth=3000, height=2700, modules=modules, features=features or [])
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url.split("?")[0]}?project={code}')
+
+    def test_plan_ready_while_engine_and_settings_are_pending(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.guarded_page(context)
+        pending = []
+        page.route('**/js/three.min.js', pending.append)
+        page.route('**/js/contact-settings.js*', pending.append)
+        page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'), wait_until='commit')
+        expect(page.locator('#plan [data-module]')).to_have_count(12, timeout=15000)
+        expect(page.locator('#view3d')).to_be_disabled()
+        expect(page.locator('#lead-submit')).to_be_disabled()
+        expect(page.locator('#scene-loading')).to_be_visible()
+        expect(page.locator('#plan-tip')).to_be_hidden()
+        page.locator('[data-tab=room]').click()
+        page.locator('[data-layout=island]').click()
+        total = page.locator('#top-total').inner_text()
+        page.evaluate("() => window.addEventListener('beforeprint', () => { window.printed = true; })")
+        page.locator('[data-action=print]').click()
+        page.wait_for_function('window.printed', timeout=6000)
+        expect(page.locator('#print-plan svg')).to_have_count(1)
+        expect(page.locator('#print-plan img')).to_have_count(0)
+        self.assertEqual(len(pending), 2)
+        for route in pending:
+            route.continue_()
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
+        expect(page.locator('#plan')).to_be_visible()
+        expect(page.locator('#plan [data-island-worktop]')).to_have_count(1)
+        page.locator('#view3d').click()
+        expect(page.locator('#scene canvas')).to_be_visible()
+        expect(page.locator('#top-total')).to_have_text(total)
+
+    def test_failed_engine_keeps_plan_and_print_available(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.guarded_page(context)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route('**/js/three.min.js', lambda route: route.abort())
+        page.route('**/js/contact-settings.js*', lambda route: route.abort())
+        page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
+        expect(page.locator('#scene-loading')).to_be_hidden()
+        expect(page.locator('#notice')).to_be_hidden()
+        expect(page.locator('#plan-tip')).to_be_visible()
+        expect(page.locator('#plan-tip')).to_contain_text('Не удалось загрузить 3D')
+        expect(page.locator('#view3d')).to_be_disabled()
+        expect(page.locator('#plan [data-module]')).to_have_count(12)
+        expect(page.locator('#lead-submit')).to_be_disabled()
+        expect(page.locator('#lead-status')).to_contain_text('Позвоните')
+        page.evaluate("() => window.addEventListener('beforeprint', () => { window.printed = true; })")
+        page.locator('[data-action=print]').click()
+        page.wait_for_function('window.printed')
+        expect(page.locator('#print-plan svg')).to_have_count(1)
+        self.assertEqual(errors, [])
+
+    def test_slow_texture_does_not_block_printing(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.guarded_page(context)
+        pending = []
+        page.route('**/images/kitchen-parquet.webp', pending.append)
+        page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'), wait_until='commit')
+        expect(page.locator('#scene canvas')).to_be_visible(timeout=30000)
+        page.wait_for_load_state('load', timeout=10000)
+        self.assertTrue(pending)
+        page.evaluate("() => window.addEventListener('beforeprint', () => { window.printed = true; })")
+        page.locator('[data-action=print]').click()
+        page.wait_for_function('window.printed', timeout=6000)
+        expect(page.locator('#print-plan img')).to_have_count(1)
+        expect(page.locator('#print-plan svg')).to_have_count(1)
+        for route in pending:
+            route.abort()
 
     def test_no_added_bases_on_island_without_sink(self):
         context = self.browser.new_context()
@@ -262,6 +335,7 @@ class KitchenPlannerTests(unittest.TestCase):
         context.close()
 
     def watch_scene(self,page):
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
         page.evaluate("""() => {
             const Renderer = THREE.WebGLRenderer;
             THREE.WebGLRenderer = class extends Renderer {
@@ -531,6 +605,7 @@ class KitchenPlannerTests(unittest.TestCase):
             dict(type='oven', id=2, row='island', start=650, width=900)])
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url}?project={code}')
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
         page.evaluate("""() => {
             const Camera = THREE.PerspectiveCamera;
             THREE.PerspectiveCamera = class extends Camera {
@@ -1397,6 +1472,7 @@ class KitchenPlannerTests(unittest.TestCase):
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url}?project={code}')
         page.locator('#dismiss-hint').click()
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
         page.evaluate("""() => {
             const Renderer = THREE.WebGLRenderer;
             THREE.WebGLRenderer = function (...args) {

@@ -12,6 +12,12 @@ button:not(:disabled):hover,.button:hover{border-color:#977847}
 .wrap{width:min(1360px,calc(100% - 56px));margin:auto}
 .skip{position:fixed;top:10px;left:10px;z-index:12;background:#fff;padding:10px;transform:translateY(-150%)}
 .skip:focus{transform:none}
+#startup{position:fixed;inset:0;z-index:15;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;text-align:center;background:#27282c;color:#fff}
+#startup strong{font:26px var(--serif)}
+#startup b{color:var(--gold)}
+#startup small{max-width:340px;color:#ddd;animation:reveal 5s step-end backwards}
+#scene-loading:not([hidden])+#plan-tip{display:none}
+@keyframes reveal{from{visibility:hidden}to{visibility:visible}}
 .footer{background:var(--noir);color:#f8f1e3}
 .footer-inner{display:flex;justify-content:space-between;gap:20px}
 .lead p,.note{color:var(--muted);margin:7px 0 0}

@@ -1254,9 +1254,42 @@
       }
     });
   }
-  function disable3d() {
-    setView('2d','3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.');
+  function disable3d(reason = '3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.') {
+    setView('2d',reason);
+    $('view3d').title = reason;
     $('view3d').disabled = $('view-storage').disabled = true;
+  }
+  // Pending optional resources must not hold up window.load and native printing.
+  const loaded = new Promise(resolve => window.addEventListener('load',resolve,{once:true}));
+  async function loadScript(id) {
+    await loaded;
+    return new Promise((resolve,reject) => {
+      const script = document.createElement('script');
+      script.src = $(id).href;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+  }
+  async function start3d(firstVisit) {
+    let open = firstVisit;
+    const stayOnPlan = () => { open = false; };
+    document.addEventListener('pointerdown',stayOnPlan,true);
+    document.addEventListener('keydown',stayOnPlan,true);
+    try {
+      await loadScript('three-script');
+      await Promise.all([loadScript('controls-script'),loadScript('scene-script')]);
+      if (!window.THREE?.OrbitControls || !window.createKitchenScene) throw new Error('Missing 3D library');
+      $('view3d').disabled = $('view-storage').disabled = false;
+      $('view3d').title = 'Вид 3D';
+      if (open) setView('3d');
+    } catch (_) {
+      disable3d('Не удалось загрузить 3D. Продолжайте на плане 2D или обновите страницу.');
+    } finally {
+      $('scene-loading').hidden = true;
+      document.removeEventListener('pointerdown',stayOnPlan,true);
+      document.removeEventListener('keydown',stayOnPlan,true);
+    }
   }
   function make3d() {
     let move;
@@ -1326,7 +1359,7 @@
     $('view2d').setAttribute('aria-pressed',String(next === '2d'));
     $('view3d').setAttribute('aria-pressed',String(next === '3d'));
     $('plan-tip').textContent = message || (next === '2d' ? 'Нажмите на модуль, чтобы открыть его настройки, или перетащите вдоль ряда.' : 'Нажмите на модуль или перетащите его вдоль ряда. Потяните за свободную область для вращения.');
-    if (message) notify(message);
+    if (message && !$('onboarding').offsetHeight) notify(message);
     clearTimeout(sceneUpdate);
     if (next !== '3d') return;
     sceneUpdate = setTimeout(() => {
@@ -1510,7 +1543,12 @@
     window.addEventListener('beforeprint',() => {if (!prepared) preparePrint();});
     window.addEventListener('afterprint',() => {prepared = false;});
     $('print').addEventListener('click',async () => {
-      await Promise.allSettled([...$('materials').children].map(image => image.decode()));
+      if (!$('view3d').disabled) {
+        await Promise.race([
+          Promise.allSettled([...$('materials').children].map(image => image.decode())),
+          new Promise(resolve => setTimeout(resolve,1500))
+        ]);
+      }
       const image = preparePrint();
       if (image) await image.decode().catch(() => image.remove());
       prepared = true;
@@ -1533,6 +1571,7 @@
       return;
     }
     submit.disabled = false;
+    status.textContent = '';
     let sending = false;
     let lastBody;
     let requestId;
@@ -1851,12 +1890,23 @@
       firstVisit = !sessionStorage.getItem(viewKey);
       sessionStorage.setItem(viewKey,'1');
     } catch (_) {}
-    if (firstVisit) {
-      $('inspector').hidden = !mobileLayout.matches;
-      setView('3d');
-    }
+    if (firstVisit) $('inspector').hidden = !mobileLayout.matches;
     installProjectActions();
-    installLead();
+    $('planner').removeAttribute('inert');
+    $('startup').hidden = true;
+    loaded.then(() => {
+      for (const image of $('materials').children) {
+        image.src = image.dataset.src || $(image.id.replace('material-','photo-')).href;
+      }
+    });
+    start3d(firstVisit);
+    const waiting = setTimeout(() => {
+      $('lead-status').textContent = 'Настройки ещё загружаются. Можно позвонить в салон: +7 (904) 282-23-76.';
+    },8000);
+    loadScript('settings-script').catch(() => {}).then(() => {
+      clearTimeout(waiting);
+      installLead();
+    });
   }
   init();
 })();
