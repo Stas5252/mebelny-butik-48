@@ -208,8 +208,12 @@
     const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
     if (!Array.isArray(value)) return restore(value);
     const [layout,width,depth,height,finish,modules,walls,room] = value;
+    const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
+      const [id,type,row,start,width] = part.split(',');
+      return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36)];
+    }) : []) : modules;
     return restore({layout,width,depth,height,finish,walls:walls ?? undefined,features:room?.map(([type,wall,start,width,height,sill,depth]) =>
-      ({type,wall,start,width,height,sill,depth})),modules:modules.map(([id,type,row,start,width]) =>
+      ({type,wall,start,width,height,sill,depth})),modules:parts.map(([id,type,row,start,width]) =>
       ({id,type,row,start,width}))});
   }
   function renderInitialProject() {
@@ -753,7 +757,8 @@
     const url = new URL(location.href);
     url.search = '';
     const {layout,width,depth,height,finish,modules} = state;
-    const data = [layout,width,depth,height,finish,modules.map(({id,type,row,start,width}) => [id,type,row,start,width])];
+    const data = [layout,width,depth,height,finish,modules.map(({id,type,row,start,width}) =>
+      [id.toString(36),type,row,start.toString(36),width.toString(36)].join(',')).join(';')];
     if (state.walls || state.features) data.push(state.walls ?? null,state.features?.map(({type,wall,start,width,height,sill,depth}) => [type,wall,start,width,height,sill,depth]) ?? null);
     url.hash = 'project='+shareCode(data);
     return url.href;
@@ -868,8 +873,17 @@
       const link = projectURL();
       const title = 'Кухня из 3D-конструктора\n';
       const project = '\n\nСсылка на проект: '+link;
-      const userNote = note ? '\n\nКомментарий: '+note : '';
-      const roomSummary = Array.from(summary()).slice(0,Math.max(0,4000-title.length-project.length-userNote.length)).join('').trimEnd();
+      const budget = 4000-title.length-project.length;
+      if (budget < 0) {
+        status.textContent = 'Ссылка слишком длинная для заявки. Скопируйте ссылку на проект и свяжитесь с салоном.';
+        return;
+      }
+      const noteLabel = '\n\nКомментарий: ';
+      const noteCharacters = Array.from(note);
+      const noteLimit = Math.max(0,budget-noteLabel.length);
+      const shortened = noteCharacters.length > noteLimit;
+      const userNote = note && noteLimit ? noteLabel+noteCharacters.slice(0,noteLimit).join('') : '';
+      const roomSummary = Array.from(summary()).slice(0,budget-Array.from(userNote).length).join('').trimEnd();
       const comment = title+roomSummary+project+userNote;
       const body = {name, phone, comment, consent:fields.consent.checked,consentVersion:settings.consentVersion,website:fields.website.value};
       const bodyString = JSON.stringify(body);
@@ -887,7 +901,8 @@
       sending = true;
       disabled.forEach(([field]) => {field.disabled = true;});
       form.setAttribute('aria-busy','true');
-      status.textContent = 'Отправляем проект…';
+      const noteNotice = shortened ? ' Комментарий сокращён, чтобы сохранить полную ссылку на проект.' : '';
+      status.textContent = 'Отправляем проект…'+noteNotice;
       try {
         const response = await fetch(endpoint.href,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,body:JSON.stringify({...body,requestId})});
         const answer = await response.json();
@@ -895,7 +910,7 @@
           status.textContent = !response.ok && typeof answer.message === 'string' ? answer.message : 'Не удалось подтвердить отправку. Данные остались в форме.';
           return;
         }
-        status.textContent = 'Проект отправлен. Мы свяжемся с вами.';
+        status.textContent = 'Проект отправлен. Мы свяжемся с вами.'+noteNotice;
         form.reset();
         requestId = null;
       } catch (_) {

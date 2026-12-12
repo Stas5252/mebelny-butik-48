@@ -198,6 +198,21 @@ class KitchenPlannerTests(unittest.TestCase):
         shared.goto(link)
         expect(shared.locator('#plan [data-module]')).to_have_count(48)
         expect(shared.locator('#room-width')).to_have_value('8900')
+        page.evaluate("""() => {
+            history.replaceState(null, '', '/' + 'p'.repeat(1700) + '/kitchen-3d.html');
+        }""")
+        page.locator('[name=name]').fill('Анна')
+        page.locator('[name=phone]').fill('+7 900 123 45 67')
+        page.locator('[name=comment]').fill('а' * 900)
+        page.locator('[name=consent]').check()
+        page.locator('#lead-submit').click()
+        expect(page.locator('#lead-status')).to_contain_text('Комментарий сокращён')
+        shortened = sent[1]['comment']
+        self.assertLessEqual(len(shortened), 4000)
+        shortened_link = shortened.split('Ссылка на проект: ', 1)[1].splitlines()[0]
+        self.assertEqual(shortened_link.split('#', 1)[1], link.split('#', 1)[1])
+        self.assertIn('Комментарий: ', shortened)
+        self.assertFalse(shortened.endswith('а' * 900))
         other.close()
         context.close()
 
