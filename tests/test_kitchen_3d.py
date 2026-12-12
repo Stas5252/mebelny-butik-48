@@ -1,0 +1,137 @@
+import json
+import os
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+class KitchenPlannerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.browser = cls.playwright.chromium.launch(args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+
+    def open_planner(self, context):
+        page = context.new_page()
+        # Production requests are enabled; the older development configuration is not.
+        def settings(route):
+            response = route.fetch()
+            if os.getenv('PLANNER_URL'):
+                route.fulfill(response=response)
+            else:
+                route.fulfill(
+                    response=response,
+                    body=response.text().replace('requestsEnabled: false', 'requestsEnabled: true'),
+                )
+        page.route('**/js/contact-settings.js*', settings)
+        page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
+        expect(page.locator('#plan [data-module]')).to_have_count(7)
+        return page
+
+    def save_screenshot(self, page, name):
+        if directory := os.getenv('PLANNER_SCREENSHOTS'):
+            page.screenshot(path=Path(directory) / name, animations='disabled')
+
+    def test_desktop_layout_drag_resize_3d_and_share(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        page = self.open_planner(context)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.locator('[data-layout=u]').click()
+        page.locator('#next-modules').click()
+        page.locator('#add-wall').select_option('right')
+        page.locator('[data-add=base]').click()
+        module = page.locator('#plan [data-module="8"]')
+        expect(module).to_be_visible()
+        page.locator('#module-width').select_option('800')
+        bounds = module.bounding_box()
+        x, y = bounds['x'] + bounds['width']/2, bounds['y'] + bounds['height']/2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + 52, steps=5)
+        page.mouse.up()
+        start = page.evaluate('JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules.at(-1).start')
+        self.assertGreater(start, 600)
+        page.locator('#remove').click()
+        expect(module).to_have_count(0)
+        page.locator('#undo').click()
+        expect(module).to_have_count(1)
+        page.locator('[data-tab=finish]').click()
+        page.locator('[data-color=oak]').click()
+        page.locator('#worktop').select_option('stone')
+        page.locator('#view3d').click()
+        expect(page.locator('#scene canvas')).to_be_visible()
+        expect(page.locator('#plan')).to_be_hidden()
+        self.assertEqual(page.locator('#scene').bounding_box()['y'], page.locator('#viewport').bounding_box()['y'])
+        self.save_screenshot(page, 'kitchen-desktop-3d.png')
+        page.locator('#share').click()
+        expect(page.locator('#project-status')).to_contain_text('скопирована')
+        url = page.evaluate('navigator.clipboard.readText()')
+        fresh = self.browser.new_context()
+        shared = fresh.new_page()
+        shared.goto(url)
+        expect(shared.locator('[data-layout=u]')).to_have_attribute('aria-pressed', 'true')
+        expect(shared.locator('#plan [data-module]')).to_have_count(8)
+        shared.reload()
+        expect(shared.locator('#plan [data-module]')).to_have_count(8)
+        with page.expect_download() as download:
+            page.locator('#screenshot').click()
+        self.assertEqual(download.value.suggested_filename, 'plan-kuhni.png')
+        page.evaluate('window.print = () => {}')
+        page.locator('#print').click()
+        expect(page.locator('#print-plan svg')).to_have_count(1)
+        self.assertEqual(errors, [])
+        fresh.close()
+        context.close()
+
+    def test_iphone_bottom_sheet_and_consent_submission(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        page = self.open_planner(context)
+        expect(page.locator('#editor')).to_be_hidden()
+        page.locator('#open-editor').tap()
+        expect(page.locator('#editor')).to_be_visible()
+        page.locator('[data-layout=island]').tap()
+        page.locator('#next-modules').tap()
+        page.locator('#add-wall').select_option('island')
+        page.locator('[data-add=sink]').tap()
+        expect(page.locator('#plan [data-module]')).to_have_count(8)
+        page.locator('#editor').evaluate('(el) => el.scrollTop = 0')
+        self.save_screenshot(page, 'kitchen-iphone-editor.png')
+        page.locator('#close-editor').tap()
+        self.assertEqual(page.evaluate('document.documentElement.scrollWidth'), 390)
+        self.save_screenshot(page, 'kitchen-iphone-plan.png')
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(8)
+        sent = []
+
+        def submit(route):
+            payload = route.request.post_data_json
+            sent.append(payload)
+            route.fulfill(status=200, content_type='application/json',
+                          body=json.dumps({'ok': True, 'requestId': payload['requestId']}))
+
+        page.route('**/api/request.php', submit)
+        page.locator('#dock-total').tap()
+        page.locator('#lead-form [name=name]').fill('Анна')
+        page.locator('#lead-form [name=phone]').fill('+7 900 123 45 67')
+        page.locator('#lead-submit').tap()
+        self.assertEqual(sent, [])
+        page.locator('#lead-form [name=consent]').check()
+        page.locator('#lead-submit').tap()
+        expect(page.locator('#lead-status')).to_contain_text('Проект отправлен')
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(set(sent[0]), {'requestId', 'name', 'phone', 'comment', 'consent', 'consentVersion', 'website'})
+        self.assertEqual(sent[0]['consentVersion'], page.evaluate('window.contactSettings.consentVersion'))
+        self.assertIn('Остров:', sent[0]['comment'])
+        self.assertIn('#project=', sent[0]['comment'])
+        context.close()
+        if engine is not self.browser:
+            engine.close()

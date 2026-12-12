@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Спроектируйте кухню онлайн: расставьте модули на плане, посмотрите кухню в 3D и получите предварительный расчёт.">
+  <meta name="theme-color" content="#0e0d0b">
+  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'none'">
+  <link rel="canonical" href="https://mebelbutik-48.online/kitchen-3d.html">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/kitchen-3d.css">
+  <title>3D-конструктор кухни | Мебельный бутик 48</title>
+  <script defer src="js/three.min.js"></script>
+  <script defer src="js/OrbitControls.js"></script>
+  <script defer src="js/contact-settings.js?v=20261103-legal2"></script>
+  <script defer src="js/kitchen-3d.js"></script>
+</head>
+<body>
+  <a class="skip" href="#planner">К конструктору</a>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <a class="brand" href="./">Мебельный бутик 48 <small>Ателье мебели · Липецк</small></a>
+      <nav aria-label="Основная навигация"><a href="./#cats">Направления</a><a href="./#works">Работы</a><a href="configurator.html">Гардеробные в 3D</a></nav>
+      <a class="mast-phone" href="tel:+79042822376">+7 (904) 282-23-76</a>
+    </div>
+  </header>
+  <main class="wrap" id="planner">
+    <div class="intro">
+      <div><p class="eyebrow">Проект кухни · от идеи до замера</p><h1>3D-конструктор кухни</h1><p>Выберите планировку, добавьте модули и посмотрите, как будет выглядеть ваша кухня.</p></div>
+      <a class="button primary intro-cta" href="#estimate">Обсудить проект →</a>
+    </div>
+    <noscript>Для работы конструктора нужен JavaScript.</noscript>
+    <div class="studio">
+      <section class="drawing" aria-label="Предпросмотр кухни">
+        <div class="tools">
+          <div class="segmented" role="group" aria-label="Вид проекта">
+            <button id="view2d" type="button" aria-pressed="true">План 2D</button>
+            <button id="view3d" type="button" aria-pressed="false">Вид 3D</button>
+          </div>
+          <button id="undo" type="button" disabled>↶ Отменить</button>
+        </div>
+        <div class="viewport" id="viewport">
+          <svg id="plan" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Интерактивный план кухни"></svg>
+          <div id="scene" role="region" aria-label="Трёхмерная модель кухни" hidden></div>
+        </div>
+        <p class="plan-tip" id="plan-tip">Выберите модуль на плане. Перетащите его вдоль ряда или измените позицию в параметрах.</p>
+      </section>
+      <aside class="editor" id="editor" aria-label="Параметры кухни">
+        <div class="editor-head"><p class="eyebrow">Настройки проекта</p><button type="button" id="close-editor" aria-label="Закрыть настройки">✕</button></div>
+        <div id="editor-tabs" class="segmented" role="group" aria-label="Шаги конструктора">
+          <button type="button" data-tab="room" aria-pressed="true">Помещение</button>
+          <button type="button" data-tab="modules" aria-pressed="false">Модули</button>
+          <button type="button" data-tab="finish" aria-pressed="false">Отделка</button>
+        </div>
+        <section id="room" class="panel" aria-labelledby="room-title">
+          <h2 id="room-title">Начните с размеров</h2>
+          <p>Укажите размеры стен в миллиметрах.</p>
+          <div class="fields room-fields">
+            <label>Ширина<input id="room-width" type="number" inputmode="numeric" min="1800" max="9000" step="50"></label>
+            <label>Глубина<input id="room-depth" type="number" inputmode="numeric" min="1800" max="9000" step="50"></label>
+            <label>Высота<input id="room-height" type="number" inputmode="numeric" min="2200" max="4000" step="50"></label>
+          </div>
+          <h3>Планировка</h3>
+          <div id="layouts" class="choices"></div>
+          <button type="button" id="next-modules" class="primary wide">Выбрать модули →</button>
+        </section>
+        <section id="modules" class="panel" aria-labelledby="modules-title" hidden>
+          <h2 id="modules-title">Добавьте модули</h2>
+          <div id="selected" class="selected" hidden>
+            <h3 id="selected-name"></h3>
+            <div class="fields">
+              <label>Ширина, мм<select id="module-width"></select></label>
+              <label>Ряд<select id="module-wall"></select></label>
+            </div>
+            <div class="move">
+              <button type="button" id="move-back" aria-label="Сдвинуть назад на 50 мм">−50 мм</button>
+              <button type="button" id="move-next" aria-label="Сдвинуть вперёд на 50 мм">+50 мм</button>
+              <button type="button" id="remove">Удалить</button>
+            </div>
+          </div>
+          <div class="fields">
+            <label>Куда поставить<select id="add-wall"></select></label>
+            <label>Категория<select id="category"><option value="lower">Нижние</option><option value="upper">Навесные</option><option value="tall">Высокие</option></select></label>
+          </div>
+          <div id="catalog" class="catalog"></div>
+          <div class="module-list" id="module-list"></div>
+        </section>
+        <section id="finish" class="panel" aria-labelledby="finish-title" hidden>
+          <h2 id="finish-title">Подберите отделку</h2>
+          <div class="fields finish-fields">
+            <label>Материал фасадов<select id="facade"></select></label>
+            <label>Столешница<select id="worktop"></select></label>
+            <label>Ручки<select id="handles"></select></label>
+            <label>Цоколь<select id="plinth"></select></label>
+          </div>
+          <h3>Цвет фасадов</h3>
+          <div id="colors" class="colors" role="group" aria-label="Цвет фасадов"></div>
+        </section>
+        <p class="editor-message" id="editor-message" role="status"></p>
+      </aside>
+    </div>
+    <div class="dock" aria-label="Быстрые действия конструктора">
+      <button type="button" id="open-editor" aria-expanded="false" aria-controls="editor">Настроить</button>
+      <button type="button" id="open-modules">+ Модуль</button>
+      <a class="button primary" href="#estimate" id="dock-total">Расчёт</a>
+    </div>
+    <section class="estimate" id="estimate" aria-labelledby="estimate-title">
+      <div class="receipt">
+        <p class="eyebrow">Ваш проект</p><h2 id="estimate-title">Предварительный расчёт</h2>
+        <div id="estimate-body"></div>
+        <p class="note">Это ориентир за мебель. Техника, доставка и монтаж не включены. Точную смету подготовим после замера и согласования материалов.</p>
+        <div class="actions" aria-label="Сохранение проекта">
+          <button type="button" id="share">Ссылка на проект</button>
+          <button type="button" id="screenshot">План PNG</button>
+          <button type="button" id="print">Печать / PDF</button>
+        </div>
+        <label id="share-fallback" hidden>Скопируйте ссылку<input id="share-url" type="url" readonly></label>
+        <p id="project-status" role="status">Проект сохраняется в этом браузере.</p>
+      </div>
+      <div class="lead">
+        <p class="eyebrow">Следующий шаг</p><h2>Обсудим вашу кухню</h2>
+        <p>Отправьте план в ателье, чтобы уточнить стоимость и договориться о замере.</p>
+        <form id="lead-form">
+          <div class="fields">
+            <label>Имя <input name="name" autocomplete="name" maxlength="100" required></label>
+            <label>Телефон <input name="phone" type="tel" autocomplete="tel" maxlength="40" placeholder="+7 (___) ___-__-__" required></label>
+          </div>
+          <label>Комментарий (необязательно)<textarea name="comment" rows="2" maxlength="900"></textarea></label>
+          <input name="website" type="text" hidden tabindex="-1" autocomplete="off">
+          <label class="consent"><input name="consent" type="checkbox" required> <span>Даю отдельное <a href="consent.html" target="_blank" rel="noopener">согласие на обработку персональных данных</a>. <a href="privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a>.</span></label>
+          <button class="primary wide" type="submit" id="lead-submit" disabled>Отправить проект →</button>
+          <p id="lead-status" role="status"></p>
+        </form>
+      </div>
+    </section>
+    <section id="print-plan" aria-label="План для печати"></section>
+  </main>
+  <footer class="footer"><div class="wrap footer-inner">
+    <div><strong>Мебельный бутик 48</strong><p>Собственное производство с 2011 года</p></div>
+    <div><a href="tel:+79042822376">+7 (904) 282-23-76</a><p>Липецк, Универсальный пр-д, 9а, офис 7<br>Ежедневно 9:00–19:00</p></div>
+    <nav aria-label="Документы"><a href="privacy.html">Конфиденциальность</a><a href="details.html">Реквизиты</a><a href="https://ai-apgrade.ru/">Разработка сайта — АПГРЕЙД</a></nav>
+  </div></footer>
+</body>
+</html>
