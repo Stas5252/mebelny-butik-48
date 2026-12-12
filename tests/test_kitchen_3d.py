@@ -791,6 +791,11 @@ class KitchenPlannerTests(unittest.TestCase):
         page.reload()
         expect(page.locator('#feature-0-sill')).to_have_value('270')
         expect(page.locator('#feature-1-sill')).to_have_value('1000')
+        page.locator('#next-modules').click()
+        for _ in range(3):
+            page.locator('[data-add=base]').click()
+        modules = page.evaluate('JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules')
+        self.assertEqual([m['start'] for m in modules], [1200, 0, 600, 2100])
         context.close()
 
     def test_restore_drops_conflicting_features_without_moving_cabinets(self):

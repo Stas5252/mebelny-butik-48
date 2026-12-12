@@ -52,9 +52,9 @@
       }));
   }
   const worktopHeight = 888;
-  function blockingFeatures(s,kind) {
+  function blockingFeatures(s,kind,keepLegacy = false) {
     const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,worktopHeight];
-    return features(s).filter(f => !(kind === 'lower' && f.type === 'window' && f.legacyLow) &&
+    return features(s).filter(f => !(keepLegacy && kind === 'lower' && f.type === 'window' && f.legacyLow) &&
       f.sill < top && f.sill+f.height > bottom)
       .map(f => featureBox(s,f,f.type === 'window' ? 1 : undefined));
   }
@@ -165,7 +165,7 @@
       return adjacent && !blockingFeatures(s,'lower').some(b => b.x < x+cornerSize && b.x+b.w > x && b.z < cornerSize) ? [{x,z:0}] : [];
     });
   }
-  function gaps(s, module) {
+  function gaps(s, module, keepLegacy = false) {
     const row = rows(s)[module.row];
     const kind = category(module);
     if (!row || (module.row === 'island' && kind !== 'lower') || ((module.row === 'furniture') !== (kind === 'furniture'))) return [];
@@ -177,7 +177,7 @@
        (category(m) === 'furniture' && kind !== 'upper') ||
        (module.type === 'cornerUpper' && ['upper','tall'].includes(category(m))) ||
        (m.type === 'cornerUpper' && ['upper','tall'].includes(kind))));
-    const obstacles = [...blockingFeatures(s,kind),...crossRow.filter(m => s.legacyIslandTop || m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
+    const obstacles = [...blockingFeatures(s,kind,keepLegacy),...crossRow.filter(m => s.legacyIslandTop || m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
     const top = islandTop(s);
     if (kind === 'furniture' && top) obstacles.push(top);
     const occupy = (start,end) => occupied.push({start:Math.floor(start),width:Math.ceil(end)-Math.floor(start)});
@@ -222,6 +222,11 @@
   function locate(s, module, desired) {
     let best = null;
     const row = rows(s)[module.row];
+    if (row && category(module) === 'lower' && desired === module.start && features(s).some(f => f.legacyLow)) {
+      const previous = state.modules.find(m => m.id === module.id);
+      if (previous && ['type','row','width','start'].every(k => previous[k] === module[k]) &&
+          gaps(s,module,true).some(([a,b]) => desired >= a && desired <= b)) return desired;
+    }
     for (const range of gaps(s,module)) {
       const n = snapInGap(row,range,desired);
       if (best === null || Math.abs(n-desired) < Math.abs(best-desired)) best = n;
@@ -289,7 +294,7 @@
           const next = {...s,features:[...s.features,candidate]};
           if (!validFeatures(next)) continue;
           const blocked = (project) => s.modules.filter(m =>
-            !gaps(project,m).some(([a,b]) => m.start >= a && m.start <= b));
+            !gaps(project,m,true).some(([a,b]) => m.start >= a && m.start <= b));
           const conflicts = blocked(next);
           if (!conflicts.length) {f = candidate; break;}
           if (candidate.type === 'window' && candidate.sill < worktopHeight &&
