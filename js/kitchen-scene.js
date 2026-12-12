@@ -178,9 +178,10 @@ window.createKitchenScene = function (host, onLost) {
     const paint = mat('#ffffff',.95,{map:textures.paint,bumpMap:textures.paint,bumpScale:.011});
     const pale = mat('#e4dbcb',.83), walnut = mat('#bd946b',.65,{map:textures.wood});
     const panels = [];
-    const facade = mat(s.finish.color === 'oak' ? '#e5c998' : palette.front,s.finish.facade === 'enamel' ? .29 : .58,
-      s.finish.color === 'oak' ? {map:textures.wood,bumpMap:textures.wood,bumpScale:.008} : {});
-    const upperFace = s.finish.color === 'sage' ? mat('#e8e0d2',.44) : facade;
+    const facadeMaterial = (color,tint) => mat(color === 'oak' ? '#e5c998' : tint,s.finish.facade === 'enamel' ? .29 : .58,
+      color === 'oak' ? {map:textures.wood,bumpMap:textures.wood,bumpScale:.008} : {});
+    const facade = facadeMaterial(s.finish.color,palette.front);
+    const upperFace = palette.upperColor === s.finish.color ? facade : facadeMaterial(palette.upperColor,palette.upper);
     const plinth = mat(palette.plinth,.66);
     const countertop = s.finish.worktop === 'stone' ? mat('#ffffff',.29,{map:textures.stone}) : mat(palette.top,.47);
     const boxes = [];

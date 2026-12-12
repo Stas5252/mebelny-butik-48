@@ -21,6 +21,7 @@
   const colors = {linen:['Лён','#eadbba'], oak:['Дуб','#ae8056'], sage:['Шалфей','#82927c'], graphite:['Графит','#4b4a47'], ivory:['Молочный','#f2eee3'], blue:['Синий','#536d81']};
   const finishes = {
     facade:{laminate:['ЛДСП', 0], film:['МДФ плёнка', 4600], enamel:['МДФ эмаль', 8500]},
+    'upper-facade':{same:['Как нижние'],...colors},
     worktop:{laminate:['Пластик HPL', 4300, '#5d4f42'], compact:['Компакт-плита', 9600, '#343436'], stone:['Искусственный камень', 16300, '#ddd7c9']},
     handles:{bar:['Накладные', 550, '#9e7542'], black:['Чёрные', 760, '#272322'], gola:['Профиль Gola', 1280, '#756e65']},
     plinth:{color:['В цвет фасадов', 650], black:['Чёрный', 1050], aluminum:['Алюминий', 1580]},
@@ -30,7 +31,7 @@
   const constraints = {width:[1800,9000], depth:[1800,9000], height:[2200,4000]};
   const initial = {
     layout:'corner', width:3600, depth:3000, height:2700,
-    finish:{color:'sage', facade:'enamel', worktop:'stone', handles:'bar', plinth:'color',floor:'oak'},
+    finish:{color:'sage', facade:'enamel', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak'},
     modules:[
       {id:1,type:'drawers',row:'back',start:600,width:600},
       {id:2,type:'sink',row:'back',start:1200,width:600},
@@ -60,6 +61,7 @@
   const canIsland = (s) => s.width >= 2400 && s.depth >= 2700;
   const category = (module) => catalog[module.type][1];
   const overlap = (a,b) => a === b || a === 'tall' || b === 'tall';
+  const upperColor = (finish) => finish['upper-facade'] === 'same' ? finish.color : finish['upper-facade'];
   const cornerSize = 600;
   const cornerName = 'Угловой модуль';
   function cornerUnits(s) {
@@ -103,7 +105,7 @@
     }
     if (s.layout === 'island' && !canIsland(s)) return null;
     for (const [k,options] of Object.entries({...finishes,color:colors})) {
-      const value = k === 'floor' && raw.finish[k] === undefined ? 'oak' : raw.finish[k];
+      const value = raw.finish[k] === undefined ? {floor:'oak','upper-facade':'same'}[k] : raw.finish[k];
       if (!own(options,value)) return null;
       s.finish[k] = value;
     }
@@ -356,7 +358,7 @@
       const active = interactive && m.id === selected;
       const g = shape('g',interactive ? {'data-module':m.id,role:'button',tabindex:0,'aria-pressed':String(active),'aria-label':name+', '+m.width+' мм, '+rowNames[m.row]} : {});
       g.append(shape('title',{},name+' · '+m.width+' мм'));
-      g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{rx:17,fill:kind === 'upper' ? '#f6ebd6' : colors[state.finish.color][1],stroke:active ? '#8c5520' : '#514536','stroke-width':active ? 27 : 12,...(kind === 'upper' ? {'stroke-dasharray':'32 17'} : {})}));
+      g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{rx:17,fill:colors[kind === 'upper' ? upperColor(state.finish) : state.finish.color][1],stroke:active ? '#8c5520' : '#514536','stroke-width':active ? 27 : 12,...(kind === 'upper' ? {'stroke-dasharray':'32 17'} : {})}));
       g.append(rect(b.x+b.w/2-69,b.z+b.d/2-57,138,114,{fill:'#fffbeb',rx:26,opacity:.9,'pointer-events':'none'}));
       g.append(text(b.x+b.w/2,b.z+b.d/2,symbol,{'font-size':86,'font-weight':700,'pointer-events':'none'}));
       const horizontal = rows(state)[m.row].axis === 'x';
@@ -428,9 +430,10 @@
           const b = box(s,m,depth);
           return {...m,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000};
         });
-        const front = colors[s.finish.color][1];
+        const front = colors[s.finish.color][1], upper = upperColor(s.finish);
         scene.build(s,parts,{
-          front,top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
+          front,upper:colors[upper][1],upperColor:upper,
+          top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
           plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'
         },selected,cornerUnits(s).map(({x,z}) => ({x:x/1000,z:z/1000,size:cornerSize/1000})));
       }
@@ -478,6 +481,7 @@
   const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',total:'Ориентир'};
   function summary() {
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
+      'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
       ...['worktop','handles','plinth'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
