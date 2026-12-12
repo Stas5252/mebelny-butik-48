@@ -624,9 +624,14 @@
     $('add-feature').disabled = features(state).length >= 12;
   }
   function changeFeature(index,change) {
-    const list = features(state).map((f,i) => i === index ? {...f,...change,automatic:false,legacyLow:false} : f);
+    const previous = features(state)[index];
+    const edited = {...previous,...change,automatic:false};
+    edited.legacyLow = !!previous.legacyLow && edited.wall === previous.wall && edited.sill < worktopHeight &&
+      edited.start >= previous.start && edited.start+edited.width <= previous.start+previous.width &&
+      edited.sill >= previous.sill && edited.sill+edited.height <= previous.sill+previous.height;
+    const list = features(state).map((f,i) => i === index ? edited : f);
     if (list[index]?.type === 'window' && list[index].sill < worktopHeight && state.modules.some(m =>
-      category(m) === 'lower' && !gaps({...state,features:list},m).some(([a,b]) => m.start >= a && m.start <= b))) {
+      category(m) === 'lower' && !gaps({...state,features:list},m,true).some(([a,b]) => m.start >= a && m.start <= b))) {
       renderEditor();
       announce('Окно перекрывает нижний модуль.');
       return;

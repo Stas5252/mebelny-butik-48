@@ -791,6 +791,11 @@ class KitchenPlannerTests(unittest.TestCase):
         page.reload()
         expect(page.locator('#feature-0-sill')).to_have_value('270')
         expect(page.locator('#feature-1-sill')).to_have_value('1000')
+        page.locator('.room-details summary').click()
+        page.locator('#feature-0-height').fill('400')
+        page.locator('#feature-0-height').press('Tab')
+        page.reload()
+        expect(page.locator('#feature-0-height')).to_have_value('400')
         page.locator('#next-modules').click()
         for _ in range(3):
             page.locator('[data-add=base]').click()
