@@ -18,7 +18,13 @@ window.createKitchenScene = function (host, onLost, edit) {
   scene.background = new T.Color('#f6f5f2');
   const camera = new T.PerspectiveCamera(36,1,.08,80);
   const controls = new T.OrbitControls(camera,renderer.domElement);
-  Object.assign(controls,{minDistance:1.6,maxDistance:28,minPolarAngle:.08,maxPolarAngle:Math.PI*.485,minAzimuthAngle:-1.33,maxAzimuthAngle:1.33,enablePan:false,enableDamping:true,dampingFactor:.13});
+  Object.assign(controls,{minDistance:1.6,maxDistance:28,minPolarAngle:.08,maxPolarAngle:Math.PI*.485,enablePan:false,enableDamping:true,dampingFactor:.13});
+  function setLens(aisle=false) {
+    Object.assign(controls,{minDistance:aisle ? .55 : 1.6,minAzimuthAngle:aisle ? -Infinity : -1.33,maxAzimuthAngle:aisle ? Infinity : 1.33});
+    camera.fov = aisle ? 86 : 36;
+    camera.updateProjectionMatrix();
+  }
+  setLens();
   const room = new T.Group();
   const hits = [];
   const ray = new T.Raycaster();
@@ -414,13 +420,19 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (direction === 'focus') {
       const m = measuredParts.find(p => p.id === focusId);
       if (!m) return;
+      const aisle = m.row === 'island';
+      setLens(aisle);
       const side = m.row === 'left' || m.row === 'right';
       const y = (m.kind === 'upper' ? 1.455 : 0)+m.height*(m.type === 'sink' || m.type === 'hob' ? .95 : .5);
       controls.target.set(m.x,y,m.z);
       const direction = new T.Vector3(side ? (m.row === 'left' ? 1 : -1) : .16,
         m.type === 'sink' ? .76 : ['hob','oven'].includes(m.type) ? .52 : .12,side ? .34 : 1);
       const distance = Math.max(1.85,m.height*2.25+m.depth/2,m.width*2.1/camera.aspect+m.depth/2);
-      camera.position.copy(controls.target).add(direction.setLength(distance));
+      if (aisle) {
+        // Stay between the two runs so the wall cabinets don't obscure the island.
+        controls.target.z -= m.depth/2;
+        camera.position.copy(controls.target).add(new T.Vector3(-.06,m.type === 'oven' ? .28 : direction.y,-.65));
+      } else camera.position.copy(controls.target).add(direction.setLength(distance));
       controls.update();
       invalidate();
       return;
@@ -444,6 +456,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       controls.update();
       controls.enableDamping = true;
     }
+    setLens();
     preset = next;
     const [w,d,layout] = dims;
     const zoom = Math.max(1,1.15/Math.max(.65,aspect));

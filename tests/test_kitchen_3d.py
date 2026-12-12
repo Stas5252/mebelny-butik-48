@@ -204,6 +204,31 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#feature-0-sill')).to_have_value('2200')
         context.close()
 
+    def test_island_oven_focus_uses_aisle(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 900})
+        page = self.open_planner(context)
+        project = dict(layout='island', width=3600, depth=3000, height=2700, features=[], modules=[
+            dict(type='tall', id=1, row='back', start=1500, width=600),
+            dict(type='oven', id=2, row='island', start=800, width=600)])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.evaluate("""() => {
+            const Camera = THREE.PerspectiveCamera;
+            THREE.PerspectiveCamera = class extends Camera {
+                constructor(...args) { super(...args); if (args[0] === 36) window.kitchenCamera = this; }
+            };
+        }""")
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').nth(1).click()
+        page.locator('#view3d').click()
+        page.locator('#dimensions').click()
+        page.locator('#focus-module').click()
+        self.assertTrue(page.evaluate('kitchenCamera.position.z > .6 && kitchenCamera.position.z < 1.35'))
+        self.save_screenshot(page, 'island-oven.png')
+        page.locator('[data-camera=studio]').click()
+        self.assertEqual(page.evaluate('kitchenCamera.fov'), 36)
+        context.close()
+
     def test_appliance_closeups(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 900})
         page = self.open_planner(context, first_visit=True)
