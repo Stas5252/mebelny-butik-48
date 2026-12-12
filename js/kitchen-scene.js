@@ -337,11 +337,13 @@ window.createKitchenScene = function (host, onLost, edit) {
         }
       }
     }
-    const lamp = new T.Group();lamp.position.set(W*.62,H-.065,D*.47);room.add(lamp);
+    const lamp = new T.Group();lamp.position.set(W*.62,H,D*.47);room.add(lamp);
+    slab(W*.62-.49,H-.06,0,.98,.06,D*.47+.11,paint,false);
     for (const x of [-.34,.34]) {
-      tube(lamp,[x,.06,0],[x,-.185,0],.009,frameMat);
-      part(lamp,new T.CylinderGeometry(.07,.128,.12,20),frameMat,x,-.23,0,false);
-      part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.291,0,false);
+      part(lamp,new T.CylinderGeometry(.065,.065,.025,16),frameMat,x,-.0725,0,false);
+      tube(lamp,[x,-.085,0],[x,-.25,0],.009,frameMat);
+      part(lamp,new T.CylinderGeometry(.07,.128,.12,20),frameMat,x,-.295,0,false);
+      part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.356,0,false);
     }
     function horizontal(group,x,y,z,w,d) {return box(group,x,y,z,w,.038,d,countertop);}
     if (s.islandWorktop) {
