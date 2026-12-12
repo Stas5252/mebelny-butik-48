@@ -647,6 +647,13 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('[data-layout=u]')).to_have_attribute('aria-pressed', 'true')
         expect(page.locator('#plan [data-module]')).to_have_count(1)
         expect(page.locator('#plan [data-room-feature=door]')).to_have_count(0)
+        expect(page.locator('#feature-0-start')).to_have_value('1200')
+        expect(page.locator('#feature-0-width')).to_have_value('1290')
+        project['modules'][0]['start'] = 600
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        expect(page.locator('#plan [data-module]')).to_have_count(1)
+        expect(page.locator('#plan [data-room-feature=door]')).to_have_count(0)
         context.close()
 
     def test_iphone_bottom_sheet_and_consent_submission(self):

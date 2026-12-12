@@ -18,6 +18,17 @@
     ];
   }
   const features = (s) => s.features ?? automaticFeatures(s);
+  function legacyFeatures(s) {
+    const wall = sideLength(s,'left');
+    const width = Math.min(1450,Math.round(wall*.43));
+    const doorWidth = Math.min(840,Math.round(s.width*.31));
+    return [
+      {type:'window',wall:'left',start:Math.min(wall-width-130,Math.max(830,Math.round(wall*.4))),
+        width,height:Math.min(1120,s.height-1260),sill:1060,depth:0,automatic:true},
+      ...(s.layout === 'u' ? [] : [{type:'door',wall:'front',start:s.width-doorWidth-120,
+        width:doorWidth,height:2000,sill:0,depth:0,automatic:true}])
+    ];
+  }
   function featureBox(s,f,depth = f.depth || 600) {
     if (f.wall === 'back') return {x:f.start,z:0,w:f.width,d:depth};
     if (f.wall === 'front') return {x:f.start,z:s.depth-depth,w:f.width,d:depth};
@@ -188,7 +199,7 @@
       s.modules.push({id:m.id,type:m.type,row:m.row,start:m.start,width:m.width});
     }
     const defaults = automaticFeatures(s);
-    const savedFeatures = raw.features === undefined ? defaults : raw.features;
+    const savedFeatures = raw.features === undefined ? legacyFeatures(s) : raw.features;
     if (Array.isArray(savedFeatures)) {
       for (const f of savedFeatures.slice(0,12)) {
         const next = {...s,features:[...s.features,f]};
