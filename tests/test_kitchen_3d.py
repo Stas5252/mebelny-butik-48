@@ -258,7 +258,12 @@ class KitchenPlannerTests(unittest.TestCase):
                     return [1.35, 2.25].every(x => [0, .888].every(y =>
                         Math.abs(new THREE.Vector3(x, y, 1.33).project(kitchenCamera).x) < .98));
                 }"""))
+                page.locator('#scene canvas').click(position={'x': 20, 'y': 20})
+                expect(page.locator('#quick-edit')).to_be_hidden()
                 page.set_viewport_size({'width': 1440, 'height': 900})
+                page.wait_for_function('kitchenCamera.aspect > 1')
+                self.assertEqual(page.evaluate('kitchenCamera.fov'), 86)
+                page.locator('#module-list button').nth(1).click()
             page.locator('[data-camera=studio]').click()
             self.assertEqual(page.evaluate('kitchenCamera.fov'), 36)
         context.close()

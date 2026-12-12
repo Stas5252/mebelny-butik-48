@@ -411,8 +411,11 @@ window.createKitchenScene = function (host, onLost, edit) {
     viewportWidth = w;viewportHeight = h;
     pendingSize = true;
     camera.aspect = w/h;
-    if (camera.fov !== 36) setLens(measuredParts.find(m => m.id === focusId && m.row === 'island')?.width);
-    else camera.updateProjectionMatrix();
+    if (camera.fov !== 36) {
+      // Deselecting a cabinet doesn't move the camera away from the island.
+      const target = measuredParts.find(m => m.row === 'island' && Math.abs(m.x-controls.target.x) <= m.width/2);
+      setLens(target?.width ?? .9);
+    } else camera.updateProjectionMatrix();
     schedule();
   }
   new ResizeObserver(() => {
