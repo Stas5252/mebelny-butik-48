@@ -204,7 +204,7 @@
     const savedFeatures = legacyProject ? legacy : raw.features;
     if (Array.isArray(savedFeatures)) {
       for (const saved of savedFeatures.slice(0,12)) {
-        const candidates = legacyProject && saved.type === 'window' ? [saved,defaults[0]] : [saved];
+        const candidates = legacyProject && saved.type === 'window' ? [saved,{...defaults[0],automatic:false}] : [saved];
         const f = candidates.find(candidate => {
           const next = {...s,features:[...s.features,candidate]};
           return validFeatures(next) && s.modules.every(m =>

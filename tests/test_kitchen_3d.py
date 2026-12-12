@@ -681,6 +681,14 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#feature-0-width')).to_have_value('1140')
         recovered = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
         self.assertEqual(recovered['modules'], project['modules'])
+        self.assertIs(recovered['features'][0]['automatic'], False)
+        page.reload()
+        page.locator('#room-depth').fill('2950')
+        page.locator('#room-depth').press('Tab')
+        expect(page.locator('#room-depth')).to_have_value('2950')
+        expect(page.locator('#feature-0-start')).to_have_value('1800')
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules"),
+                         project['modules'])
         context.close()
 
     def test_iphone_bottom_sheet_and_consent_submission(self):
