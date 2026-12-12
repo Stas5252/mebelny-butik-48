@@ -39,6 +39,39 @@ class KitchenPlannerTests(unittest.TestCase):
         if directory := os.getenv('PLANNER_SCREENSHOTS'):
             page.screenshot(path=Path(directory) / name, animations='disabled')
 
+    def test_corner_units_match_scene_plan_and_estimate(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        page.evaluate("""() => {
+            window.createKitchenScene = () => ({
+                build(s, parts, palette, selected, corners) { window.sceneCorners = corners; }
+            });
+        }""")
+        corners = page.locator('#plan [data-corner-unit]')
+        expect(corners).to_have_count(1)
+        expect(page.locator('#estimate-body .spec')).to_contain_text('угловых: 1')
+        page.locator('#view3d').click()
+        page.wait_for_function('window.sceneCorners?.length === 1')
+        page.locator('#view2d').click()
+        page.locator('#plan [data-module="8"]').click()
+        page.locator('#remove').click()
+        expect(corners).to_have_count(0)
+        expect(page.locator('#estimate-body .spec')).not_to_contain_text('угловых')
+        page.locator('#view3d').click()
+        page.wait_for_function('window.sceneCorners?.length === 0')
+        page.locator('#view2d').click()
+        page.evaluate("""() => {
+            const key = 'mb48-kitchen-project-v1';
+            const draft = JSON.parse(localStorage.getItem(key));
+            draft.layout = 'u';
+            draft.modules = [];
+            localStorage.setItem(key, JSON.stringify(draft));
+        }""")
+        page.reload()
+        expect(corners).to_have_count(0)
+        expect(page.locator('#estimate-body .spec')).to_contain_text('модулей: 0')
+        context.close()
+
     def test_imported_draft_and_large_lead_keep_project(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
@@ -163,6 +196,10 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#add-wall').select_option('island')
         page.locator('[data-add=sink]').tap()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
+        island_sink = page.locator('#plan [data-module="13"]')
+        expect(island_sink).to_have_attribute('aria-label', 'Тумба под мойку, 600 мм, Остров')
+        expect(island_sink.locator('rect').first).to_have_attribute('x', '708')
+        expect(island_sink.locator('rect').first).to_have_attribute('y', '1358')
         page.locator('#editor').evaluate('(el) => el.scrollTop = 0')
         self.save_screenshot(page, 'kitchen-iphone-editor.png')
         page.locator('#close-editor').tap()

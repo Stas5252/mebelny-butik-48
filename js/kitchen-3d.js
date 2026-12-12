@@ -60,6 +60,19 @@
   const canIsland = (s) => s.width >= 2400 && s.depth >= 2700;
   const category = (module) => catalog[module.type][1];
   const overlap = (a,b) => a === b || a === 'tall' || b === 'tall';
+  const cornerSize = 600;
+  const cornerName = 'Угловой модуль';
+  function cornerUnits(s) {
+    const walls = rows(s);
+    const bases = s.modules.filter((m) => category(m) === 'lower');
+    return ['left','right'].flatMap((wall) => {
+      if (!walls[wall] || !bases.some((m) => m.row === wall && m.start === walls[wall].start)) return [];
+      const left = wall === 'left';
+      const adjacent = bases.some((m) => m.row === 'back' &&
+        (left ? m.start === walls.back.start : m.start+m.width === walls.back.end));
+      return adjacent ? [{x:left ? 0 : s.width-cornerSize,z:0}] : [];
+    });
+  }
   function gaps(s, module) {
     const row = rows(s)[module.row];
     if (!row || (module.row === 'island' && category(module) !== 'lower')) return [];
@@ -329,6 +342,13 @@
       svg.append(rect(r.x,r.z,r.end,600,{fill:'#ede7d9',stroke:'#ab9c89','stroke-width':14,'stroke-dasharray':'32 25'}));
     }
     svg.append(text(state.width/2,-152,mm.format(state.width)+' мм'),text(state.width/2,state.depth+152,mm.format(state.depth)+' мм в глубину'));
+    for (const {x,z} of cornerUnits(state)) {
+      const unit = shape('g',{'data-corner-unit':'','aria-label':cornerName});
+      unit.append(shape('title',{},cornerName+' · 600 × 600 мм'),
+        rect(x+8,z+8,cornerSize-16,cornerSize-16,{rx:17,fill:colors[state.finish.color][1],stroke:'#514536','stroke-width':12}),
+        text(x+cornerSize/2,z+cornerSize/2,'У',{'font-size':86,'font-weight':700}));
+      svg.append(unit);
+    }
     const list = [...state.modules].sort((a,b) => Number(category(a) === 'upper')-Number(category(b) === 'upper'));
     for (const m of list) {
       const [name,kind,,,,symbol] = catalog[m.type];
@@ -412,7 +432,7 @@
         scene.build(s,parts,{
           front,top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
           plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'
-        },selected);
+        },selected,cornerUnits(s).map(({x,z}) => ({x:x/1000,z:z/1000,size:cornerSize/1000})));
       }
     };
   }
@@ -438,8 +458,12 @@
       }
     },0);
   }
-  function price() {
+  function price(corners = cornerUnits(state)) {
     const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
+    p.modules = corners.length*catalog.base[4];
+    p.facades = corners.length*finishes.facade[state.finish.facade][1];
+    p.worktop = corners.length*finishes.worktop[state.finish.worktop][1];
+    p.plinth = corners.length*finishes.plinth[state.finish.plinth][1];
     for (const m of state.modules) {
       const width = m.width/1000;
       p.modules += Math.round(catalog[m.type][4]*m.width/600);
@@ -459,11 +483,15 @@
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       return parts.length ? [rowNames[row]+': '+parts.map((m) => catalog[m.type][0]+' '+m.width+' мм (позиция '+m.start+' мм)').join(', ')] : [];
     });
-    return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...fit,...modules,'Ориентир: '+money.format(price().total)].join('\n');
+    const corners = cornerUnits(state);
+    if (corners.length) modules.push(cornerName+' 600 × 600 мм: '+corners.length+' шт.');
+    return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...fit,...modules,'Ориентир: '+money.format(price(corners).total)].join('\n');
   }
   function renderEstimate() {
-    const p = price();
-    const room = element('p',layouts[state.layout]+' · '+state.width+' × '+state.depth+' × '+state.height+' мм · модулей: '+state.modules.length,{class:'spec'});
+    const corners = cornerUnits(state);
+    const p = price(corners);
+    const room = element('p',layouts[state.layout]+' · '+state.width+' × '+state.depth+' × '+state.height+' мм · модулей: '+(state.modules.length+corners.length)+
+      (corners.length ? ' (угловых: '+corners.length+')' : ''),{class:'spec'});
     const dl = element('dl','',{class:'breakdown'});
     for (const [k,value] of Object.entries(p)) {
       const row = element('div','',k === 'total' ? {class:'total'} : {});

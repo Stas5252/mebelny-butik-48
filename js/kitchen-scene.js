@@ -159,7 +159,7 @@ window.createKitchenScene = function (host, onLost) {
     camera.position.set(...focus.map((v,i) => v+positions[next][i]));
     controls.update();invalidate();
   }
-  function build(s, parts, palette, selected) {
+  function build(s, parts, palette, selected, corners) {
     room.clear(); batches.forEach((mesh) => mesh.dispose());
     geometry.forEach((g) => g.dispose()); materials.forEach((m) => m.dispose());
     materials = []; geometry = [];
@@ -238,10 +238,10 @@ window.createKitchenScene = function (host, onLost) {
       part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.291,0,false);
     }
     function horizontal(group,x,y,z,w,d) {return box(group,x,y,z,w,.038,d,countertop);}
-    if (s.layout === 'corner' || s.layout === 'u') {
-      slab(.016,0,.013,.565,.101,.565,plinth);
-      slab(.013,.10,.012,.587,.75,.583,facade);
-      slab(.006,.85,.006,.608,.038,.608,countertop);
+    for (const {x,z,size} of corners) {
+      slab(x+.016,0,z+.013,size-.035,.101,size-.035,plinth);
+      slab(x+.003,.10,z+.003,size-.006,.75,size-.006,facade);
+      slab(x,.85,z,size,.038,size,countertop);
     }
     for (const m of parts) {
       const {row,width:w,depth:d,kind,type,x,z} = m;
