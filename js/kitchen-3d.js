@@ -478,11 +478,11 @@
     p.total = Object.values(p).reduce((a,b) => a+b,0);
     return p;
   }
-  const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',total:'Ориентир'};
+  const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',total:'Ориентир'};
   function summary() {
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
-      ...['worktop','handles','plinth'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
+      ...['worktop','handles','plinth','floor'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       return parts.length ? [rowNames[row]+': '+parts.map((m) => catalog[m.type][0]+' '+m.width+' мм (позиция '+m.start+' мм)').join(', ')] : [];

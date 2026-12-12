@@ -189,6 +189,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.evaluate('window.print = () => {}')
         page.locator('#print').click()
         expect(page.locator('#print-plan svg')).to_have_count(1)
+        expect(page.locator('#print-plan')).to_contain_text('Пол: Светлая плитка')
         self.assertEqual(errors, [])
         fresh.close()
         context.close()
@@ -240,6 +241,7 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(set(sent[0]), {'requestId', 'name', 'phone', 'comment', 'consent', 'consentVersion', 'website'})
         self.assertEqual(sent[0]['consentVersion'], page.evaluate('window.contactSettings.consentVersion'))
         self.assertIn('Остров:', sent[0]['comment'])
+        self.assertIn('Пол: Дубовый паркет', sent[0]['comment'])
         self.assertIn('#project=', sent[0]['comment'])
         context.close()
         if engine is not self.browser:
