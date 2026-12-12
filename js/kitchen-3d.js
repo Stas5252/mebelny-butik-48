@@ -1388,7 +1388,7 @@
       b.prepend(svg);
     }
     const reset = (demo) => {
-      if (state.modules.length && !confirm(demo ? 'Загрузить пример вместо текущей кухни?' : 'Убрать всю мебель? Размеры и отделка останутся.')) return;
+      if ((demo || state.modules.length) && !confirm(demo ? 'Заменить текущую комнату и мебель примером?' : 'Убрать всю мебель? Размеры и отделка останутся.')) return;
       selected = null;
       addWall = 'back';
       setTab(demo ? 'room' : 'modules');
