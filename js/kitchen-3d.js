@@ -79,6 +79,12 @@
     microwave: ['Шкаф под СВЧ','upper',[500,600,800],600,14600,'СВЧ'],
     wine: ['Винный шкаф','lower',[300,450,600],450,20400,'ВШ'],
     drawers2: ['Тумба с двумя ящиками','lower',[400,450,500,600,800,900],600,17500,'2Я'],
+    drawers4: ['Тумба с четырьмя ящиками','lower',[400,450,500,600,800,900],600,21800,'4Я'],
+    openBase: ['Открытая тумба с полками','lower',[300,400,450,500,600,800,900],450,9700,'ОТ'],
+    glassUpper: ['Навесная витрина со стеклом','upper',[400,450,500,600,800,900],600,16700,'ВТ'],
+    lift: ['Двухъярусный шкаф с подъёмниками','upper',[450,500,600,800,900],800,18500,'2П'],
+    glassTall: ['Пенал-витрина со стеклом','tall',[400,450,500,600,800],600,37400,'ПВ'],
+    openTall: ['Высокий стеллаж с полками','tall',[300,400,450,500,600,800],450,19800,'СТ'],
     hob: ['Тумба под варочную панель','lower',[450,600,800,900],600,13800,'ВП'],
     ovenOnly: ['Тумба с духовкой','lower',[600,900],600,14800,'Д'],
     niche: ['Пенал с открытой нишей','tall',[450,600,800],600,29600,'ПН'],
@@ -146,7 +152,25 @@
   const standardHeight = m => ({lower:worktopHeight,upper:720,tall:2176,furniture:750})[category(m)];
   const moduleDepth = m => m.depth ?? standardDepth(m);
   const moduleHeight = m => m.height ?? standardHeight(m);
-  const customTypes = new Set(['base','drawers','drawers2','bottle','cabinet','shelves','tall']);
+  const shelfDefaults = {base:1,cabinet:2,shelves:2,tall:5,openBase:1,openTall:5,glassUpper:2,glassTall:5};
+  const openTypes = new Set(['shelves','openBase','openTall']);
+  const customTypes = new Set([...Object.keys(shelfDefaults),'drawers','drawers2','drawers4','bottle']);
+  const innerHeight = m => moduleHeight(m)-({lower:141,upper:0,tall:103})[category(m)]-36;
+  const maxShelves = m => Math.min(9,Math.floor((innerHeight(m)-100)/118));
+  const standardShelves = m => Math.min(shelfDefaults[m.type],maxShelves(m));
+  const shelfCount = m => m.shelves ?? standardShelves(m);
+  function storageSpec(m) {
+    if (!own(shelfDefaults,m.type)) return '';
+    const n = shelfCount(m), columns = m.divider ? 2 : 1;
+    const w = Math.floor((m.width-36-(columns-1)*18)/columns);
+    const h = Math.floor((innerHeight(m)-n*18)/(n+1));
+    return `Полок по высоте: ${n}${m.divider ? ', с перегородкой' : ''} · ячеек: ${(n+1)*columns} · проём ${w} × ${h} мм`;
+  }
+  function storagePrice(m) {
+    if (!own(shelfDefaults,m.type)) return 0;
+    const area = (shelfCount(m)-standardShelves(m))*(m.width-36)+(m.divider ? innerHeight(m) : 0);
+    return Math.round(area*moduleDepth(m)*.0024);
+  }
   function sizeLimits(s,m) {
     const custom = customTypes.has(m.type);
     const widths = catalog[m.type][2], kind = category(m);
@@ -306,6 +330,10 @@
           !own(catalog,m.type) || !own(rows(s),m.row) || !validSize(s,m)) return null;
       ids.add(m.id);
       const item = {id:m.id,type:m.type,row:m.row,start:m.start,width:m.width};
+      if (own(shelfDefaults,m.type)) {
+        if (Number.isInteger(m.shelves) && m.shelves >= 0 && m.shelves <= maxShelves(m)) item.shelves = m.shelves;
+        if (m.divider === true) item.divider = true;
+      }
       if (moduleHeight(m) !== standardHeight(m)) item.height = m.height;
       if (moduleDepth(m) !== standardDepth(m)) item.depth = m.depth;
       if (m.row === 'furniture' && category(m) === 'furniture' && Number.isFinite(m.start)) furniture.push(item);
@@ -376,8 +404,8 @@
       if (!Array.isArray(f)) return null;
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
-    }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth]) =>
-      ({id,type,row,start,width,height,depth}))});
+    }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth,shelves,divider]) =>
+      ({id,type,row,start,width,height,depth,shelves,divider:divider === 1}))});
   }
   function renderInitialProject() {
     const url = new URL(location.href);
@@ -611,7 +639,7 @@
       announce('В этом ряду не хватает места.');
       return;
     }
-    edit({type,width,height:undefined,depth:undefined});
+    edit({type,width,height:undefined,depth:undefined,shelves:undefined,divider:undefined});
   }
   function deleteSelected() {
     commit({...state,modules:state.modules.filter((m) => m.id !== selected)});
@@ -770,6 +798,10 @@
     m.depth = $('exact-depth').valueAsNumber;
     if (m.height === standardHeight(m)) delete m.height;
     if (m.depth === standardDepth(m)) delete m.depth;
+    if (m.shelves > maxShelves(m)) {
+      $('size-error').textContent = `Для такой высоты оставьте не более ${maxShelves(m)} полок в разделе «Наполнение».`;
+      return;
+    }
     if (!gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b)) {
       $('size-error').textContent = 'Модуль выходит за границу ряда или пересекается с мебелью, проёмом или стеной. Измените размеры или отступ.';
       return;
@@ -805,6 +837,18 @@
       const widths = [...new Set([...item[2],m.width])].sort((a,b) => a-b);
       options($('module-width'),widths.map((n) => [n,n+' мм']),m.width);
       renderSizes(m);
+      $('storage').hidden = !own(shelfDefaults,m.type);
+      if (!$('storage').hidden) {
+        options($('shelf-count'),Array.from({length:maxShelves(m)+1},(_,i) => [i,i ? String(i) : 'Без полок']),shelfCount(m));
+        $('divider').value = m.divider ? '2' : '1';
+        $('opening-size').textContent = storageSpec(m);
+        $('storage-grid').style.gridTemplateColumns = `repeat(${m.divider ? 2 : 1},1fr)`;
+        $('storage-grid').replaceChildren(...Array.from({length:(shelfCount(m)+1)*(m.divider ? 2 : 1)},() => element('span')));
+        const delta = storagePrice(m);
+        $('storage-cost').textContent = 'Модуль: '+money.format(modulePrice(m))+
+          (delta ? ` (${delta>0 ? '+' : ''}${money.format(delta)} к стандарту)` : '');
+        $('reset-storage').hidden = m.shelves == null && !m.divider;
+      }
       const moduleRows = category(m) === 'furniture' ? ['furniture'] : m.type === 'cornerUpper' ? ['back'] :
         allowed.filter(r => r !== 'island' || category(m) === 'lower');
       options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
@@ -817,7 +861,7 @@
   function renderCatalog() {
     const filter = $('category').value;
     const query = $('search').value.trim().toLowerCase();
-    const groups = {shelves:['shelves','radius','wine'],equipment:['oven','dishwasher','hood','fridge','appliance','microwave','hob','ovenOnly']};
+    const groups = {shelves:[...openTypes,'radius','wine','glassUpper','glassTall'],equipment:['oven','dishwasher','hood','fridge','appliance','microwave','hob','ovenOnly']};
     const matches = Object.entries(catalog).filter(([type,item]) => query ?
       item[0].toLowerCase().includes(query) : filter === 'all' || item[1] === filter || groups[filter]?.includes(type));
     for (const b of $('editor-tabs').querySelectorAll('[data-kind]')) {
@@ -878,7 +922,17 @@
     if (kind !== 'upper') rect(x,y+h-4,w,4,'#565c54');
     if (kind === 'lower') rect(x-1,y-1,w+2,3,'#c8c3b9');
     const handle = top => rect(x+w*.32,top,w*.36,1.8,'#705436');
-    if (['radius','shelves','wine'].includes(type)) {
+    if (['glassUpper','glassTall','openBase','openTall'].includes(type)) {
+      const glazed = type.startsWith('glass');
+      rect(x+2,y+3,w-4,h-8,glazed ? '#475351' : '#927451');
+      const levels = tall ? 6 : kind === 'upper' ? 3 : 2;
+      for (let i=1;i<levels;i++) rect(x+2,y+3+(h-8)*i/levels,w-4,2,'#e4c49e');
+      if (glazed) {
+        path(`M${x+3} ${y+3}h${w*.54}l-${w*.54} ${h*.53}Z`,'#ffffff44');
+        rect(42,y+2,2,h-6,face);
+        rect(x+6,y+h-13,w*.21,6,'#eee5d6');
+      }
+    } else if (['radius','shelves','wine'].includes(type)) {
       rect(x+2,y+1,w-4,h-4,type === 'wine' ? ink : '#85765e');
       for (const pos of [y+14,y+30,y+45]) {
         if (type === 'wine') for (let dx=9;dx<w;dx+=12) ellipse(x+dx,pos-6,3.5,3.5,'#715442');
@@ -895,7 +949,7 @@
       }
     } else {
       handle(y+6);
-      const lines = type === 'drawers' ? [14,29] : type === 'drawers2' ? [23] : tall ? [44] : [];
+      const lines = type === 'drawers4' ? [11,22,33] : type === 'drawers' ? [14,29] : ['drawers2','lift'].includes(type) ? [23] : tall ? [44] : [];
       for (const line of lines) {
         rect(x,y+line,w,1,'#555c50');
         handle(y+line+4);
@@ -930,12 +984,12 @@
       $('close-editor').focus({preventScroll:true});
     }
   }
-  function closeEditor() {
+  function closeEditor(keepSelection = false) {
     if (!$('editor').classList.contains('open')) return;
     $('editor').classList.remove('open');
     $('open-editor').setAttribute('aria-expanded','false');
     if ($('editor').contains(document.activeElement)) (lastFocus || $('open-editor')).focus({preventScroll:true});
-    deselect();
+    if (!keepSelection) deselect();
   }
   function deselect() {
     if (selected === null) return;
@@ -1157,12 +1211,15 @@
       }
     });
   }
+  function disable3d() {
+    setView('2d','3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.');
+    $('view3d').disabled = $('view-storage').disabled = true;
+  }
   function make3d() {
     let move;
     const scene = window.createKitchenScene($('scene'),(event) => {
       event.preventDefault();
-      setView('2d','3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.');
-      $('view3d').disabled = true;
+      disable3d();
     },{
       deselect,
       cameraChanged(preset) {
@@ -1199,12 +1256,13 @@
         const parts = s.modules.map((m) => {
           const kind = category(m), depth = moduleDepth(m);
           const b = box(s,m,depth);
-          return {...m,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000,height:moduleHeight(m)/1000};
+          const storage = own(shelfDefaults,m.type) ? {shelves:shelfCount(m),open:openTypes.has(m.type)} : {};
+          return {...m,...storage,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000,height:moduleHeight(m)/1000};
         });
         const front = colors[s.finish.color][1], upper = upperColor(s.finish);
         const top = islandTop(s);
         const worktop = top && Object.fromEntries(Object.entries(top).map(([k,v]) => [k,v/1000]));
-        scene.build({...s,features:features(s),islandWorktop:worktop,walls:{left:sideLength(s,'left'),right:sideLength(s,'right')}},parts,{
+        scene.build({...s,inside:$('inside').getAttribute('aria-pressed') === 'true',features:features(s),islandWorktop:worktop,walls:{left:sideLength(s,'left'),right:sideLength(s,'right')}},parts,{
           front,upper:colors[upper][1],upperColor:upper,wall:finishes.wall[s.finish.wall][1],
           top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
           plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'
@@ -1212,7 +1270,7 @@
       }
     };
   }
-  function setView(next, message) {
+  function setView(next, message, focus = false) {
     if (next === '3d') stopWall();
     mode = next;
     $('studio').classList.toggle('is-3d',next === '3d');
@@ -1231,20 +1289,20 @@
       try {
         view ||= make3d();
         view.draw();
+        if (focus) view.moveCamera('focus');
       } catch (_) {
-        setView('2d','3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.');
-        $('view3d').disabled = true;
+        disable3d();
       }
     },0);
   }
   const modulePrice = m => Math.round(catalog[m.type][4]*m.width/600*
-    (moduleHeight(m)/standardHeight(m))*(moduleDepth(m)/standardDepth(m)));
+    (moduleHeight(m)/standardHeight(m))*(moduleDepth(m)/standardDepth(m)))+storagePrice(m);
   function price(corners = cornerUnits(state)) {
     const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
     const top = islandTop(state);
     const worktopRate = finishes.worktop[state.finish.worktop][1];
     function addFinishes(width,kind,type,sharedTop = false,m) {
-      const hasFront = !['shelves','drying','bar','radius'].includes(type) &&
+      const hasFront = !openTypes.has(type) && !['drying','bar','radius'].includes(type) &&
         !(type === 'hood' && state.finish.extractor === 'chimney');
       if (hasFront) p.facades += Math.round(width*finishes.facade[state.finish.facade][1]*(m ? moduleHeight(m)/standardHeight(m) : 1));
       if (kind === 'lower' && !sharedTop) p.worktop += Math.round(width*worktopRate*(m ? moduleDepth(m)/baseDepth : 1));
@@ -1259,9 +1317,9 @@
       p.modules += modulePrice(m);
       if (category(m) === 'furniture') continue;
       addFinishes(width,category(m),m.type,top && m.row === 'island',m);
-      const count = ['shelves','drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ||
+      const count = openTypes.has(m.type) || ['drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ||
         (m.type === 'hood' && state.finish.extractor === 'chimney') ? 0 :
-        m.type === 'drawers2' || m.type === 'niche' ? 2 : m.type === 'cornerUpper' ? 1 :
+        m.type === 'drawers4' ? 4 : ['drawers2','niche','lift'].includes(m.type) ? 2 : m.type === 'cornerUpper' ? 1 :
         m.type === 'drawers' ? 3 : m.type === 'fridge' || (m.width >= 600 && !['dishwasher','hood'].includes(m.type)) ? 2 : 1;
       p.handles += finishes.handles[state.finish.handles][1]*count;
     }
@@ -1277,7 +1335,8 @@
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       return parts.length ? [rowNames[row]+': '+parts.map(m =>
-        `${catalog[m.type][0]} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`).join(', ')] : [];
+        `${catalog[m.type][0]} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`+
+        (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) : '')).join(', ')] : [];
     });
     const corners = cornerUnits(state);
     if (corners.length) modules.push(cornerName+' 600 × 600 мм: '+corners.length+' шт.');
@@ -1305,7 +1364,9 @@
     url.search = '';
     const {layout,width,depth,height,finish,modules} = state;
     const data = [layout,width,depth,height,finish,modules.map(m => {
-      const sizes = m.height || m.depth ? [moduleHeight(m).toString(36),moduleDepth(m).toString(36)] : [];
+      const storage = m.shelves != null || m.divider;
+      const sizes = m.height || m.depth || storage ? [moduleHeight(m).toString(36),moduleDepth(m).toString(36)] : [];
+      if (storage) sizes.push(m.shelves ?? -1,m.divider ? 1 : 0);
       return [m.id.toString(36),m.type,m.row,m.start.toString(36),m.width.toString(36),...sizes].join(',');
     }).join(';')];
     data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth,automatic,legacyLow}) =>
@@ -1502,6 +1563,7 @@
       image:'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M16 8h1',
       pencil:'M3 21l1-5L17 3l4 4L8 20zM14 6l4 4',
       ruler:'M3 5v14h18V5zM7 5v7m5-7v4m5-4v7',
+      inside:'M3 3h18v18H3zM3 9h18M3 15h18M12 9v12',
       screen:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
       room:'M2 11 12 3l10 8m-17-2v12h5v-7h4v7h5V9',
       sliders:'M3 6h5m4 0h9M3 17h9m4 0h5M8 3h4v6H8zm4 11h4v6h-4z',
@@ -1625,12 +1687,15 @@
     installTools();
     $('open-editor').addEventListener('click',() => $('editor').classList.contains('open') ? closeEditor() : setTab('room',true));
     $('open-modules').addEventListener('click',() => setTab('modules',true));
-    $('close-editor').addEventListener('click',closeEditor);
-    $('dock-total').addEventListener('click',closeEditor);
+    $('close-editor').addEventListener('click',() => closeEditor());
+    $('dock-total').addEventListener('click',() => closeEditor());
     document.addEventListener('keydown',(e) => { if (e.key === 'Escape') closeEditor(); });
     $('next-modules').addEventListener('click',() => setTab('modules'));
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
     $('module-width').addEventListener('change',(e) => edit({width:Number(e.target.value)}));
+    $('shelf-count').onchange = e => edit({shelves:Number(e.target.value)});
+    $('divider').onchange = e => edit({divider:e.target.value === '2' || undefined});
+    $('reset-storage').onclick = () => edit({shelves:undefined,divider:undefined});
     $('size-form').addEventListener('submit',applySizes);
     $('module-wall').addEventListener('change',(e) => edit({row:e.target.value}));
     $('move-back').addEventListener('click',() => nudge(-50));
@@ -1653,6 +1718,16 @@
       view?.refresh?.();
     };
     $('quick-type').addEventListener('change',(e) => swap(e.target.value));
+    function showStorage(show, focus = false) {
+      const label = show ? 'Вернуть фасады' : 'Показать наполнение шкафов';
+      $('inside').setAttribute('aria-pressed',String(show));
+      $('inside').setAttribute('aria-label',label);
+      $('inside').title = label;
+      $('inside').querySelector('span').textContent = show ? 'Фасады' : 'Внутри';
+      if (focus) closeEditor(true);
+      setView('3d',null,focus);
+    }
+    $('view-storage').onclick = () => showStorage(true,true);
     $('view2d').addEventListener('click',() => setView('2d'));
     $('view3d').addEventListener('click',() => setView('3d'));
     $('fullscreen').addEventListener('click',async () => {
@@ -1673,7 +1748,8 @@
     $('camera-tools').addEventListener('click',(e) => {
       const button = e.target.closest('button');
       if (!view || !button) return;
-      if (button.dataset.motion) view.moveCamera(button.dataset.motion);
+      if (button.id === 'inside') showStorage(button.getAttribute('aria-pressed') !== 'true');
+      else if (button.dataset.motion) view.moveCamera(button.dataset.motion);
       else view.setCamera(button.dataset.camera);
     });
     $('undo').addEventListener('click',() => {

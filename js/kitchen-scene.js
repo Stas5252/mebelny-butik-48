@@ -419,7 +419,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     schedule();
   }
   new ResizeObserver(() => {
-    if (autoFrame && !pointer && host.clientWidth && host.clientHeight) setCamera('studio');
+    if (autoFrame && !pointer && host.clientWidth && host.clientHeight) setCamera(preset);
     else resize();
   }).observe(host);
   function moveCamera(direction) {
@@ -476,7 +476,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     };
     controls.target.set(...focus);
     camera.position.set(...focus.map((v,i) => v+positions[next][i]));
-    autoFrame = next === 'studio';
+    autoFrame = next === 'studio' || next === 'front';
     if (autoFrame && hits.length) {
       camera.lookAt(controls.target);
       const local = camera.quaternion.clone().invert();
@@ -520,6 +520,8 @@ window.createKitchenScene = function (host, onLost, edit) {
     };
     const frameMat = mat('#242926',.75), dark = mat('#131819',.42), steel = mat('#b8b9b5',.25,{metalness:.83});
     const glass = mat('#182023',.16,{metalness:.28});
+    const smoked = mat('#88a39e',.14,{transparent:true,opacity:.28,depthWrite:false});
+    const porcelain = mat('#fff7e3',.24), clay = mat('#ac5b3c',.58);
     const ovenGlass = mat('#ffffff',.21,{map:ovenWindow,metalness:.15});
     const fascia = mat('#ffffff',.35,{map:controlsPanel});
     const hobGlass = mat('#ffffff',.22,{map:hobSurface,metalness:.16});
@@ -730,7 +732,56 @@ window.createKitchenScene = function (host, onLost, edit) {
           continue;
         }
       }
-      if (['shelves','bar','drying','radius','niche'].includes(type)) {
+      const glazed = type === 'glassUpper' || type === 'glassTall';
+      const drawers = type === 'drawers4' ? 4 : type === 'drawers' ? 3 : type === 'drawers2' ? 2 : 0;
+      const showShelves = m.shelves != null && (m.open || glazed || s.inside);
+      const cutaway = s.inside && (m.shelves != null || drawers || type === 'lift');
+      if (showShelves || cutaway) {
+        const finish = m.open ? face : pale;
+        box(cabinet,0,y+h/2,-d/2+.014,w-.036,h-.036,.012,walnut);
+        for (const edge of [y+.009,y+h-.009]) box(cabinet,0,edge,0,w-.036,.018,d,finish);
+        if (drawers) {
+          for (let i=0;i<drawers;i++) {
+            const base = y+.04+i*(h-.036)/drawers;
+            const sideHeight = (h-.036)/drawers*.62;
+            box(cabinet,0,base,.006,w-.07,.014,d-.07,pale);
+            box(cabinet,0,base+.027,d/2-.023,w-.07,.054,.015,walnut);
+            for (const sign of [-1,1]) {
+              box(cabinet,sign*(w/2-.033),base+sideHeight/2,0,.014,sideHeight,d-.055,pale);
+              box(cabinet,sign*(w/2-.023),base+.013,0,.01,.021,d-.052,steel);
+            }
+          }
+        } else {
+          const count = m.shelves ?? 1;
+          const gap = (h-.036-count*.018)/(count+1);
+          const cell = (w-.036-(m.divider ? .018 : 0))/(m.divider ? 2 : 1);
+          if (m.divider) box(cabinet,0,y+h/2,0,.018,h-.036,d-.041,finish);
+          for (const cx of m.divider ? [-(cell+.018)/2,(cell+.018)/2] : [0]) {
+            for (let i=0;i<=count;i++) {
+              const level = y+.018+i*(gap+.018);
+              if (i) box(cabinet,cx,level-.009,0,cell,.018,d-.041,finish);
+              if (!glazed && !m.open) continue;
+              const r = Math.min(.095,cell*.35,(d-.05)*.46);
+              const f = d/2-.037-r;
+              const style = (m.id+i*3+(cx>0 ? 2 : 0))%5;
+              if (style === 0) {
+                for (let j=0;j<3;j++) part(cabinet,new T.CylinderGeometry(r,r*.68,.015,24),porcelain,cx,level+.008+j*.016,f,false);
+              } else if (style === 1 || style === 3) {
+                const height = Math.min(gap*.68,.16);
+                for (const sign of style === 1 ? [-1,1] : [0]) {
+                  const px = cx+sign*r*.62, size = height*(sign<0 ? 1 : .72);
+                  part(cabinet,new T.CylinderGeometry(r*.47,r*.45,size,20),sign<0 ? clay : sign ? porcelain : frameMat,px,level+size/2,f,false);
+                  part(cabinet,new T.CylinderGeometry(r*.49,r*.49,.011,20),walnut,px,level+size+.0055,f,false);
+                }
+              } else if (style === 2) {
+                const profile = [[0,0],[.48,0],[.5,.08],[.82,.35],[1,.71],[.93,.71],[.74,.36],[.42,.14],[0,.14]];
+                const bowl = new T.LatheGeometry(profile.map(([x,y]) => new T.Vector2(x*r,y*r)),24);
+                part(cabinet,bowl,porcelain,cx,level,f,false);
+              }
+            }
+          }
+        }
+      } else if (['bar','drying','radius','niche'].includes(type)) {
         box(cabinet,0,y+h/2,-d/2+.012,w-.012,h,.024,face);
       } else if (type === 'sink') {
         box(cabinet,0,y+.30,0,w-.005,.60,d-.011,frameMat);
@@ -761,7 +812,23 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (!upper && !tall && row !== 'island' && s.finish.backsplash !== 'none') {
         box(cabinet,0,(1.43+m.height)/2,-d/2+.014,w,1.43-m.height,.025,splash,false);
       }
-      if (type === 'radius') {
+      if (glazed && !cutaway) {
+        const split = w >= .6;
+        const width = (split ? w/2 : w)-.009, height = h-.012;
+        for (const cx of split ? [-w/4,w/4] : [0]) {
+          for (const sign of [-1,1]) {
+            door(cx+sign*(width/2-.016),y+h/2,.032,height,frameMat);
+            door(cx,y+h/2+sign*(height/2-.016),width-.064,.032,frameMat);
+          }
+          box(cabinet,cx,y+h/2,d/2+.008,width-.064,height-.064,.005,smoked,false);
+          handle(cx+(cx>0 ? -1 : 1)*(width/2-.016),y+(upper ? .131 : h*.52),.146,true);
+        }
+      } else if (type === 'lift' && !cutaway) {
+        for (const level of [y,y+h/2]) {
+          door(0,level+h/4,w-.012,h/2-.009);
+          handle(0,level+.055,w*.32);
+        }
+      } else if (type === 'radius') {
         for (const fraction of [.03,.36,.68,.98]) {
           const shelf = part(cabinet,new T.CylinderGeometry(.5,.5,.022,20,1,false,0,Math.PI/2),face,-w/2,y+h*fraction,-d/2);
           shelf.scale.set(w*2,1,d*2);
@@ -775,8 +842,6 @@ window.createKitchenScene = function (host, onLost, edit) {
         door(0,y+.41,w-.020,.80);
         door(0,y+1.74,w-.020,.64);
         handle(w*.34,y+.66,.18,true);handle(w*.34,y+1.58,.18,true);
-      } else if (type === 'shelves') {
-        for (const fraction of [.03,.36,.68,.98]) box(cabinet,0,y+h*fraction,0,w-.032,.023,d-.018,face);
       } else if (type === 'drying') {
         for (const height of [y+.16,y+.42]) {
           for (let i=1;i<9;i++) box(cabinet,w*(i/9-.5),height,0,.007,.007,d-.038,steel);
@@ -819,13 +884,12 @@ window.createKitchenScene = function (host, onLost, edit) {
         handle(w*.36,y+.485,.31,true);
         handle(w*.36,y+1.03,.44,true);
         for (let i=0;i<4;i++) box(cabinet,0,.032+i*.014,d/2-.082,w*.78,.006,.01,frameMat);
-      } else if (type === 'drawers' || type === 'drawers2') {
-        const count = type === 'drawers' ? 3 : 2;
-        for (let i=0;i<count;i++) {
-          const cy = y+(i+.5)*h/count;
-          door(0,cy,w-.012,h/count-.008,face);handle(0,cy+.052,w*.45);
+      } else if (drawers && !cutaway) {
+        for (let i=0;i<drawers;i++) {
+          const cy = y+(i+.5)*h/drawers;
+          door(0,cy,w-.012,h/drawers-.008,face);handle(0,cy+.052,w*.45);
         }
-      } else {
+      } else if (!cutaway && !m.open) {
         const split = type!=='dishwasher' && type!=='hood' && w>=.6;
         for (const cx of split ? [-w/4,w/4] : [0]) {
           door(cx,y+h/2,split ? w/2-.009 : w-.012,h-.012,face);

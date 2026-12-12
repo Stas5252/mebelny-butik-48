@@ -8,13 +8,13 @@
   <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'none'">
   <link rel="canonical" href="https://mebelbutik-48.online/kitchen-3d.html">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio6">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio7">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
   <script defer src="js/three.min.js"></script>
   <script defer src="js/OrbitControls.js"></script>
-  <script defer src="js/kitchen-scene.js?v=studio6"></script>
+  <script defer src="js/kitchen-scene.js?v=studio7"></script>
   <script defer src="js/contact-settings.js?v=20261103-legal2"></script>
-  <script defer src="js/kitchen-3d.js?v=studio6"></script>
+  <script defer src="js/kitchen-3d.js?v=studio7"></script>
 </head>
 <body>
   <div id="materials" hidden>
@@ -72,6 +72,7 @@
             <button type="button" data-camera="studio" aria-pressed="true">Общий вид</button>
             <button type="button" data-camera="front" aria-pressed="false">Спереди</button>
             <button type="button" data-camera="aerial" aria-pressed="false">Сверху</button>
+            <button type="button" id="inside" data-icon="inside" aria-label="Показать наполнение шкафов" title="Показать наполнение шкафов" aria-pressed="false"><span>Внутри</span></button>
           </div>
         </div>
         <div id="wall-guide" hidden>Потяните от стены внутрь комнаты
@@ -183,6 +184,19 @@
                 <p id="size-error" role="alert"></p>
                 <button class="primary wide" type="submit">Применить размеры</button>
               </form>
+            </details>
+            <details id="storage" hidden>
+              <summary>Наполнение шкафа</summary>
+              <div class="fields">
+                <label>Полки<select id="shelf-count"></select></label>
+                <label>Секции<select id="divider"><option value="1">Одна</option><option value="2">Две</option></select></label>
+              </div>
+              <div class="storage-preview">
+                <div id="storage-grid" aria-hidden="true"></div>
+                <div><div id="opening-size" aria-live="polite"></div><strong id="storage-cost"></strong></div>
+              </div>
+              <button type="button" id="view-storage" class="wide">Посмотреть внутри в 3D</button>
+              <button type="button" id="reset-storage" class="wide" hidden>Вернуть стандартное наполнение</button>
             </details>
           </div>
           <div class="fields">
