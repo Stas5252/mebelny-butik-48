@@ -159,6 +159,27 @@ class KitchenPlannerTests(unittest.TestCase):
         shared.close()
         context.close()
 
+    def test_shallow_base_and_deeper_upper_are_both_draggable(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = dict(layout='line', width=3000, depth=3000, height=2700, features=[], modules=[
+            dict(type='base', id=1, row='back', start=1000, width=600, depth=350),
+            dict(type='cabinet', id=2, row='back', start=1000, width=600, depth=450)])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        for depth in (275, 80):
+            start, end = page.locator('#plan').evaluate("""(el,y) => [1300,1500].map(x => {
+                const p = new DOMPoint(x,y).matrixTransform(el.getScreenCTM());
+                return [p.x,p.y];
+            })""", depth)
+            page.mouse.move(*start)
+            page.mouse.down()
+            page.mouse.move(*end, steps=4)
+            page.mouse.up()
+        self.assertEqual(page.evaluate("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
+            .modules.map(m => m.start)"""), [1200, 1200])
+        context.close()
+
     def test_upper_size_respects_window_and_ceiling(self):
         context = self.browser.new_context()
         page = self.open_planner(context)

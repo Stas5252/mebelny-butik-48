@@ -1003,15 +1003,28 @@
     const list = [...state.modules].sort((a,b) => Number(category(a) === 'upper')-Number(category(b) === 'upper'));
     for (const m of list) {
       const [name,kind,,,,symbol] = catalog[m.type];
-      const b = box(state,m,moduleDepth(m));
+      const depth = moduleDepth(m);
+      const below = kind === 'upper' ? list.filter(other => category(other) === 'lower' &&
+        other.row === m.row && other.start < m.start+m.width && other.start+other.width > m.start) : [];
+      const shallowest = Math.min(...below.map(moduleDepth));
+      // Keep the dashed outline at full depth, but leave a selectable band for the base.
+      const band = shallowest-depth < 140 ? Math.floor(shallowest/2) : depth;
+      const b = box(state,m,band);
       const active = interactive && m.id === selected;
       const g = shape('g',interactive ? {'data-module':m.id,role:'button',tabindex:0,'aria-pressed':String(active),'aria-label':name+', '+m.width+' мм, '+rowNames[m.row]} : {});
       g.append(shape('title',{},name+' · '+m.width+' мм'));
-      g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{rx:17,fill:colors[kind === 'upper' ? upperColor(state.finish) : state.finish.color][1],stroke:active ? '#8c5520' : '#514536','stroke-width':active ? 27 : 12,...(kind === 'upper' ? {'stroke-dasharray':'32 17'} : {})}));
+      const border = {rx:17,stroke:active ? '#8c5520' : '#514536','stroke-width':active ? 27 : 12,
+        ...(kind === 'upper' ? {'stroke-dasharray':'32 17'} : {})};
+      g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{...border,fill:colors[kind === 'upper' ? upperColor(state.finish) : state.finish.color][1]}));
+      if (band < depth) {
+        const actual = box(state,m,depth);
+        g.append(rect(actual.x+8,actual.z+8,actual.w-16,actual.d-16,{...border,fill:'none','pointer-events':'none'}));
+      }
       g.append(rect(b.x+b.w/2-69,b.z+b.d/2-57,138,114,{fill:'#fffbeb',rx:26,opacity:.9,'pointer-events':'none'}));
       g.append(text(b.x+b.w/2,b.z+b.d/2,symbol,{'font-size':86,'font-weight':700,'pointer-events':'none'}));
       const horizontal = rows(state)[m.row].axis === 'x';
-      g.append(text(horizontal ? b.x+b.w/2 : b.x+b.w*.73,horizontal ? b.z+b.d*.82 : b.z+b.d/2+130,String(m.width),{'font-size':69,'pointer-events':'none',fill:'#28231c',stroke:'#fffbeb','stroke-width':13,'paint-order':'stroke'}));
+      g.append(text(horizontal ? b.x+b.w/2 : b.x+b.w*.73,horizontal ? b.z+b.d*.82 : b.z+b.d/2+130,String(m.width),{'font-size':69,'pointer-events':'none',fill:'#28231c',stroke:'#fffbeb','stroke-width':13,'paint-order':'stroke',
+        ...(horizontal && band < 300 ? {transform:`translate(${Math.min(m.width*.28,150)} ${-band*.32})`} : {})}));
       svg.append(g);
     }
     svg.append(...openings);
