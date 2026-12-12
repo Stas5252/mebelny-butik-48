@@ -7,6 +7,39 @@
   const mm = new Intl.NumberFormat('ru-RU');
   const layouts = {line:'Прямая', corner:'Угловая', u:'П-образная', island:'С островом'};
   const rowNames = {back:'Основная стена', left:'Левая стена', right:'Правая стена', island:'Остров'};
+  const wallNames = {back:rowNames.back,left:rowNames.left,right:rowNames.right,front:'Передняя стена'};
+  const featureNames = {window:'Окно',door:'Дверь',column:'Колонна',duct:'Короб'};
+  const sideLength = (s,wall) => s.walls?.[wall] ?? s.depth;
+  const wallLength = (s,wall) => wall === 'back' || wall === 'front' ? s.width : sideLength(s,wall);
+  function features(s) {
+    return s.features ?? [
+      {type:'window',wall:'left',start:Math.round(sideLength(s,'left')*.4),width:Math.min(1450,Math.round(sideLength(s,'left')*.43)),height:Math.min(1120,s.height-1260),sill:1060,depth:0},
+      {type:'door',wall:'front',start:s.width-960,width:840,height:2000,sill:0,depth:0}
+    ];
+  }
+  function featureBox(s,f,depth = f.depth || 600) {
+    if (f.wall === 'back') return {x:f.start,z:0,w:f.width,d:depth};
+    if (f.wall === 'front') return {x:f.start,z:s.depth-depth,w:f.width,d:depth};
+    return {x:f.wall === 'left' ? 0 : s.width-depth,z:f.start,w:depth,d:f.width};
+  }
+  function validFeatures(s) {
+    const items = features(s);
+    const openings = (f) => f.type === 'window' || f.type === 'door';
+    return Array.isArray(items) && items.length <= 12 && items.every((f,i) =>
+      f && own(featureNames,f.type) && own(wallNames,f.wall) &&
+      ['start','width','height','sill','depth'].every(k => Number.isInteger(f[k])) &&
+      f.start >= 0 && f.width >= 100 && f.start+f.width <= wallLength(s,f.wall) &&
+      f.sill >= 0 && f.height >= 100 && f.sill+f.height <= s.height &&
+      (openings(f) ? f.depth === 0 : f.depth >= 100 && f.depth <= 1200) &&
+      (f.type !== 'door' && f.type !== 'column' || f.sill === 0) &&
+      (!openings(f) || !items.slice(0,i).some(b => openings(b) && f.wall === b.wall &&
+        f.start < b.start+b.width && b.start < f.start+f.width &&
+        f.sill < b.sill+b.height && b.sill < f.sill+f.height)));
+  }
+  function blockingFeatures(s,kind) {
+    const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,888];
+    return features(s).filter(f => f.type !== 'window' && f.sill < top && f.sill+f.height > bottom).map(f => featureBox(s,f));
+  }
   const catalog = {
     base: ['Тумба', 'lower', [300,400,450,500,600,800,900], 600, 12800, 'Т'],
     drawers: ['Тумба с ящиками', 'lower', [400,450,500,600,800,900], 600, 18900, 'Я'],
@@ -61,8 +94,8 @@
   const own = (obj, name) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(obj, name);
   function rows(s) {
     const result = {back:{x:0,z:0,axis:'x',start:s.layout === 'corner' || s.layout === 'u' ? 600 : 0,end:s.width - (s.layout === 'u' ? 600 : 0)}};
-    if (s.layout === 'corner' || s.layout === 'u') result.left = {x:0,z:0,axis:'z',start:600,end:s.depth};
-    if (s.layout === 'u') result.right = {x:s.width,z:0,axis:'z',start:600,end:s.depth};
+    if (s.layout === 'corner' || s.layout === 'u') result.left = {x:0,z:0,axis:'z',start:600,end:sideLength(s,'left')};
+    if (s.layout === 'u') result.right = {x:s.width,z:0,axis:'z',start:600,end:sideLength(s,'right')};
     if (s.layout === 'island') {
       const length = Math.min(2400,s.width - 1400);
       result.island = {x:(s.width-length)/2,z:Math.max(1350,(s.depth-600)/2),axis:'x',start:0,end:length};
@@ -83,17 +116,26 @@
       const left = wall === 'left';
       const adjacent = bases.some((m) => m.row === 'back' &&
         (left ? m.start === walls.back.start : m.start+m.width === walls.back.end));
-      return adjacent ? [{x:left ? 0 : s.width-cornerSize,z:0}] : [];
+      const x = left ? 0 : s.width-cornerSize;
+      return adjacent && !blockingFeatures(s,'lower').some(b => b.x < x+cornerSize && b.x+b.w > x && b.z < cornerSize) ? [{x,z:0}] : [];
     });
   }
   function gaps(s, module) {
     const row = rows(s)[module.row];
     if (!row || (module.row === 'island' && category(module) !== 'lower')) return [];
-    const occupied = s.modules.filter((m) => m.id !== module.id && m.row === module.row && overlap(category(m),category(module))).sort((a,b) => a.start-b.start);
+    const kind = category(module);
+    const occupied = s.modules.filter((m) => m.id !== module.id && m.row === module.row && overlap(category(m),kind));
+    const footprint = box(s,module,kind === 'upper' ? 340 : 600);
+    for (const b of blockingFeatures(s,kind)) {
+      if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z) occupied.push({start:b.x-row.x,width:b.w});
+      if (row.axis === 'z' && b.x < footprint.x+footprint.w && b.x+b.w > footprint.x) occupied.push({start:b.z-row.z,width:b.d});
+    }
+    occupied.sort((a,b) => a.start-b.start);
     const ranges = [];
     let pos = row.start;
     for (const m of occupied) {
-      if (m.start-pos >= module.width) ranges.push([pos,m.start-module.width]);
+      const end = Math.min(row.end,m.start);
+      if (end-pos >= module.width) ranges.push([pos,end-module.width]);
       pos = Math.max(pos,m.start+m.width);
     }
     if (row.end-pos >= module.width) ranges.push([pos,row.end-module.width]);
@@ -125,6 +167,17 @@
       s[k] = raw[k];
     }
     if (s.layout === 'island' && !canIsland(s)) return null;
+    if (raw.walls !== undefined) {
+      if (!raw.walls || !['left','right'].every(k => raw.walls[k] == null ||
+        Number.isInteger(raw.walls[k]) && raw.walls[k] >= 900 && raw.walls[k] <= s.depth)) return null;
+      s.walls = Object.fromEntries(['left','right'].filter(k => raw.walls[k] != null).map(k => [k,raw.walls[k]]));
+    }
+    if (raw.features !== undefined) {
+      if (!Array.isArray(raw.features)) return null;
+      s.features = raw.features;
+      if (!validFeatures(s)) return null;
+      s.features = s.features.map(({type,wall,start,width,height,sill,depth}) => ({type,wall,start,width,height,sill,depth}));
+    }
     for (const [k,options] of Object.entries({...finishes,color:colors})) {
       const value = raw.finish?.[k];
       s.finish[k] = own(options,value) ? value : k === 'upper-facade' ? 'same' : initial.finish[k];
@@ -143,8 +196,9 @@
   function decodeProject(code) {
     const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
     if (!Array.isArray(value)) return restore(value);
-    const [layout,width,depth,height,finish,modules] = value;
-    return restore({layout,width,depth,height,finish,modules:modules.map(([id,type,row,start,width]) =>
+    const [layout,width,depth,height,finish,modules,walls,room] = value;
+    return restore({layout,width,depth,height,finish,walls:walls ?? undefined,features:room?.map(([type,wall,start,width,height,sill,depth]) =>
+      ({type,wall,start,width,height,sill,depth})),modules:modules.map(([id,type,row,start,width]) =>
       ({id,type,row,start,width}))});
   }
   function renderInitialProject() {
@@ -230,9 +284,13 @@
   }
   function changeRoom(changes) {
     const next = {...copy(state),...changes};
+    if (next.walls) for (const k of ['left','right']) if (next.walls[k] > next.depth) next.walls[k] = next.depth;
     if (next.layout === 'island' && !canIsland(next)) {
       renderEditor();
       announce('Для острова нужно помещение не меньше 2400 × 2700 мм.');
+    } else if (!validFeatures(next)) {
+      renderEditor();
+      announce('Проёмы или препятствия выходят за пределы стены либо перекрываются.');
     } else if (!reflow(next)) {
       renderEditor();
       announce('Модули не помещаются. Увеличьте помещение или удалите часть модулей.');
@@ -308,10 +366,65 @@
     el.replaceChildren(...entries.map(([key,label]) => element('option',label,{value:key})));
     el.value = value;
   }
+  function featureDescription(f) {
+    return featureNames[f.type]+' · '+wallNames[f.wall]+': '+f.width+' × '+f.height+
+      (f.depth ? ' × '+f.depth : '')+' мм; от начала стены '+f.start+' мм'+(f.sill ? ', от пола '+f.sill+' мм' : '');
+  }
+  function renderFeatures() {
+    const list = $('room-features');
+    const focused = document.activeElement?.id;
+    list.replaceChildren(...features(state).map((f,i) => {
+      const group = element('fieldset','',{class:'room-feature'});
+      group.append(element('legend',featureNames[f.type]+' '+(i+1)));
+      const fields = element('div','',{class:'fields'});
+      const wall = element('select','',{id:'feature-'+i+'-wall'});
+      options(wall,Object.entries(wallNames),f.wall);
+      wall.addEventListener('change',() => changeFeature(i,{wall:wall.value}));
+      const wallLabel = element('label','Стена');
+      wallLabel.append(wall);
+      fields.append(wallLabel);
+      for (const [key,label] of Object.entries({start:'От начала, мм',width:'Ширина, мм',height:'Высота, мм',sill:'От пола, мм',depth:'Глубина, мм'})) {
+        if (key === 'depth' && !f.depth || key === 'sill' && ['door','column'].includes(f.type)) continue;
+        const field = element('label',label);
+        const input = element('input','',{id:'feature-'+i+'-'+key,type:'number',inputmode:'numeric',min:0,step:1,value:f[key]});
+        input.addEventListener('change',() => changeFeature(i,{[key]:input.valueAsNumber}));
+        field.append(input);
+        fields.append(field);
+      }
+      group.append(fields,button('Удалить',{'aria-label':'Удалить: '+featureNames[f.type]+' '+(i+1)},() => changeRoom({features:features(state).filter((_,n) => n !== i)})));
+      return group;
+    }));
+    if (focused?.startsWith('feature-')) $(focused)?.focus({preventScroll:true});
+    $('add-feature').disabled = features(state).length >= 12;
+  }
+  function changeFeature(index,change) {
+    const list = features(state).map((f,i) => i === index ? {...f,...change} : f);
+    changeRoom({features:list});
+  }
+  function addFeature() {
+    const type = $('feature-type').value;
+    const list = features(state);
+    if (list.length >= 12) return;
+    const [width,height,sill,depth] = {window:[900,900,1050,0],door:[800,2000,0,0],column:[300,state.height,0,300],duct:[400,400,1800,300]}[type];
+    for (const wall of ['front','back','left','right']) {
+      for (let start=0;start+width<=wallLength(state,wall);start+=100) {
+        const next = [...list,{type,wall,start,width,height,sill,depth}];
+        if (list.some(f => f.wall === wall && start < f.start+f.width && f.start < start+width)) continue;
+        if (validFeatures({...state,features:next})) {changeRoom({features:next});return;}
+      }
+    }
+    announce('Нет свободного места для элемента.');
+  }
   function renderEditor() {
     for (const k of Object.keys(constraints)) $('room-'+k).value = state[k];
     $('layouts').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed',String(b.dataset.layout === state.layout)));
     const allowed = Object.keys(rows(state));
+    for (const wall of ['left','right']) {
+      $('length-'+wall).value = sideLength(state,wall);
+      $('length-'+wall).max = state.depth;
+      $('length-'+wall).parentElement.hidden = !allowed.includes(wall);
+    }
+    renderFeatures();
     if (!allowed.includes(addWall)) addWall = 'back';
     options($('add-wall'),allowed.map((row) => [row,rowNames[row]]),addWall);
     renderCatalog();
@@ -408,14 +521,32 @@
     const rect = (x,y,w,h,attrs) => shape('rect',{x,y,width:w,height:h,...attrs});
     const text = (x,y,value,attrs={}) => shape('text',{x,y,'text-anchor':'middle','dominant-baseline':'central',fill:'#3d3528','font-family':'Arial,sans-serif','font-size':135,...attrs},value);
     svg.append(rect(-280,-320,state.width+560,state.depth+640,{fill:'#f4f0e8'}));
-    svg.append(rect(0,0,state.width,state.depth,{fill:'#fbfaf6',stroke:'#ab9c89','stroke-width':15}));
+    svg.append(rect(0,0,state.width,state.depth,{fill:'#fbfaf6'}));
     for (let x=300;x<state.width;x+=300) svg.append(shape('path',{d:'M'+x+' 0 V'+state.depth,stroke:'#e9e3d8','stroke-width':9,'pointer-events':'none'}));
     for (let y=300;y<state.depth;y+=300) svg.append(shape('path',{d:'M0 '+y+' H'+state.width,stroke:'#e9e3d8','stroke-width':9,'pointer-events':'none'}));
+    const left = sideLength(state,'left'), right = sideLength(state,'right');
+    svg.append(shape('path',{d:`M0 ${left} V0 H${state.width} V${right} M0 ${state.depth} H${state.width}`,
+      fill:'none',stroke:'#ab9c89','stroke-width':15}));
     if (state.layout === 'island') {
       const r = rows(state).island;
       svg.append(rect(r.x,r.z,r.end,600,{fill:'#ede7d9',stroke:'#ab9c89','stroke-width':14,'stroke-dasharray':'32 25'}));
     }
     svg.append(text(state.width/2,-152,mm.format(state.width)+' мм'),text(state.width/2,state.depth+152,mm.format(state.depth)+' мм в глубину'));
+    for (const [x,length] of [[-135,left],[state.width+135,right]]) {
+      if (length !== state.depth) svg.append(text(x,length/2,mm.format(length)+' мм',
+        {transform:`rotate(-90 ${x} ${length/2})`,'font-size':100}));
+    }
+    for (const f of features(state)) {
+      const b = featureBox(state,f,f.depth || 80);
+      const g = shape('g',{'data-room-feature':f.type});
+      g.append(shape('title',{},featureDescription(f)),
+        rect(b.x,b.z,b.w,b.d,{fill:f.type === 'window' ? '#a7cddd' : f.type === 'door' ? '#c6986b' : '#b1afa9',stroke:'#514536','stroke-width':12}),
+        text(f.wall === 'left' ? -65 : f.wall === 'right' ? state.width+65 : b.x+b.w/2,
+          f.wall === 'back' ? -48 : f.wall === 'front' ? state.depth+48 : b.z+b.d/2,
+          f.width+(f.depth ? ' × '+f.depth : ''),{'font-size':80,'paint-order':'stroke',stroke:'#fff','stroke-width':12,
+            ...(['left','right'].includes(f.wall) ? {transform:`rotate(-90 ${f.wall === 'left' ? -65 : state.width+65} ${b.z+b.d/2})`} : {})}));
+      svg.append(g);
+    }
     for (const {x,z} of cornerUnits(state)) {
       const unit = shape('g',{'data-corner-unit':'','aria-label':cornerName});
       unit.append(shape('title',{},cornerName+' · 600 × 600 мм'),
@@ -526,7 +657,7 @@
           return {...m,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000};
         });
         const front = colors[s.finish.color][1], upper = upperColor(s.finish);
-        scene.build(s,parts,{
+        scene.build({...s,features:features(s),walls:{left:sideLength(s,'left'),right:sideLength(s,'right')}},parts,{
           front,upper:colors[upper][1],upperColor:upper,wall:finishes.wall[s.finish.wall][1],
           top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
           plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'
@@ -590,7 +721,9 @@
     });
     const corners = cornerUnits(state);
     if (corners.length) modules.push(cornerName+' 600 × 600 мм: '+corners.length+' шт.');
-    return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...fit,...modules,'Ориентир: '+money.format(price(corners).total)].join('\n');
+    const wallSpecs = ['left','right'].filter(wall => sideLength(state,wall) !== state.depth)
+      .map(wall => wallNames[wall]+': '+sideLength(state,wall)+' мм');
+    return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...wallSpecs,...features(state).map(featureDescription),...fit,...modules,'Ориентир: '+money.format(price(corners).total)].join('\n');
   }
   function renderEstimate() {
     const corners = cornerUnits(state);
@@ -610,8 +743,9 @@
     const url = new URL(location.href);
     url.search = '';
     const {layout,width,depth,height,finish,modules} = state;
-    url.hash = 'project='+shareCode([layout,width,depth,height,finish,modules.map(
-      ({id,type,row,start,width}) => [id,type,row,start,width])]);
+    const data = [layout,width,depth,height,finish,modules.map(({id,type,row,start,width}) => [id,type,row,start,width])];
+    if (state.walls || state.features) data.push(state.walls ?? null,state.features?.map(({type,wall,start,width,height,sill,depth}) => [type,wall,start,width,height,sill,depth]) ?? null);
+    url.hash = 'project='+shareCode(data);
     return url.href;
   }
   function installProjectActions() {
@@ -773,6 +907,15 @@
     if (mode === '3d') setView('3d');
   }
   function init() {
+    options($('feature-type'),Object.entries(featureNames),'window');
+    $('add-feature').addEventListener('click',addFeature);
+    for (const wall of ['left','right']) $('length-'+wall).addEventListener('change',(e) => {
+      const length = e.target.valueAsNumber;
+      if (!Number.isInteger(length) || length < 900 || length > state.depth) {
+        renderEditor();
+        announce('Длина стены: от 900 мм до глубины помещения.');
+      } else changeRoom({walls:{...state.walls,[wall]:length}});
+    });
     try { $('onboarding').hidden = localStorage.getItem(key+'-hint') === 'seen'; } catch (_) {}
     $('dismiss-hint').addEventListener('click',() => {
       $('onboarding').hidden = true;

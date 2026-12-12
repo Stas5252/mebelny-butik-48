@@ -171,14 +171,20 @@ window.createKitchenScene = function (host, onLost, edit) {
   let materials = [], geometry = [], size = '', dims = [], preset = 'studio';
   let frame = 0, dirty = false, moving = false, lastFrame = 0, slowFrames = 0;
   let lowQuality = false;
-  let door, rightWall, batches = [], viewportWidth, viewportHeight;
+  let wallGroups = {}, batches = [], viewportWidth, viewportHeight;
+  function updateWalls() {
+    const [w,d] = dims;
+    wallGroups.back.visible = camera.position.z > 0;
+    wallGroups.left.visible = camera.position.x > 0;
+    wallGroups.right.visible = camera.position.x < w-.15;
+    wallGroups.front.visible = camera.position.z < d-.15;
+  }
   function animate(now) {
     if (!host.clientWidth || !host.clientHeight || !dims.length) {frame = 0;return;}
     const changed = moving && controls.update();
     if (dirty || changed) {
       dirty = false;
-      if (door) door.visible = camera.position.x < dims[0]-.15 && camera.position.z < dims[1]-.32;
-      if (rightWall) rightWall.visible = camera.position.x < dims[0]-.15;
+      updateWalls();
       const start = performance.now();
       renderer.render(scene,camera);
       const slow = changed && lastFrame && (performance.now()-start > 40 || now-lastFrame > 48);
@@ -231,7 +237,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     room.clear(); batches.forEach((mesh) => mesh.dispose());
     geometry.forEach((g) => g.dispose()); materials.forEach((m) => m.dispose());
     materials = []; geometry = [];
-    door = rightWall = null;
+    wallGroups = {};
     batches = [];
     const [W,D,H] = [s.width,s.depth,s.height].map((n) => n/1000);
     const mat = (color,roughness=.78,other={}) => {
@@ -264,7 +270,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     const box = (p,x,y,z,w,h,d,m,cast=true) => {
       const item = new T.Object3D();
       item.position.set(x,y,z);item.scale.set(w,h,d);p.add(item);
-      boxes.push({item,m,cast,root:p === door || p === rightWall ? p : room});
+      boxes.push({item,m,cast,root:Object.values(wallGroups).includes(p) ? p : room});
     };
     const slab = (x,y,z,w,h,d,m,cast) => box(room,x+w/2,y+h/2,z+d/2,w,h,d,m,cast);
     function tube(parent,a,b,r,m) {
@@ -276,31 +282,48 @@ window.createKitchenScene = function (host, onLost, edit) {
     const floorTex = textures[s.finish.floor === 'tile' ? 'tile' : 'parquet'];
     floorTex.repeat.set(W/(s.finish.floor === 'tile' ? 1.15 : 1.47),D/(s.finish.floor === 'tile' ? 1.15 : 1.55));
     slab(0,-.105,0,W,.105,D,mat('#ffffff',.72,{map:floorTex,bumpMap:floorTex,bumpScale:.016}),false);
-    slab(0,0,-.108,W,H,.108,paint,false);
-    slab(0,.01,.006,W,.09,.027,pale,false);
-    const win = Math.min(1.45,D*.43), wz = Math.min(D-win-.13,Math.max(.83,D*.40));
-    const wy = 1.06, wh = Math.min(1.12,H-wy-.20);
-    slab(-.10,0,0,.10,wy,D,paint,false);
-    slab(-.10,wy+wh,0,.10,H-wy-wh,D,paint,false);
-    slab(-.10,wy,0,.10,wh,wz,paint,false);
-    slab(-.10,wy,wz+win,.10,wh,D-wz-win,paint,false);
-    slab(-.055,wy,wz,.025,wh,win,windowLight,false);
-    for (const z of [wz,wz+win/2,wz+win-.034]) slab(-.041,wy,z,.047,wh,.034,pale,false);
-    for (const y of [wy,wy+wh-.037]) slab(-.045,y,wz,.05,.037,win,pale,false);
-    slab(-.07,wy-.03,wz-.037,.17,.04,win+.074,pale,false);
-    slab(.004,.01,0,.026,.09,D,pale,false);
-    if (s.layout === 'u') {
-      rightWall = new T.Group();room.add(rightWall);
-      box(rightWall,W+.05,.52,D/2,.10,1.04,D,paint,false);
-      box(rightWall,W-.014,.055,D/2,.028,.09,D,pale,false);
-    } else {
-      const wide = Math.min(.84,W*.31), x = W-wide-.12;
-      door = new T.Group();door.position.set(x,0,D-.05);door.rotation.y=-Math.PI*.12;
-      room.add(door);
-      box(door,wide/2,1.00,0,wide,2,.045,walnut,false);
-      for (const line of [.32,1.67]) box(door,wide/2,line,.026,wide*.78,.013,.008,steel,false);
-      tube(door,[wide*.84,1,.025],[wide*.84,1,.075],.012,steel);
-      tube(door,[wide*.84,1,.075],[wide*.72,1,.075],.012,steel);
+    for (const [wall,length] of Object.entries({back:W,left:s.walls.left/1000,right:s.walls.right/1000,front:W})) {
+      const side = wall === 'left' || wall === 'right';
+      const far = wall === 'right' || wall === 'front';
+      const sign = far ? -1 : 1;
+      const group = wallGroups[wall] = new T.Group();
+      group.position.set(wall === 'right' ? W : 0,0,wall === 'front' ? D : 0);
+      room.add(group);
+      function panel(x,y,w,h,inset,thickness,material,root = group) {
+        if (w <= 0 || h <= 0) return;
+        const perpendicular = inset*sign, along = x+w/2;
+        box(root,(wall === 'right' && root === room ? W : 0)+(side ? perpendicular : along),y+h/2,
+          (wall === 'front' && root === room ? D : 0)+(side ? along : perpendicular),
+          side ? thickness : w,h,side ? w : thickness,material,false);
+      }
+      const items = s.features.filter(f => f.wall === wall).map(f =>
+        ({...f,x:f.start/1000,w:f.width/1000,y:f.sill/1000,h:f.height/1000,d:f.depth/1000}));
+      const openings = items.filter(f => !f.d);
+      const cuts = [...new Set([0,length,...openings.flatMap(f => [f.x,f.x+f.w])])].sort((a,b) => a-b);
+      for (let i=1;i<cuts.length;i++) {
+        const x = cuts[i-1], w = cuts[i]-x;
+        let y = 0;
+        for (const f of openings.filter(f => f.x <= x && f.x+f.w >= cuts[i]).sort((a,b) => a.y-b.y)) {
+          panel(x,y,w,f.y-y,-.05,.10,paint);
+          y = f.y+f.h;
+        }
+        panel(x,y,w,H-y,-.05,.10,paint);
+        if (!openings.some(f => f.y === 0 && f.x <= x && f.x+f.w >= cuts[i])) panel(x,.01,w,.09,.018,.026,pale);
+      }
+      for (const {type,x,y,w,h,d} of items) {
+        if (d) panel(x,y,w,h,d/2,d,type === 'column' ? paint : pale,room);
+        else if (type === 'window') {
+          panel(x,y,w,h,-.045,.024,windowLight);
+          for (const edge of [0,(w-.028)/2,w-.028]) panel(x+edge,y,.028,h,-.024,.045,pale);
+          for (const edge of [0,h-.028]) panel(x,y+edge,w,.028,-.024,.045,pale);
+          panel(x,y-.03,w,.03,0,.16,pale);
+        } else {
+          panel(x,y,w,h,-.04,.042,walnut);
+          for (const edge of [0,w-.028]) panel(x+edge,y,.028,h,-.012,.045,pale);
+          panel(x,y+h-.028,w,.028,-.012,.045,pale);
+          panel(x+w*.78,y+h*.49,Math.min(.11,w*.2),.025,0,.04,steel);
+        }
+      }
     }
     const lamp = new T.Group();lamp.position.set(W*.62,H-.065,D*.47);room.add(lamp);
     for (const x of [-.34,.34]) {
@@ -483,8 +506,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     try {
       if (outline) outline.visible = false;
-      if (door) door.visible = camera.position.x < dims[0]-.15 && camera.position.z < dims[1]-.32;
-      if (rightWall) rightWall.visible = camera.position.x < dims[0]-.15;
+      updateWalls();
       renderer.render(scene,camera);
       return canvas.toDataURL('image/png');
     } finally {

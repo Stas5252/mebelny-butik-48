@@ -60,6 +60,8 @@ button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:
 .panel h3{margin-top:14px}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
 .room-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.room-details{margin:12px 0}.room-details summary{cursor:pointer}
+.room-feature{margin:8px 0;border:1px solid var(--line);border-radius:8px;min-width:0}
 label{display:block;color:var(--muted);font-size:13px}
 input:not([type=checkbox]),select,textarea{display:block;width:100%;min-width:0;min-height:44px;margin-top:4px;border:1px solid var(--line);border-radius:8px;padding:8px;background:#fff;font-size:16px}
 textarea{resize:vertical}

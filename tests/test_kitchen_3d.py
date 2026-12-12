@@ -436,6 +436,46 @@ class KitchenPlannerTests(unittest.TestCase):
             self.assertEqual(int(''.join(filter(str.isdecimal, value.inner_text()))), amount)
         context.close()
 
+    def test_room_features_save_share_and_block_cabinets(self):
+        context = self.browser.new_context()
+        context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        page = self.open_planner(context)
+        page.locator('.room-details summary').click()
+        page.locator('#length-left').fill('2700')
+        page.locator('#length-left').press('Tab')
+        page.locator('#feature-0-width').fill('1000')
+        page.locator('#feature-0-width').press('Tab')
+        page.locator('#feature-type').select_option('column')
+        page.locator('#add-feature').click()
+        page.locator('#feature-2-wall').select_option('back')
+        page.locator('#feature-2-start').fill('600')
+        page.locator('#feature-2-start').press('Tab')
+        expect(page.locator('#plan [data-room-feature="column"]')).to_have_count(1)
+        project = page.evaluate("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))""")
+        self.assertEqual(project['walls']['left'], 2700)
+        self.assertEqual(project['features'][0]['width'], 1000)
+        self.assertEqual(project['features'][2]['start'], 600)
+        for module in project['modules']:
+            if module['row'] == 'back':
+                self.assertTrue(module['start'] + module['width'] <= 600 or module['start'] >= 900)
+        page.evaluate("""() => {
+            window.createKitchenScene = () => ({
+                build(project) { window.printRoom = project.features; },
+                snapshot() { return ''; }
+            });
+            window.print = () => {};
+        }""")
+        page.locator('#print').click()
+        expect(page.locator('#print-plan')).to_contain_text('Колонна')
+        self.assertEqual(page.evaluate('window.printRoom.length'), 3)
+        page.locator('#share').click()
+        expect(page.locator('#project-status')).to_contain_text('скопирована')
+        shared = context.new_page()
+        shared.goto(page.evaluate('navigator.clipboard.readText()'))
+        expect(shared.locator('#plan [data-room-feature="column"]')).to_have_count(1)
+        expect(shared.locator('#length-left')).to_have_value('2700')
+        context.close()
+
     def test_iphone_bottom_sheet_and_consent_submission(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         context = engine.new_context(**self.playwright.devices['iPhone 13'])

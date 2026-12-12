@@ -84,6 +84,18 @@
           </div>
           <h3>Планировка</h3>
           <div id="layouts" class="choices"></div>
+          <details class="room-details">
+            <summary>Стены, проёмы и препятствия</summary>
+            <div class="fields">
+              <label>Левая стена, мм<input id="length-left" type="number" inputmode="numeric" min="900" step="1"></label>
+              <label>Правая стена, мм<input id="length-right" type="number" inputmode="numeric" min="900" step="1"></label>
+            </div>
+            <div id="room-features"></div>
+            <div class="fields">
+              <label>Новый элемент<select id="feature-type"></select></label>
+              <button type="button" id="add-feature">Добавить</button>
+            </div>
+          </details>
           <button type="button" id="next-modules" class="primary wide">Выбрать модули →</button>
         </section>
         <section id="modules" class="panel" aria-labelledby="modules-title" hidden>
