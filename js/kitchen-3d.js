@@ -51,9 +51,10 @@
         return a.x < other.x+other.w && other.x < a.x+a.w && a.z < other.z+other.d && other.z < a.z+a.d;
       }));
   }
+  const worktopHeight = 888;
   function blockingFeatures(s,kind) {
-    const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,888];
-    return features(s).filter(f => (f.type !== 'window' || kind === 'upper' || kind === 'tall') && f.sill < top && f.sill+f.height > bottom)
+    const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,worktopHeight];
+    return features(s).filter(f => f.sill < top && f.sill+f.height > bottom)
       .map(f => featureBox(s,f,f.type === 'window' ? 1 : undefined));
   }
   const catalog = {
@@ -601,6 +602,12 @@
   }
   function changeFeature(index,change) {
     const list = features(state).map((f,i) => i === index ? {...f,...change,automatic:false} : f);
+    if (list[index]?.type === 'window' && list[index].sill < worktopHeight && state.modules.some(m =>
+      category(m) === 'lower' && !gaps({...state,features:list},m).some(([a,b]) => m.start >= a && m.start <= b))) {
+      renderEditor();
+      announce('Окно перекрывает нижний модуль.');
+      return;
+    }
     changeRoom({features:list});
   }
   function addFeature() {

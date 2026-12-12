@@ -727,6 +727,31 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(starts, [0, 900, 1500])
         context.close()
 
+    def test_low_window_blocks_base_cabinets_and_worktop(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = {'layout': 'line', 'width': 4250, 'depth': 3000, 'height': 2700,
+                   'modules': [],
+                   'features': [{'type': 'window', 'wall': 'back', 'start': 0, 'width': 900,
+                                 'sill': 270, 'height': 500, 'depth': 0}]}
+        def open_project():
+            code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+            page.goto(f'{page.url}?project={code}')
+        open_project()
+        page.locator('#next-modules').click()
+        page.locator('[data-add=sink]').click()
+        expect(page.locator('#plan [data-module] rect').first).to_have_attribute('x', '908')
+        project['features'][0].update(start=1200, sill=1050)
+        project['modules'] = [{'id': 1, 'type': 'sink', 'row': 'back', 'start': 1200, 'width': 600},
+                              {'id': 2, 'type': 'dishwasher', 'row': 'back', 'start': 1800, 'width': 600}]
+        open_project()
+        page.locator('.room-details summary').click()
+        page.locator('#feature-0-sill').fill('270')
+        page.locator('#feature-0-sill').press('Tab')
+        expect(page.locator('#feature-0-sill')).to_have_value('1050')
+        expect(page.locator('#editor-message')).to_contain_text('Окно перекрывает нижний модуль')
+        context.close()
+
     def test_restore_drops_conflicting_features_without_moving_cabinets(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
