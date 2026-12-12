@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio12">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio13">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio12"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio13"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio10">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio13">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -152,7 +152,7 @@
           </div>
           <button type="button" data-icon="paint" data-tab="finish" aria-pressed="false">Материалы</button>
           <div data-menu="finish" hidden>
-            <button data-target="facade">Тип фасадов</button>
+            <button data-target="profile">Тип фасадов</button>
             <button data-target="colors">Цвет фасадов</button>
             <button data-target="worktop">Столешница</button>
             <button data-target="plinth">Цоколь</button>
@@ -246,6 +246,9 @@
         </section>
         <section id="finish" class="panel" aria-labelledby="finish-title" hidden>
           <h2 id="finish-title">Подберите отделку</h2>
+          <h3>Рисунок фасадов</h3>
+          <div id="profile" class="colors" role="group" aria-label="Рисунок фасадов"></div>
+          <p id="profile-cost" aria-live="polite"></p>
           <div class="fields finish-fields">
             <label>Материал фасадов<select id="facade"></select></label>
             <label>Столешница<select id="worktop"></select></label>

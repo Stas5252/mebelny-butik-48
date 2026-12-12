@@ -77,11 +77,16 @@
     shelves: ['Открытые полки','upper',[300,450,600,800],600,7900,'О'],
     bar: ['Барная стойка','lower',[600,800,900,1200],900,18200,'БР'],
     appliance: ['Пенал под технику','tall',[600,800],600,32100,'ПТ'],
+    ovenTower: ['Пенал с духовкой','tall',[600],600,33400,'ПД'],
+    duoTower: ['Пенал с духовкой и СВЧ','tall',[600],600,36900,'ДС'],
     microwave: ['Шкаф под СВЧ','upper',[500,600,800],600,14600,'СВЧ'],
     wine: ['Винный шкаф','lower',[300,450,600],450,20400,'ВШ'],
+    wineBase: ['Винная секция под столешницу','lower',[300,450,600],300,15400,'ВС'],
+    wineUpper: ['Навесная винная секция','upper',[300,450,600],300,13900,'ВН'],
     drawers2: ['Тумба с двумя ящиками','lower',[400,450,500,600,800,900],600,17500,'2Я'],
     drawers4: ['Тумба с четырьмя ящиками','lower',[400,450,500,600,800,900],600,21800,'4Я'],
     openBase: ['Открытая тумба с полками','lower',[300,400,450,500,600,800,900],450,9700,'ОТ'],
+    glassBase: ['Тумба-витрина со стеклом','lower',[400,450,500,600,800,900],600,18100,'ТВ'],
     glassUpper: ['Навесная витрина со стеклом','upper',[400,450,500,600,800,900],600,16700,'ВТ'],
     lift: ['Двухъярусный шкаф с подъёмниками','upper',[450,500,600,800,900],800,18500,'2П'],
     glassTall: ['Пенал-витрина со стеклом','tall',[400,450,500,600,800],600,37400,'ПВ'],
@@ -96,6 +101,7 @@
   };
   const colors = {linen:['Лён','#eadbba'], oak:['Дуб','#ae8056'], sage:['Шалфей','#82927c'], graphite:['Графит','#4b4a47'], ivory:['Молочный','#f2eee3'], blue:['Синий','#536d81'], walnut:['Орех','#866045'], ash:['Светлый ясень','#c5ae88'], concrete:['Бетон','#a8a5a0'], marble:['Белый мрамор','#ece9e4']};
   const finishes = {
+    profile:{plain:['Гладкие',0],frame:['Рамочные',3200],reed:['Рейка',4100]},
     facade:{laminate:['ЛДСП', 0], film:['МДФ плёнка', 4600], enamel:['МДФ эмаль', 8500]},
     'upper-facade':{same:['Как нижние'],...colors},
     worktop:{laminate:['Пластик HPL', 4300, '#5d4f42'], compact:['Компакт-плита', 9600, '#343436'], stone:['Искусственный камень', 16300, '#ddd7c9'], wood:['Дуб',9600,'#e5c998']},
@@ -115,7 +121,7 @@
   const constraints = {width:[1800,9000], depth:[1800,9000], height:[2200,4000]};
   const initial = {
     layout:'corner', width:3600, depth:3000, height:2700,
-    finish:{color:'sage', facade:'enamel', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none'},
+    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none'},
     modules:[
       {id:1,type:'drawers',row:'back',start:600,width:600},
       {id:2,type:'sink',row:'back',start:1200,width:600},
@@ -153,8 +159,18 @@
   const standardHeight = m => ({lower:worktopHeight,upper:720,tall:2176,furniture:750})[category(m)];
   const moduleDepth = m => m.depth ?? standardDepth(m);
   const moduleHeight = m => m.height ?? standardHeight(m);
-  const shelfDefaults = {base:1,cabinet:2,shelves:2,tall:5,openBase:1,openTall:5,glassUpper:2,glassTall:5};
-  const openTypes = new Set(['shelves','openBase','openTall']);
+  const shelfDefaults = {base:1,cabinet:2,shelves:2,tall:5,openBase:1,openTall:5,glassUpper:2,glassTall:5,glassBase:1};
+  const openTypes = new Set(['shelves','openBase','openTall','wineBase','wineUpper']);
+  const wineColumns = m => Math.floor((m.width-18)/108);
+  function solidFrontArea(m,finish) {
+    const kind = category(m);
+    if (kind === 'furniture' || openTypes.has(m.type) || m.type.startsWith('glass') ||
+        ['drying','bar','radius','wine'].includes(m.type) ||
+        (m.type === 'hood' && finish.extractor === 'chimney')) return 0;
+    const height = moduleHeight(m)-({lower:141,upper:0,tall:103})[kind];
+    const cut = {oven:619,ovenOnly:619,ovenTower:610,duoTower:1000,niche:633,microwave:404,appliance:404}[m.type] || 0;
+    return m.width*(height-cut)/1e6;
+  }
   const customTypes = new Set([...Object.keys(shelfDefaults),'drawers','drawers2','drawers4','bottle']);
   const innerHeight = m => moduleHeight(m)-({lower:141,upper:0,tall:103})[category(m)]-36;
   const maxShelves = m => Math.min(9,Math.floor((innerHeight(m)-100)/118));
@@ -896,13 +912,14 @@
     }
     $('module-list').replaceChildren(...state.modules.map((item) => button(catalog[item.type][0]+' · '+item.width+' мм · '+money.format(modulePrice(item)),
       {'aria-pressed':String(item.id === selected)},() => select(item.id,false))));
-    for (const k of Object.keys(finishes)) $(k).value = state.finish[k];
+    for (const k of Object.keys(finishes)) if (k !== 'profile') $(k).value = state.finish[k];
+    for (const b of $('profile').children) b.setAttribute('aria-pressed',String(b.dataset.profile === state.finish.profile));
     $('colors').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed',String(b.dataset.color === state.finish.color)));
   }
   function renderCatalog() {
     const filter = $('category').value;
     const query = $('search').value.trim().toLowerCase();
-    const groups = {shelves:[...openTypes,'radius','wine','glassUpper','glassTall'],equipment:['oven','dishwasher','hood','fridge','appliance','microwave','hob','ovenOnly']};
+    const groups = {shelves:[...openTypes,'radius','wine','glassUpper','glassTall','glassBase'],equipment:['oven','dishwasher','hood','fridge','appliance','microwave','hob','ovenOnly','ovenTower','duoTower']};
     const matches = Object.entries(catalog).filter(([type,item]) => query ?
       item[0].toLowerCase().includes(query) : filter === 'all' || item[1] === filter || groups[filter]?.includes(type));
     for (const b of $('editor-tabs').querySelectorAll('[data-kind]')) {
@@ -963,7 +980,7 @@
     if (kind !== 'upper') rect(x,y+h-4,w,4,'#565c54');
     if (kind === 'lower') rect(x-1,y-1,w+2,3,'#c8c3b9');
     const handle = top => rect(x+w*.32,top,w*.36,1.8,'#705436');
-    if (['glassUpper','glassTall','openBase','openTall'].includes(type)) {
+    if (['glassUpper','glassTall','glassBase','openBase','openTall'].includes(type)) {
       const glazed = type.startsWith('glass');
       rect(x+2,y+3,w-4,h-8,glazed ? '#475351' : '#927451');
       const levels = tall ? 6 : kind === 'upper' ? 3 : 2;
@@ -973,6 +990,25 @@
         rect(42,y+2,2,h-6,face);
         rect(x+6,y+h-13,w*.21,6,'#eee5d6');
       }
+    } else if (type === 'wineBase' || type === 'wineUpper') {
+      rect(x+2,y+3,w-4,h-8,'#59402f');
+      for (let i=0;i<4;i++) for (let j=0;j<6;j++) {
+        const left=x+3+i*12, top=y+3+j*7;
+        rect(left,top,11,6,'#251f1c');
+        if ((i+j)%3) ellipse(left+5.5,top+3,2.5,2.5,'#ac7655');
+      }
+    } else if (type === 'ovenTower' || type === 'duoTower') {
+      rect(x+1,39,w-2,21,ink);
+      rect(x+1,39,w-2,4,metal);
+      rect(x+5,47,w-10,10,'#414844');
+      rect(x+4,44,w-8,1.5,light);
+      if (type === 'duoTower') {
+        rect(x+1,24,w-2,14,ink);
+        rect(x+4,26,w-12,10,'#414844');
+        rect(edge-7,26,4,10,metal);
+      }
+      handle(type === 'duoTower' ? 20 : 34);
+      handle(63);
     } else if (['radius','shelves','wine'].includes(type)) {
       rect(x+2,y+1,w-4,h-4,type === 'wine' ? ink : '#85765e');
       for (const pos of [y+14,y+30,y+45]) {
@@ -1333,8 +1369,10 @@
         const parts = s.modules.map((m) => {
           const kind = category(m), depth = moduleDepth(m);
           const b = box(s,m,depth);
-          const storage = own(shelfDefaults,m.type) ? {shelves:shelfCount(m),open:openTypes.has(m.type)} : {};
-          return {...m,...storage,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000,height:moduleHeight(m)/1000};
+          const storage = own(shelfDefaults,m.type) ? {shelves:shelfCount(m),open:openTypes.has(m.type)} :
+            ['wineBase','wineUpper'].includes(m.type) ? {wineColumns:wineColumns(m)} : {};
+          const profile = solidFrontArea(m,s.finish) ? s.finish.profile : 'plain';
+          return {...m,...storage,kind,profile,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000,height:moduleHeight(m)/1000};
         });
         const front = colors[s.finish.color][1], upper = upperColor(s.finish);
         const top = islandTop(s);
@@ -1375,7 +1413,7 @@
   const modulePrice = m => Math.round(catalog[m.type][4]*m.width/600*
     (moduleHeight(m)/standardHeight(m))*(moduleDepth(m)/standardDepth(m)))+storagePrice(m);
   function price(corners = cornerUnits(state)) {
-    const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
+    const p = {modules:0,facades:0,profile:0,worktop:0,handles:0,plinth:0};
     const top = islandTop(state);
     const worktopRate = finishes.worktop[state.finish.worktop][1];
     function addFinishes(width,kind,type,sharedTop = false,m) {
@@ -1392,6 +1430,7 @@
     for (const m of state.modules) {
       const width = m.width/1000;
       p.modules += modulePrice(m);
+      p.profile += Math.round(solidFrontArea(m,state.finish)*finishes.profile[state.finish.profile][1]);
       if (category(m) === 'furniture') continue;
       addFinishes(width,category(m),m.type,top && m.row === 'island',m);
       const count = openTypes.has(m.type) || ['drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ||
@@ -1412,12 +1451,14 @@
   function summary(separateModules = false) {
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
+      'Рисунок фасадов: '+finishes.profile[state.finish.profile][0],
       ...['worktop','handles','plinth','floor','wall','backsplash','lighting','cornice','basin','tap','extractor','rail'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
         `${catalog[m.type][0]} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`+
-        (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) : ''));
+        (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) :
+          ['wineBase','wineUpper'].includes(m.type) ? ` · мест для бутылок: ${wineColumns(m)*6}` : ''));
       if (!parts.length) return [];
       return (separateModules ? descriptions : [descriptions.join(', ')]).map(text => rowNames[row]+': '+text);
     });
@@ -1434,9 +1475,12 @@
     const room = element('p',layouts[state.layout]+' · '+state.width+' × '+state.depth+' × '+state.height+' мм · модулей: '+(state.modules.length+corners.length)+
       (corners.length ? ' (угловых: '+corners.length+')' : ''),{class:'spec'});
     const dl = element('dl','',{class:'breakdown'});
+    $('profile-cost').textContent = state.finish.profile === 'plain' ? 'Без доплаты за рисунок' :
+      p.profile ? 'За рисунок глухих фасадов: +'+money.format(p.profile) : 'В проекте нет подходящих глухих фасадов';
     for (const [k,value] of Object.entries(p)) {
+      if (k === 'profile' && !value) continue;
       const row = element('div','',k === 'total' ? {class:'total'} : {});
-      row.append(element('dt',labels[k]),element('dd',money.format(value)));
+      row.append(element('dt',k === 'profile' ? 'Рисунок: '+finishes.profile[state.finish.profile][0] : labels[k]),element('dd',money.format(value)));
       dl.append(row);
     }
     $('estimate-body').replaceChildren(room,dl);
@@ -1783,6 +1827,11 @@
       } else changeRoom({[k]:Math.round(n)});
     });
     for (const [k,items] of Object.entries(finishes)) {
+      if (k === 'profile') {
+        $('profile').replaceChildren(...Object.entries(items).map(([profile,[name]]) =>
+          button(name,{'data-profile':profile},() => commit({...state,finish:{...state.finish,profile}}))));
+        continue;
+      }
       options($(k),Object.entries(items).map(([id,item]) => [id,item[0]]),initial.finish[k]);
       $(k).addEventListener('change',(e) => commit({...state,finish:{...state.finish,[k]:e.target.value}}));
     }

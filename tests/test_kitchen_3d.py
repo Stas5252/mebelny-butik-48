@@ -652,6 +652,90 @@ class KitchenPlannerTests(unittest.TestCase):
             self.assertEqual(page.evaluate('kitchenCamera.fov'), 36)
         context.close()
 
+    def test_towers_racks_and_profiles_round_trip(self):
+        context = self.browser.new_context(viewport={'width': 1500, 'height': 900})
+        self.addCleanup(context.close)
+        context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        page = self.open_planner(context)
+        self.load_project(page, [])
+        page.locator('#dismiss-hint').click()
+        page.locator('#next-modules').click()
+        page.locator('#category').select_option('all')
+        names = ['duoTower','wineBase','glassBase','drawers','base','ovenTower','wineUpper','cabinet','cabinet']
+        for name in names:
+            page.locator(f'[data-add={name}]').click()
+            expect(page.locator('#quick-type')).to_have_value(name)
+        page.locator('[data-tab=finish]').click()
+        page.locator('#view3d').click()
+        page.locator('#dimensions').click()
+        page.locator('[data-camera=front]').click()
+        def amount(locator):
+            return int(''.join(filter(str.isdecimal, locator.inner_text())))
+        total = page.locator('#top-total')
+        plain = amount(total)
+        for profile,rate in [('frame',3200),('reed',4100)]:
+            page.locator(f'[data-profile={profile}]').click()
+            expect(page.locator('#view3d')).to_be_enabled()
+            # Only the opaque doors and drawers are profiled, not glass, racks or appliance openings.
+            charge = sum(round(.6*h*rate/1000) for h in [1073,1463,747,747,720,720])
+            self.assertEqual(amount(page.locator('#profile-cost')), charge)
+            self.assertEqual(amount(total), plain+charge)
+            self.save_screenshot(page, f'towers-{profile}.png')
+        page.locator('#undo').click()
+        expect(page.locator('[data-profile=frame]')).to_have_attribute('aria-pressed','true')
+        page.locator('#redo').click()
+        page.locator('#share').click()
+        expect(page.locator('#project-status')).to_contain_text('скопирована')
+        page.evaluate('window.print = () => {}')
+        page.locator('#print').click()
+        expect(page.locator('#print-plan')).to_contain_text('Рисунок фасадов: Рейка')
+        expect(page.locator('#print-plan')).to_contain_text('мест для бутылок: 12')
+        fresh = self.browser.new_context()
+        self.addCleanup(fresh.close)
+        shared = self.guarded_page(fresh)
+        shared.goto(page.evaluate('navigator.clipboard.readText()'))
+        expect(shared.locator('#top-total')).to_have_text(total.inner_text())
+        expect(shared.locator('[data-profile=reed]')).to_have_attribute('aria-pressed','true')
+        saved = shared.evaluate('JSON.parse(localStorage.getItem("mb48-kitchen-project-v1"))')
+        self.assertEqual([m['type'] for m in saved['modules']],names)
+
+    def test_legacy_profile_and_appliance_cutouts(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        modules = [
+            dict(id=1,type='oven',row='back',width=600,start=0),
+            dict(id=2,type='microwave',row='back',width=600,start=0),
+            dict(id=3,type='appliance',row='back',width=800,start=600),
+            dict(id=4,type='openBase',row='island',width=450,start=0),
+            dict(id=5,type='base',row='island',width=600,start=450),
+        ]
+        self.load_project(page,modules,layout='island')
+        expect(page.locator('#plan [data-module]')).to_have_count(len(modules))
+        expect(page.locator('[data-profile=plain]')).to_have_attribute('aria-pressed','true')
+        page.locator('[data-tab=finish]').click()
+        page.locator('[data-profile=frame]').click()
+        charge = sum(round(w*h*3200/1e6) for w,h in [(600,128),(600,316),(800,1669),(600,747)])
+        self.assertEqual(int(''.join(filter(str.isdecimal,page.locator('#profile-cost').inner_text()))),charge)
+
+    def test_phone_profiles_on_existing_project(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context, first_visit=True)
+        page.locator('#dismiss-hint').tap()
+        page.locator('#open-editor').tap()
+        page.locator('[data-tab=finish]').tap()
+        plain = page.locator('#top-total').inner_text()
+        for style in ('reed','frame','plain','frame'):
+            page.locator('[data-profile='+style+']').tap()
+            self.assertEqual(page.locator('#top-total').inner_text()==plain, style=='plain')
+        self.assertTrue(page.locator('#profile').evaluate('el => el.scrollWidth <= el.clientWidth'))
+        self.save_screenshot(page,'phone-profile.png')
+        page.reload()
+        expect(page.locator('[data-profile=frame]')).to_have_attribute('aria-pressed','true')
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
+
     def test_appliance_closeups(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 900})
         page = self.open_planner(context, first_visit=True)
@@ -849,7 +933,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.goto(share())
         expect(page.locator('#estimate-body .spec')).to_contain_text('4200')
         self.assertEqual(page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).finish', key),
-                         {'color': 'sage', 'facade': 'enamel', 'upper-facade': 'same',
+                         {'color': 'sage', 'facade': 'enamel', 'profile': 'plain', 'upper-facade': 'same',
                           'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak',
                           'wall': 'linen', 'backsplash': 'stone', 'lighting': 'led', 'cornice': 'none',
                           'basin': 'steel', 'tap': 'steel', 'extractor': 'builtIn', 'rail': 'none'})
@@ -1056,7 +1140,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#dismiss-hint').click()
         page.locator('#next-modules').click()
         page.locator('#category').select_option('all')
-        expect(page.locator('#catalog button')).to_have_count(30)
+        expect(page.locator('#catalog button')).to_have_count(35)
         for name in ('glassTall', 'drawers4', 'openBase', 'base', 'glassUpper', 'lift', 'openTall'):
             page.locator(f'[data-add={name}]').click()
             expect(page.locator('#quick-type')).to_have_value(name)

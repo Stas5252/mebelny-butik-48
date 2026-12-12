@@ -2,7 +2,8 @@ window.createKitchenScene = function (host, onLost, edit) {
   'use strict';
   const T = window.THREE;
   const phone = edit.mobileLayout.matches;
-  const renderer = new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+  const antialias = !phone && devicePixelRatio <= 1.25 && navigator.hardwareConcurrency >= 4;
+  const renderer = new T.WebGLRenderer({antialias,powerPreference:'high-performance'});
   const pixelRatio = Math.min(phone ? 1.6 : 1.75,devicePixelRatio || 1);
   renderer.setPixelRatio(pixelRatio);
   renderer.outputEncoding = T.sRGBEncoding;
@@ -228,6 +229,21 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     c.fillStyle = '#0c10135c';
     for (let y=0;y<384;y+=6) c.fillRect(0,y,512,2);
+  });
+  const microwavePanel = applianceTexture(768,480,c => {
+    const shade = c.createLinearGradient(0,0,690,395);
+    for (const [t,color] of [[0,'#15191c'],[.29,'#384147'],[.3,'#232a31'],[1,'#080a0b']]) shade.addColorStop(t,color);
+    c.fillStyle=shade;c.fillRect(0,0,768,480);
+    c.fillStyle='#0c1013';c.fillRect(45,76,470,328);
+    c.fillStyle='#4a5358';
+    for (let i=51;i<510;i+=7) for (let j=82;j<398;j+=7) c.fillRect(i,j,3,3);
+    c.fillStyle='#070b0c';c.fillRect(611,55,134,71);
+    c.font='bold 34px monospace';c.fillStyle='#ffbf88';c.textAlign='center';c.fillText('00:30',678,103);
+    c.fillStyle='#bec5c2';c.font='23px sans-serif';
+    c.fillText('−   ◷   +',678,177);
+    c.fillText('◼     ▶',678,377);
+    c.fillRect(593,1,2,479);
+    for (let i=0;i<12;i++) c.fillRect(57+i*40,448,32,4);
   });
   const controlsPanel = applianceTexture(1024,160,c => {
     const metal = c.createLinearGradient(0,0,1024,0);
@@ -523,6 +539,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     const smoked = mat('#88a39e',.14,{transparent:true,opacity:.28,depthWrite:false});
     const porcelain = mat('#fff7e3',.24), clay = mat('#ac5b3c',.58);
     const ovenGlass = mat('#ffffff',.21,{map:ovenWindow,metalness:.15});
+    const microwaveGlass = mat('#ffffff',.20,{map:microwavePanel,metalness:.18});
     const fascia = mat('#ffffff',.35,{map:controlsPanel});
     const hobGlass = mat('#ffffff',.22,{map:hobSurface,metalness:.16});
     const glow = mat('#fff4ce',.7,{emissive:linear('#ffe3aa'),emissiveIntensity:.85});
@@ -540,6 +557,17 @@ window.createKitchenScene = function (host, onLost, edit) {
     };
     const facade = facadeMaterial(s.finish.color,palette.front);
     const upperFace = palette.upperColor === s.finish.color ? facade : facadeMaterial(palette.upperColor,palette.upper);
+    const recesses = new Map();
+    function recess(face,shade) {
+      const key = face.id+':'+shade;
+      if (!recesses.has(key)) {
+        const panel = face.clone();
+        panel.color.multiplyScalar(shade);
+        materials.push(panel);
+        recesses.set(key,panel);
+      }
+      return recesses.get(key);
+    }
     const plinth = mat(palette.plinth,.66);
     const countertop = s.finish.worktop === 'stone' ? mat('#ffffff',.29,{map:textures.stone}) :
       mat(palette.top,.47,s.finish.worktop === 'wood' ? {map:textures.wood} : {});
@@ -746,11 +774,35 @@ window.createKitchenScene = function (host, onLost, edit) {
           continue;
         }
       }
-      const glazed = type === 'glassUpper' || type === 'glassTall';
+      const glazed = type === 'glassUpper' || type === 'glassTall' || type === 'glassBase';
       const drawers = type === 'drawers4' ? 4 : type === 'drawers' ? 3 : type === 'drawers2' ? 2 : 0;
       const showShelves = m.shelves != null && (m.open || glazed || s.inside);
       const cutaway = s.inside && (m.shelves != null || drawers || type === 'lift');
-      if (showShelves || cutaway) {
+      if (m.wineColumns) {
+        const columns = m.wineColumns, stepX = (w-.024)/columns, stepY = (h-.024)/6;
+        box(cabinet,0,y+h/2,-d/2+.009,w-.036,h,.018,walnut);
+        for (const yy of [y+.009,y+h-.009]) box(cabinet,0,yy,0,w-.036,.018,d,face);
+        for (let i=1;i<columns;i++) box(cabinet,-w/2+.012+i*stepX,y+h/2,0,.012,h-.036,d-.004,walnut);
+        for (let j=1;j<6;j++) box(cabinet,0,y+.012+j*stepY,0,w-.036,.012,d,walnut);
+        const bottles = [];
+        for (let i=0;i<columns;i++) for (let j=0;j<6;j++) {
+          if ((i*3+j+m.id)%5===0) continue;
+          bottles.push([-w/2+.012+(i+.5)*stepX,y+.056+j*stepY]);
+        }
+        const bottle = (radius,length,offset,material) => {
+          const shape = new T.CylinderGeometry(radius,radius,length,16);
+          shape.rotateX(Math.PI/2);
+          geometry.push(shape);
+          const mesh = new T.InstancedMesh(shape,material,bottles.length);
+          bottles.forEach(([x,y],i) => mesh.setMatrixAt(i,new T.Matrix4().makeTranslation(x,y,d/2-offset)));
+          cabinet.add(mesh);
+          batches.push(mesh);
+        };
+        bottle(.038,.205,.203,glass);
+        bottle(.015,.09,.058,frameMat);
+        bottle(.017,.035,.03,clay);
+        bottle(.011,.005,.011,walnut);
+      } else if (showShelves || cutaway) {
         const finish = m.open ? face : pale;
         box(cabinet,0,y+h/2,-d/2+.014,w-.036,h-.036,.012,walnut);
         for (const edge of [y+.009,y+h-.009]) box(cabinet,0,edge,0,w-.036,.018,d,finish);
@@ -808,7 +860,22 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,face);
       if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-.019,.011,w,d+.022);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
-        box(cabinet,cx,cy,zpos,fw,fh,.020,material);
+        if (material !== face || m.profile === 'plain') {
+          box(cabinet,cx,cy,zpos,fw,fh,.020,material);
+          return;
+        }
+        box(cabinet,cx,cy,zpos-.003,fw,fh,.014,recess(face,.32));
+        if (m.profile === 'reed') {
+          const n = Math.max(4,Math.round(fw/.027)), pitch = fw/n;
+          for (let i=0;i<n;i++) box(cabinet,cx-fw/2+(i+.5)*pitch,cy,zpos+.007,pitch*.75,fh,.006,face);
+        } else {
+          const frame = Math.min(.054,fw*.22,fh*.22);
+          for (const sign of [-1,1]) {
+            box(cabinet,cx+sign*(fw-frame)/2,cy,zpos+.007,frame,fh,.006,face);
+            box(cabinet,cx,cy+sign*(fh-frame)/2,zpos+.007,fw-2*frame,frame,.006,face);
+          }
+          box(cabinet,cx,cy,zpos+.004,fw-2*frame-.012,fh-2*frame-.012,.002,recess(face,.83));
+        }
       }
       function handle(cx,cy,width,vertical=false,m=gold) {
         if (s.finish.handles === 'push' && m === gold) return;
@@ -821,7 +888,34 @@ window.createKitchenScene = function (host, onLost, edit) {
         const points=vertical ? [[cx,cy-width/2],[cx,cy+width/2]] : [[cx-width/2,cy],[cx+width/2,cy]];
         const [a,b]=points.map(([x,y])=>[x,y,f+ext]);
         tube(cabinet,a,b,.008,m);
-        for (const [x,y] of points) tube(cabinet,[x,y,f],[x,y,f+ext],.006,m);
+        for (const [x,y] of points) tube(cabinet,[x,y,f-.009],[x,y,f+ext],.006,m);
+      }
+      function microwaveAt(cy) {
+        const f=d/2, width=Math.min(w-.014,.586);
+        door(0,cy,width,.378,steel);
+        door(0,cy,width-.009,.354,microwaveGlass,f+.016);
+        const x=width*.221, knob=width*.383;
+        for (const sign of [-1,1]) box(cabinet,x,cy+sign*.114,f+.042,.013,.017,.036,steel);
+        box(cabinet,x,cy,f+.062,.017,.258,.017,steel);
+        tube(cabinet,[knob,cy-.023,f+.026],[knob,cy-.023,f+.054],.026,steel);
+        tube(cabinet,[knob,cy-.023,f+.054],[knob,cy-.023,f+.056],.020,frameMat);
+      }
+      function ovenAt(bottom) {
+        const f=d/2, ow=w-.019, y=bottom-.141;
+        door(0,y+.44,ow,.598,steel);
+        door(0,y+.387,ow-.013,.48,dark,f+.015);
+        door(0,y+.361,ow-.074,.366,ovenGlass,f+.019);
+        door(0,y+.686,ow-.012,.094,fascia,f+.016);
+        for (const sign of [-1,1]) {
+          const x = sign*ow*.335;
+          tube(cabinet,[x,y+.686,f+.026],[x,y+.686,f+.049],.027,dark);
+          tube(cabinet,[x,y+.686,f+.049],[x,y+.686,f+.054],.022,steel);
+          box(cabinet,x,y+.699,f+.055,.003,.015,.003,dark);
+          box(cabinet,x,y+.583,f+.047,.024,.023,.048,steel);
+        }
+        box(cabinet,0,y+.583,f+.077,ow*.83,.022,.023,steel);
+        box(cabinet,0,y+.619,f+.026,ow*.87,.008,.003,frameMat);
+        box(cabinet,0,y+.165,f+.026,ow*.9,.004,.003,steel);
       }
       if (glazed && !cutaway) {
         const split = w >= .6;
@@ -832,7 +926,7 @@ window.createKitchenScene = function (host, onLost, edit) {
             door(cx,y+h/2+sign*(height/2-.016),width-.064,.032,frameMat);
           }
           box(cabinet,cx,y+h/2,d/2+.008,width-.064,height-.064,.005,smoked,false);
-          handle(cx+(cx>0 ? -1 : 1)*(width/2-.016),y+(upper ? .131 : h*.52),.146,true);
+          handle(cx+(cx>0 ? -1 : 1)*(width/2-.016),y+(upper ? .131 : tall ? h*.52 : h-.131),.146,true);
         }
       } else if (type === 'lift' && !cutaway) {
         for (const level of [y,y+h/2]) {
@@ -861,32 +955,27 @@ window.createKitchenScene = function (host, onLost, edit) {
         box(cabinet,0,y+.04,0,w-.032,.02,d-.018,steel);
       } else if (type === 'bar') {
         box(cabinet,0,.64,-.06,w-.055,.026,d*.62,face);
-      } else if (type === 'microwave' || type === 'appliance' || type === 'wine') {
-        door(0,y+h/2,w-.022,h-.016,face);
+      } else if (type === 'ovenTower' || type === 'duoTower') {
+        const bottom = .735, duo = type === 'duoTower';
+        const top = bottom+(duo ? 1 : .610);
+        door(0,(y+bottom)/2,w-.012,bottom-y-.012);
+        handle(0,bottom-.066,w*.4);
+        ovenAt(bottom);
+        if (duo) microwaveAt(bottom+.799);
+        door(0,(top+y+h)/2,w-.012,y+h-top-.012);
+        handle(0,top+.066,w*.4);
+      } else if (type === 'microwave' || type === 'appliance') {
         const cy = y+h*(type === 'appliance' ? .58 : .5);
-        door(0,cy,w*.93,type === 'wine' ? .65 : .31,glass,d/2+.023);
-        if (type === 'wine') {
-          for (let i=-2;i<=2;i++) box(cabinet,0,cy+i*.11,d/2+.034,w*.82,.014,.01,steel);
-        } else {
-          door(w*.34,cy,w*.15,.29,steel,d/2+.035);
-        }
+        for (const [low,high] of [[y,cy-.194],[cy+.194,y+h]]) door(0,(low+high)/2,w-.012,high-low-.008);
+        if (w>.6) for (const sign of [-1,1]) box(cabinet,sign*(w+.59)/4,cy,d/2+.010,(w-.61)/2,.38,.02,face);
+        microwaveAt(cy);
+      } else if (type === 'wine') {
+        door(0,y+h/2,w-.022,h-.016,face);
+        door(0,y+h/2,w*.93,.65,glass,d/2+.023);
+        for (let i=-2;i<=2;i++) box(cabinet,0,y+h/2+i*.11,d/2+.034,w*.82,.014,.01,steel);
       } else if (type === 'oven' || type === 'ovenOnly') {
-        const f = d/2, ow = w-.019;
         door(0,y+.07,w-.012,.128,face);
-        door(0,y+.44,ow,.598,steel);
-        door(0,y+.387,ow-.013,.48,dark,f+.015);
-        door(0,y+.361,ow-.074,.366,ovenGlass,f+.019);
-        door(0,y+.686,ow-.012,.094,fascia,f+.016);
-        for (const sign of [-1,1]) {
-          const x = sign*ow*.335;
-          tube(cabinet,[x,y+.686,f+.026],[x,y+.686,f+.049],.027,dark);
-          tube(cabinet,[x,y+.686,f+.049],[x,y+.686,f+.054],.022,steel);
-          box(cabinet,x,y+.699,f+.055,.003,.015,.003,dark);
-          box(cabinet,x,y+.583,f+.047,.024,.023,.048,steel);
-        }
-        box(cabinet,0,y+.583,f+.077,ow*.83,.022,.023,steel);
-        box(cabinet,0,y+.619,f+.026,ow*.87,.008,.003,frameMat);
-        box(cabinet,0,y+.165,f+.026,ow*.9,.004,.003,steel);
+        ovenAt(y+.141);
       } else if (type === 'fridge') {
         door(0,y+.352,w-.012,.691,face);
         door(0,y+1.398,w-.012,1.336,face);
@@ -900,7 +989,7 @@ window.createKitchenScene = function (host, onLost, edit) {
           const cy = y+(i+.5)*h/drawers;
           door(0,cy,w-.012,h/drawers-.008,face);handle(0,cy+.052,w*.45);
         }
-      } else if (!cutaway && !m.open) {
+      } else if (!cutaway && !m.open && !m.wineColumns) {
         const split = type!=='dishwasher' && type!=='hood' && w>=.6;
         for (const cx of split ? [-w/4,w/4] : [0]) {
           door(cx,y+h/2,split ? w/2-.009 : w-.012,h-.012,face);
