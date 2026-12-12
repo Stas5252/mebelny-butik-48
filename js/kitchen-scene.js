@@ -19,9 +19,12 @@ window.createKitchenScene = function (host, onLost, edit) {
   const camera = new T.PerspectiveCamera(36,1,.08,80);
   const controls = new T.OrbitControls(camera,renderer.domElement);
   Object.assign(controls,{minDistance:1.6,maxDistance:28,minPolarAngle:.08,maxPolarAngle:Math.PI*.485,enablePan:false,enableDamping:true,dampingFactor:.13});
-  function setLens(aisle=false) {
+  function setLens(aisleWidth=0) {
+    const aisle = aisleWidth > 0;
     Object.assign(controls,{minDistance:aisle ? .55 : 1.6,minAzimuthAngle:aisle ? -Infinity : -1.33,maxAzimuthAngle:aisle ? Infinity : 1.33});
-    camera.fov = aisle ? 86 : 36;
+    // The near worktop edge is about 0.5 m from the lens. Fit it without backing into cabinets.
+    const fit = 2*T.MathUtils.radToDeg(Math.atan(aisleWidth*.56/(.5*camera.aspect)));
+    camera.fov = aisle ? Math.max(86,fit) : 36;
     camera.updateProjectionMatrix();
   }
   setLens();
@@ -408,7 +411,8 @@ window.createKitchenScene = function (host, onLost, edit) {
     viewportWidth = w;viewportHeight = h;
     pendingSize = true;
     camera.aspect = w/h;
-    camera.updateProjectionMatrix();
+    if (camera.fov !== 36) setLens(measuredParts.find(m => m.id === focusId && m.row === 'island')?.width);
+    else camera.updateProjectionMatrix();
     schedule();
   }
   new ResizeObserver(() => {
@@ -421,7 +425,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       const m = measuredParts.find(p => p.id === focusId);
       if (!m) return;
       const aisle = m.row === 'island';
-      setLens(aisle);
+      setLens(aisle ? m.width : 0);
       const side = m.row === 'left' || m.row === 'right';
       const y = (m.kind === 'upper' ? 1.455 : 0)+m.height*(m.type === 'sink' || m.type === 'hob' ? .95 : .5);
       controls.target.set(m.x,y,m.z);
@@ -431,7 +435,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (aisle) {
         // Stay between the two runs so the wall cabinets don't obscure the island.
         controls.target.z -= m.depth/2;
-        camera.position.copy(controls.target).add(new T.Vector3(-.06,m.type === 'oven' ? .28 : direction.y,-.65));
+        camera.position.copy(controls.target).add(new T.Vector3(0,m.type === 'oven' ? .28 : direction.y,-.65));
       } else camera.position.copy(controls.target).add(direction.setLength(distance));
       controls.update();
       invalidate();

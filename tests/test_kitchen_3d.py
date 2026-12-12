@@ -229,7 +229,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page = self.open_planner(context)
         project = dict(layout='island', width=3600, depth=3000, height=2700, features=[], modules=[
             dict(type='tall', id=1, row='back', start=1500, width=600),
-            dict(type='oven', id=2, row='island', start=800, width=600)])
+            dict(type='oven', id=2, row='island', start=650, width=900)])
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url}?project={code}')
         page.evaluate("""() => {
@@ -248,6 +248,17 @@ class KitchenPlannerTests(unittest.TestCase):
             page.locator('#focus-module').click()
             self.assertTrue(page.evaluate('kitchenCamera.position.z > .6 && kitchenCamera.position.z < 1.35'))
             self.save_screenshot(page, f'island-{appliance}.png')
+            if appliance == 'oven':
+                page.set_viewport_size({'width': 390, 'height': 844})
+                page.wait_for_function('kitchenCamera.aspect < .8')
+                page.locator('#focus-module').click()
+                self.save_screenshot(page, 'island-portrait.png')
+                self.assertTrue(page.evaluate("""() => {
+                    kitchenCamera.updateMatrixWorld();
+                    return [1.35, 2.25].every(x => [0, .888].every(y =>
+                        Math.abs(new THREE.Vector3(x, y, 1.33).project(kitchenCamera).x) < .98));
+                }"""))
+                page.set_viewport_size({'width': 1440, 'height': 900})
             page.locator('[data-camera=studio]').click()
             self.assertEqual(page.evaluate('kitchenCamera.fov'), 36)
         context.close()
