@@ -107,6 +107,7 @@ textarea{resize:vertical}
   .camera-tools{bottom:6px}
   .quick-edit{position:static;max-width:none;margin:4px 8px 0;box-shadow:none;display:grid;grid-template-columns:repeat(4,1fr)}
   .quick-edit strong,.quick-edit select{grid-column:1/-1}
+  .quick-edit button{grid-row:3}
   .quick-edit select{width:100%;max-width:none}
   .quick-edit button{min-height:40px}
   .plan-tip{padding:8px 10px;min-height:0}
