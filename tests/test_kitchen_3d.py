@@ -476,6 +476,24 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(shared.locator('#length-left')).to_have_value('2700')
         context.close()
 
+    def test_side_wall_lengths_are_editable_in_all_layouts(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = {'layout': 'line', 'width': 3600, 'depth': 3000, 'height': 2700, 'modules': []}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.locator('.room-details summary').click()
+        for layout in ['corner', 'u', 'line', 'island']:
+            page.locator(f'[data-layout={layout}]').click()
+            expect(page.locator(f'[data-layout={layout}]')).to_have_attribute('aria-pressed', 'true')
+            for wall in ['left', 'right']:
+                expect(page.locator(f'#length-{wall}')).to_be_visible()
+        page.locator('#length-right').fill('2800')
+        page.locator('#length-right').press('Tab')
+        page.reload()
+        expect(page.locator('#length-right')).to_have_value('2800')
+        context.close()
+
     def test_obstacles_cannot_overlap_openings(self):
         context = self.browser.new_context()
         page = self.open_planner(context)

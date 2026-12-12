@@ -433,7 +433,6 @@
     for (const wall of ['left','right']) {
       $('length-'+wall).value = sideLength(state,wall);
       $('length-'+wall).max = state.depth;
-      $('length-'+wall).parentElement.hidden = !allowed.includes(wall);
     }
     renderFeatures();
     if (!allowed.includes(addWall)) addWall = 'back';
