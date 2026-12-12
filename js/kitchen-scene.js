@@ -228,9 +228,9 @@ window.createKitchenScene = function (host, onLost, edit) {
     const [w,d,layout] = dims;
     const zoom = Math.max(1,1.15/Math.max(.65,aspect));
     const island = layout === 'island';
-    const focus = next === 'studio' ? [w*.51,island ? .85 : 1.03,d*(island ? .35 : .30)] : next === 'front' ? [w*.5,1.13,.36] : [w*.5,.35,d*.45];
+    const focus = next === 'studio' ? [w*.51,island ? .75 : 1.03,d*(island ? .43 : .30)] : next === 'front' ? [w*.5,1.13,.36] : [w*.5,.35,d*.45];
     const positions = {
-      studio:[w*(island ? .73 : .58)*zoom,Math.max(island ? 2.25 : 1.48,d*(island ? .85 : .58))*zoom,Math.max(2.5,d*(island ? 1.1 : 1.06))*zoom],
+      studio:[w*(island ? .57 : .58)*zoom,Math.max(island ? 2.6 : 1.48,d*(island ? .96 : .58))*zoom,Math.max(2.5,d*(island ? 1.23 : 1.06))*zoom],
       front:[0,.53,Math.max(3.6,w*1.23)*zoom],
       aerial:[w*.16,Math.max(w,d)*1.57*zoom,d*.31]
     };
@@ -344,6 +344,20 @@ window.createKitchenScene = function (host, onLost, edit) {
       part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.291,0,false);
     }
     function horizontal(group,x,y,z,w,d) {return box(group,x,y,z,w,.038,d,countertop);}
+    if (s.islandWorktop) {
+      const {x,z,w,d} = s.islandWorktop;
+      const sinks = parts.filter(m => m.row === 'island' && m.type === 'sink').sort((a,b) => a.x-b.x);
+      let edge = x;
+      for (const sink of sinks) {
+        const cut = Math.min(sink.width*.75,.48);
+        const left = sink.x-cut/2, right = sink.x+cut/2;
+        slab(edge,.85,z,left-edge,.038,d,countertop);
+        slab(left,.85,z,cut,.038,sink.z-.20-z,countertop);
+        slab(left,.85,sink.z+.20,cut,.038,z+d-sink.z-.20,countertop);
+        edge = right;
+      }
+      slab(edge,.85,z,x+w-edge,.038,d,countertop);
+    }
     for (const {x,z,size} of corners) {
       slab(x+.016,0,z+.013,size-.035,.101,size-.035,plinth);
       slab(x+.003,.10,z+.003,size-.006,.75,size-.006,facade);
@@ -360,7 +374,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         bounds:new T.Box3(new T.Vector3(x-halfX,y,z-halfZ),new T.Vector3(x+halfX,y+h+.045,z+halfZ))});
       const cabinet = new T.Group();
       cabinet.position.set(x,0,z);
-      cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : 0;
+      cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : row==='island' ? Math.PI : 0;
       room.add(cabinet);
       const face = upper ? upperFace : facade;
       if (selected===m.id) {
@@ -400,7 +414,8 @@ window.createKitchenScene = function (host, onLost, edit) {
       box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,face);
       if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
       if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
-      if (!upper && !tall && type!=='sink') horizontal(cabinet,0,.869,.007,w+.003,d+.030);
+      if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,face);
+      if (!upper && !tall && type!=='sink' && row !== 'island') horizontal(cabinet,0,.869,.007,w+.003,d+.030);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         box(cabinet,cx,cy,zpos,fw,fh,.020,material);
       }
@@ -487,8 +502,10 @@ window.createKitchenScene = function (host, onLost, edit) {
         const basin = s.finish.basin === 'black' ? dark : steel;
         const sw=Math.min(w*.75,.48), sd=.40;
         for (const sign of [-1,1]) {
-          horizontal(cabinet,sign*(w+sw)/4,.869,.007,(w-sw)/2+.004,d+.03);
-          horizontal(cabinet,0,.869,sign*(d+sd)/4+.007,sw,(d-sd)/2+.019);
+          if (row !== 'island') {
+            horizontal(cabinet,sign*(w+sw)/4,.869,.007,(w-sw)/2+.004,d+.03);
+            horizontal(cabinet,0,.869,sign*(d+sd)/4+.007,sw,(d-sd)/2+.019);
+          }
           box(cabinet,sign*(sw/2-.012),.807,0,.022,.122,sd,basin);
           box(cabinet,0,.807,sign*(sd/2-.01),sw,.122,.020,basin);
         }

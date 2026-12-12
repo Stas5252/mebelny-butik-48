@@ -120,6 +120,8 @@
     ]
   };
   const own = (obj, name) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(obj, name);
+  const baseDepth = 600;
+  const islandOverhang = 250;
   function rows(s) {
     const result = {back:{x:0,z:0,axis:'x',start:s.layout === 'corner' || s.layout === 'u' ? 600 : 0,end:s.width - (s.layout === 'u' ? 600 : 0)}};
     if (s.layout === 'corner' || s.layout === 'u') result.left = {x:0,z:0,axis:'z',start:600,end:sideLength(s,'left')};
@@ -134,7 +136,15 @@
   const canIsland = (s) => s.width >= 2400 && s.depth >= 2700;
   const category = (module) => catalog[module.type][1];
   const moduleDepth = (module) => module.type === 'table' ? 750 : module.type === 'stool' ? 475 :
-    module.type === 'cornerUpper' ? 600 : category(module) === 'upper' ? 340 : 600;
+    module.type === 'cornerUpper' ? 600 : category(module) === 'upper' ? 340 : baseDepth;
+  function islandTop(s) {
+    const modules = s.modules.filter(m => m.row === 'island');
+    if (!modules.length) return null;
+    const row = rows(s).island;
+    const start = Math.min(...modules.map(m => m.start));
+    const end = Math.max(...modules.map(m => m.start+m.width));
+    return {x:row.x+start-20,z:row.z-20,w:end-start+40,d:baseDepth+islandOverhang+20};
+  }
   const overlap = (a,b) => a === b || a === 'tall' || b === 'tall';
   const upperColor = (finish) => finish['upper-facade'] === 'same' ? finish.color : finish['upper-facade'];
   const cornerSize = 600;
@@ -157,13 +167,13 @@
     if (!row || (module.row === 'island' && kind !== 'lower') || ((module.row === 'furniture') !== (kind === 'furniture'))) return [];
     const occupied = s.modules.filter((m) => m.id !== module.id && m.row === module.row && overlap(category(m),kind));
     if (module.type === 'cornerUpper' && (s.layout === 'line' || s.layout === 'island' || module.row !== 'back')) return [];
-    const footprint = box(s,module,moduleDepth(module));
+    const footprint = box(s,module,moduleDepth(module)+(module.row === 'island' ? islandOverhang : 0));
     const crossRow = s.modules.filter(m => m.id !== module.id && m.row !== module.row &&
       ((kind === 'furniture' && category(m) !== 'upper') ||
        (category(m) === 'furniture' && kind !== 'upper') ||
        (module.type === 'cornerUpper' && ['upper','tall'].includes(category(m))) ||
        (m.type === 'cornerUpper' && ['upper','tall'].includes(kind))));
-    for (const b of [...blockingFeatures(s,kind),...crossRow.map(m => box(s,m,moduleDepth(m)))]) {
+    for (const b of [...blockingFeatures(s,kind),...crossRow.map(m => box(s,m,moduleDepth(m)+(m.row === 'island' ? islandOverhang : 0)))]) {
       if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z) occupied.push({start:b.x-row.x,width:b.w});
       if (row.axis === 'z' && b.x < footprint.x+footprint.w && b.x+b.w > footprint.x) occupied.push({start:b.z-row.z,width:b.d});
     }
@@ -346,6 +356,46 @@
     }
     return list.length === next.modules.length;
   }
+  function seedIsland(next) {
+    const draft = {...next,modules:next.modules.map(m => ({...m}))};
+    const row = rows(draft).island;
+    const sink = draft.modules.find(m => m.type === 'sink');
+    const base = draft.modules.find(m => m.type === 'base' && m.row !== 'back') ||
+      draft.modules.find(m => m.type === 'base');
+    const run = [base,sink].filter(Boolean);
+    if (!run.length && !draft.modules.length) return next;
+    let id = Math.max(0,...draft.modules.map(m => m.id));
+    while (run.length < 2 && draft.modules.length < 48) {
+      const cabinet = {id:++id,type:'base',width:row.end >= 1200 ? 600 : 400};
+      draft.modules.push(cabinet);
+      run.push(cabinet);
+    }
+    if (run.length !== 2) return next;
+    const fit = () => {
+      const free = row.end-run.reduce((sum,m) => sum+m.width,0);
+      const starts = Array.from({length:Math.max(0,Math.floor(free/50)+1)},(_,i) => i*50);
+      starts.sort((a,b) => Math.abs(a-free/2)-Math.abs(b-free/2));
+      return starts.some(start => {
+        let position = start;
+        for (const m of run) {
+          m.row = 'island';
+          m.start = position;
+          position += m.width;
+        }
+        return run.every(m => gaps(draft,m).some(([a,b]) => m.start >= a && m.start <= b));
+      });
+    };
+    if (sink && draft.modules.length < 48 && row.end >= run.reduce((sum,m) => sum+m.width,600)) {
+      const cabinet = {id:++id,type:'base',width:600};
+      draft.modules.push(cabinet);
+      run.push(cabinet);
+      if (fit()) return draft;
+      run.pop();
+      draft.modules.pop();
+    }
+    if (fit()) return draft;
+    return next;
+  }
   function changeRoom(changes) {
     const next = {...copy(state),...changes};
     if (next.walls) for (const k of ['left','right']) if (next.walls[k] > next.depth) next.walls[k] = next.depth;
@@ -359,10 +409,13 @@
     } else if (!validFeatures(next)) {
       renderEditor();
       announce('Проёмы или препятствия выходят за пределы стены либо перекрываются.');
-    } else if (!reflow(next)) {
+    } else {
+      const arranged = changes.layout === 'island' && state.layout !== 'island' ? seedIsland(next) : next;
+      if (reflow(arranged)) {commit(arranged);return;}
+      if (arranged !== next && reflow(next)) {commit(next);return;}
       renderEditor();
       announce('Модули не помещаются. Увеличьте помещение или удалите часть модулей.');
-    } else commit(next);
+    }
   }
   function add(type, source) {
     const next = copy(state);
@@ -600,7 +653,9 @@
       fill:'none',stroke:'#ab9c89','stroke-width':15}));
     if (state.layout === 'island') {
       const r = rows(state).island;
-      svg.append(rect(r.x,r.z,r.end,600,{fill:'#ede7d9',stroke:'#ab9c89','stroke-width':14,'stroke-dasharray':'32 25'}));
+      const top = islandTop(state);
+      if (top) svg.append(rect(top.x,top.z,top.w,top.d,{'data-island-worktop':'',fill:'#e3d5bd',stroke:'#796348','stroke-width':14}));
+      else svg.append(rect(r.x,r.z,r.end,baseDepth,{fill:'#ede7d9',stroke:'#ab9c89','stroke-width':14,'stroke-dasharray':'32 25'}));
     }
     svg.append(text(state.width/2,-152,mm.format(state.width)+' мм'),text(state.width/2,state.depth+152,mm.format(state.depth)+' мм в глубину'));
     for (const [x,length] of [[-135,left],[state.width+135,right]]) {
@@ -728,7 +783,9 @@
           return {...m,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000};
         });
         const front = colors[s.finish.color][1], upper = upperColor(s.finish);
-        scene.build({...s,features:features(s),walls:{left:sideLength(s,'left'),right:sideLength(s,'right')}},parts,{
+        const top = islandTop(s);
+        const worktop = top && Object.fromEntries(Object.entries(top).map(([k,v]) => [k,v/1000]));
+        scene.build({...s,features:features(s),islandWorktop:worktop,walls:{left:sideLength(s,'left'),right:sideLength(s,'right')}},parts,{
           front,upper:colors[upper][1],upperColor:upper,wall:finishes.wall[s.finish.wall][1],
           top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
           plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'

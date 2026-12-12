@@ -757,12 +757,18 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('[data-layout=island]').tap()
         page.locator('#next-modules').tap()
         page.locator('#add-wall').select_option('island')
-        page.locator('[data-add=sink]').tap()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
-        island_sink = page.locator('#plan [data-module="13"]')
+        island_sink = page.locator('#plan [data-module="2"]')
         expect(island_sink).to_have_attribute('aria-label', 'Тумба под мойку, 600 мм, Остров')
-        expect(island_sink.locator('rect').first).to_have_attribute('x', '708')
+        expect(island_sink.locator('rect').first).to_have_attribute('x', '1508')
         expect(island_sink.locator('rect').first).to_have_attribute('y', '1358')
+        island = page.evaluate("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
+            .modules.filter(m => m.row === 'island').sort((a,b) => a.start-b.start)""")
+        self.assertEqual([(m['type'], m['start'], m['width']) for m in island],
+                         [('base', 200, 600), ('sink', 800, 600), ('base', 1400, 600)])
+        expect(page.locator('#plan [data-island-worktop]')).to_have_count(1)
+        expect(page.locator('#plan [data-island-worktop]')).to_have_attribute('width', '1840')
+        expect(page.locator('#plan [data-island-worktop]')).to_have_attribute('height', '870')
         page.locator('#editor').evaluate('(el) => el.scrollTop = 0')
         self.save_screenshot(page, 'kitchen-iphone-editor.png')
         page.locator('#close-editor').tap()
@@ -772,9 +778,10 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#view3d').tap()
         expect(page.locator('#scene canvas')).to_be_visible()
         expect(page.locator('#quick-edit')).to_be_hidden()
-        self.save_screenshot(page, 'kitchen-iphone-3d.png')
+        self.save_screenshot(page, 'island-iphone-3d.png')
         page.reload()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
+        expect(page.locator('#plan [data-island-worktop]')).to_have_attribute('width', '1840')
         sent = []
 
         def submit(route):
