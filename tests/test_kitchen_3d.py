@@ -43,6 +43,17 @@ class KitchenPlannerTests(unittest.TestCase):
             page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))')
             page.screenshot(path=Path(directory) / name, animations='disabled', timeout=60000)
 
+    def test_keyboard_partition_creation(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        page.locator('#draw-wall').press('Enter')
+        expect(page.locator('#auto-wall')).to_be_focused()
+        page.keyboard.press('Enter')
+        expect(page.locator('#feature-2-wall')).to_be_focused()
+        expect(page.locator('#feature-2-depth')).to_have_value('900')
+        expect(page.locator('#wall-guide')).to_be_hidden()
+        context.close()
+
     def test_studio_catalog_and_drawn_partition(self):
         context = self.browser.new_context(viewport={'width': 1366, 'height': 800})
         context.grant_permissions(['clipboard-read', 'clipboard-write'])

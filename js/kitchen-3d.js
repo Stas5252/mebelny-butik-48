@@ -659,17 +659,24 @@
     }
     changeRoom({features:list});
   }
-  function addFeature() {
-    const type = $('feature-type').value;
-    if (type === 'partition') return startWall();
+  function addFeature(type = $('feature-type').value) {
     const list = features(state);
-    if (list.length >= 12) return;
-    const [width,height,sill,depth] = {window:[900,900,1050,0],door:[800,2000,0,0],column:[300,state.height,0,300],duct:[400,400,1800,300]}[type];
+    if (list.length >= 12) return announce('В комнате уже 12 элементов. Сначала удалите один.');
+    const [width,height,sill,depth] = {window:[900,900,1050,0],door:[800,2000,0,0],column:[300,state.height,0,300],duct:[400,400,1800,300],partition:[100,state.height,0,900]}[type];
     for (const wall of ['front','back','left','right']) {
       for (let start=0;start+width<=wallLength(state,wall);start+=100) {
         const next = {...state,features:[...list,{type,wall,start,width,height,sill,depth}]};
         if (list.some(f => f.wall === wall && start < f.start+f.width && f.start < start+width)) continue;
-        if (validFeatures(next) && reflow(next)) {commit(next);return;}
+        if (validFeatures(next) && reflow(next)) {
+          commit(next);
+          if (type === 'partition') {
+            const field = $('feature-'+list.length+'-wall');
+            setTab('room',true);
+            field.closest('details').open = true;
+            field.focus();
+          }
+          return;
+        }
       }
     }
     announce('Нет свободного места для элемента.');
@@ -933,12 +940,14 @@
     setView('2d');
     $('wall-guide').hidden = false;
     $('draw-wall').setAttribute('aria-pressed','true');
+    $('auto-wall').focus({preventScroll:true});
     $('viewport').scrollIntoView({block:'nearest'});
   }
   function installWalls() {
     const svg = $('plan');
     const snap = n => Math.round(n/50)*50;
     $('draw-wall').onclick = startWall;
+    $('auto-wall').onclick = () => addFeature('partition');
     $('cancel-wall').onclick = stopWall;
     document.addEventListener('keydown',e => { if (e.key === 'Escape') stopWall(); });
     svg.addEventListener('pointerdown',e => {
@@ -1451,7 +1460,7 @@
   }
   function init() {
     options($('feature-type'),Object.entries(featureNames),'window');
-    $('add-feature').addEventListener('click',addFeature);
+    $('add-feature').addEventListener('click',() => addFeature());
     for (const wall of ['left','right']) $('length-'+wall).addEventListener('change',(e) => {
       const length = e.target.valueAsNumber;
       if (!Number.isInteger(length) || length < 900 || length > state.depth) {

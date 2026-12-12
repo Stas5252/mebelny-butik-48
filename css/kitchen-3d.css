@@ -57,7 +57,7 @@ button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:
 .onboarding,#wall-guide,#notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 12px;background:#27292df2;color:white;font-size:13px}
 .onboarding button,#wall-guide button{flex:none;color:var(--accent);background:none;border:0;padding:4px}
 #notice{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;border-radius:6px;pointer-events:none;z-index:2}
-#wall-guide{order:-1}
+#wall-guide{order:-1;flex-wrap:wrap;gap:4px}
 .drawing:has(#wall-guide:not([hidden])) #plan{cursor:crosshair}
 .editor{grid-area:2/1;display:flex;color:white;min-height:0;--muted:#d5d6da;--line:#55575e}
 .editor-head,.dock{display:none}
