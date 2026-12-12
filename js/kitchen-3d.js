@@ -408,8 +408,9 @@
     const draft = {...next,modules:next.modules.map(m => ({...m}))};
     const row = rows(draft).island;
     const sink = draft.modules.find(m => m.type === 'sink');
-    const base = draft.modules.find(m => m.type === 'base' && m.row !== 'back') ||
-      draft.modules.find(m => m.type === 'base');
+    const bases = draft.modules.filter(m => m.type === 'base')
+      .sort((a,b) => Number(a.row === 'back')-Number(b.row === 'back'));
+    const [base] = bases;
     const run = [base,sink].filter(Boolean);
     if (!run.length) return next;
     let id = Math.max(0,...draft.modules.map(m => m.id));
@@ -433,13 +434,13 @@
         return run.every(m => gaps(draft,m).some(([a,b]) => m.start >= a && m.start <= b));
       });
     };
-    if (sink && draft.modules.length < 48 && row.end >= run.reduce((sum,m) => sum+m.width,600)) {
-      const cabinet = {id:++id,type:'base',width:600};
-      draft.modules.push(cabinet);
-      run.push(cabinet);
+    const extra = bases.find(m => m !== base && row.end >= run.reduce((sum,part) => sum+part.width,m.width));
+    if (sink && extra) {
+      const original = {...extra};
+      run.push(extra);
       if (fit()) return draft;
       run.pop();
-      draft.modules.pop();
+      Object.assign(extra,original);
     }
     if (fit()) return draft;
     return next;

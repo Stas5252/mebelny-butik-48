@@ -376,6 +376,24 @@ class KitchenPlannerTests(unittest.TestCase):
             page.reload()
         context.close()
 
+    def test_island_round_trips_reuse_cabinets(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        def saved():
+            return page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        page.locator('[data-layout=island]').click()
+        original_ids = sorted(m['id'] for m in saved()['modules'])
+        original_total = page.locator('#dock-total').text_content()
+        for _ in range(3):
+            page.locator('[data-layout=corner]').click()
+            self.assertEqual(saved()['layout'], 'corner')
+            page.locator('[data-layout=island]').click()
+            project = saved()
+            self.assertEqual(project['layout'], 'island')
+            self.assertEqual(sorted(m['id'] for m in project['modules']), original_ids)
+            self.assertEqual(page.locator('#dock-total').text_content(), original_total)
+        context.close()
+
     def test_odd_width_island_keeps_dining_positions_integer_on_restore(self):
         context = self.browser.new_context()
         context.grant_permissions(['clipboard-read', 'clipboard-write'])
@@ -815,7 +833,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('[data-layout=island]').tap()
         page.locator('#next-modules').tap()
         page.locator('#add-wall').select_option('island')
-        expect(page.locator('#plan [data-module]')).to_have_count(13)
+        expect(page.locator('#plan [data-module]')).to_have_count(12)
         island_sink = page.locator('#plan [data-module="2"]')
         expect(island_sink).to_have_attribute('aria-label', 'Тумба под мойку, 600 мм, Остров')
         expect(island_sink.locator('rect').first).to_have_attribute('x', '1508')
@@ -827,7 +845,7 @@ class KitchenPlannerTests(unittest.TestCase):
         wall = page.evaluate("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
             .modules.filter(m => m.row === 'back' && !['cabinet','hood'].includes(m.type))
             .sort((a,b) => a.start-b.start)""")
-        self.assertEqual([m['start'] for m in wall], [0, 600, 1200, 1800, 2400])
+        self.assertEqual([m['start'] for m in wall], [0, 600, 1200, 1800])
         expect(page.locator('#plan [data-island-worktop]')).to_have_count(1)
         expect(page.locator('#plan [data-island-worktop]')).to_have_attribute('width', '1840')
         expect(page.locator('#plan [data-island-worktop]')).to_have_attribute('height', '870')
@@ -842,7 +860,7 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#quick-edit')).to_be_hidden()
         self.save_screenshot(page, 'island-iphone-3d.png')
         page.reload()
-        expect(page.locator('#plan [data-module]')).to_have_count(13)
+        expect(page.locator('#plan [data-module]')).to_have_count(12)
         expect(page.locator('#plan [data-island-worktop]')).to_have_attribute('width', '1840')
         sent = []
 
