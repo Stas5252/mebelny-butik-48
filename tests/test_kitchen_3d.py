@@ -352,22 +352,22 @@ class KitchenPlannerTests(unittest.TestCase):
         context = self.browser.new_context()
         context.grant_permissions(['clipboard-read', 'clipboard-write'])
         page = self.open_planner(context)
-        project = {'layout': 'island', 'width': 3601, 'depth': 2700, 'height': 2700, 'features': [],
+        project = {'layout': 'island', 'width': 3901, 'depth': 2700, 'height': 2700, 'features': [],
                    'modules': [{'id': 1, 'type': 'base', 'row': 'island', 'start': 0, 'width': 600},
-                               {'id': 2, 'type': 'stool', 'row': 'furniture', 'start': 1300.5, 'width': 450}]}
+                               {'id': 2, 'type': 'stool', 'row': 'furniture', 'start': 1350.5, 'width': 450}]}
         key = 'mb48-kitchen-project-v1'
         page.evaluate("([key, project]) => localStorage.setItem(key, JSON.stringify(project))", [key, project])
         page.reload()
         expect(page.locator('#plan [data-module]')).to_have_count(2)
-        expect(page.locator('#plan [data-module="2"] rect').first).to_have_attribute('x', '1329')
+        expect(page.locator('#plan [data-module="2"] rect').first).to_have_attribute('x', '1379')
         page.locator('#share').click()
         expect(page.locator('#project-status')).to_contain_text('скопирована')
         page.goto(page.evaluate('navigator.clipboard.readText()'))
         saved = page.evaluate('(key) => JSON.parse(localStorage.getItem(key))', key)
         self.assertEqual(saved['modules'][0], project['modules'][0])
-        self.assertEqual(saved['modules'][1]['start'], 1321)
+        self.assertEqual(saved['modules'][1]['start'], 1371)
         page.reload()
-        expect(page.locator('#plan [data-module="2"] rect').first).to_have_attribute('x', '1329')
+        expect(page.locator('#plan [data-module="2"] rect').first).to_have_attribute('x', '1379')
         context.close()
 
     def test_direct_3d_editing_and_new_finishes(self):
