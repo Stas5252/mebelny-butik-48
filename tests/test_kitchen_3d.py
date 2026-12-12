@@ -43,6 +43,23 @@ class KitchenPlannerTests(unittest.TestCase):
             page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))')
             page.screenshot(path=Path(directory) / name, animations='disabled', timeout=60000)
 
+    def test_automatic_partition_finds_only_gap_between_windows(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        url = page.url
+        for offset in (850, 853):
+            openings = [('front', 0, offset), ('front', offset+100, 1700-offset),
+                        ('back', 0, 1800), ('left', 0, 1800), ('right', 0, 1800)]
+            project = dict(layout='line', width=1800, depth=1800, height=2700, modules=[],
+                           features=[dict(type='window', wall=wall, start=start, width=width,
+                                          height=900, sill=1050, depth=0) for wall, start, width in openings])
+            code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+            page.goto(f'{url}?project={code}')
+            page.locator('#draw-wall').press('Enter')
+            page.locator('#auto-wall').press('Enter')
+            expect(page.locator('#feature-5-start')).to_have_value(str(offset))
+        context.close()
+
     def test_keyboard_partition_creation(self):
         context = self.browser.new_context()
         page = self.open_planner(context)

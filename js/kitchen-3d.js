@@ -667,8 +667,21 @@
     const list = features(state);
     if (list.length >= 12) return announce('В комнате уже 12 элементов. Сначала удалите один.');
     const [width,height,sill,depth] = {window:[900,900,1050,0],door:[800,2000,0,0],column:[300,state.height,0,300],duct:[400,400,1800,300],partition:[100,state.height,0,900]}[type];
+    const obstacles = [
+      ...list.map(f => featureBox(state,f,f.depth || 1)),
+      ...state.modules.map(m => box(state,m,moduleDepth(m))),
+      islandTop(state)
+    ].filter(Boolean);
     for (const wall of ['front','back','left','right']) {
-      for (let start=0;start+width<=wallLength(state,wall);start+=100) {
+      const limit = wallLength(state,wall)-width;
+      const starts = new Set();
+      for (let start=0;start<=limit;start+=50) starts.add(start);
+      // Narrow gaps can begin off the drawing grid, flush with an obstacle.
+      for (const b of obstacles) {
+        const edge = Math.ceil(wall === 'front' || wall === 'back' ? b.x+b.w : b.z+b.d);
+        if (edge <= limit) starts.add(edge);
+      }
+      for (const start of starts) {
         const next = {...state,features:[...list,{type,wall,start,width,height,sill,depth}]};
         if (list.some(f => f.wall === wall && start < f.start+f.width && f.start < start+width)) continue;
         if (fitsWithoutMovingModules(next)) {
