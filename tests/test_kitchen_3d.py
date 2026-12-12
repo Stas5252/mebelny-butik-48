@@ -24,17 +24,15 @@ class KitchenPlannerTests(unittest.TestCase):
         page = context.new_page()
         if not first_visit:
             page.add_init_script("sessionStorage.setItem('mb48-kitchen-project-v1-opened','1')")
-        # Production requests are enabled; the older development configuration is not.
+        # Only the local development configuration needs requests enabled.
         def settings(route):
             response = route.fetch()
-            if os.getenv('PLANNER_URL'):
-                route.fulfill(response=response)
-            else:
-                route.fulfill(
-                    response=response,
-                    body=response.text().replace('requestsEnabled: false', 'requestsEnabled: true'),
-                )
-        page.route('**/js/contact-settings.js*', settings)
+            route.fulfill(
+                response=response,
+                body=response.text().replace('requestsEnabled: false', 'requestsEnabled: true'),
+            )
+        if not os.getenv('PLANNER_URL'):
+            page.route('**/js/contact-settings.js*', settings)
         page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
         expect(page.locator('#plan [data-module]')).to_have_count(12)
         return page
@@ -109,8 +107,11 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#estimate').scroll_into_view_if_needed()
         page.locator('#open-modules').tap()
         expect(page.locator('#editor')).to_be_visible()
-        for width,height in [(390,674),(664,390),(320,568)]:
+        for width,height in [(390,674),(664,390),(844,390),(932,430),(320,568)]:
             page.set_viewport_size(dict(width=width,height=height))
+            if width == 844:
+                page.locator('#close-editor').tap()
+                page.locator('#open-modules').tap()
             page.wait_for_function("""() => {
                 const a = document.querySelector('#viewport').getBoundingClientRect();
                 const b = document.querySelector('#editor').getBoundingClientRect();

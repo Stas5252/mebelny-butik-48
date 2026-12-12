@@ -1,7 +1,7 @@
 window.createKitchenScene = function (host, onLost, edit) {
   'use strict';
   const T = window.THREE;
-  const phone = matchMedia('(max-width:820px)').matches;
+  const phone = edit.mobileLayout.matches;
   const renderer = new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
   const pixelRatio = Math.min(phone ? 1.6 : 1.75,devicePixelRatio || 1);
   renderer.setPixelRatio(pixelRatio);
@@ -287,7 +287,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       return q.z < -1 || q.z > 1 ? null : [(q.x+1)*W/2,(1-q.y)*H/2];
     };
     const mm = n => Math.round(n*1000);
-    const avoidTop = focusId != null && !matchMedia('(max-width:820px)').matches ? 76 : 0;
+    const avoidTop = focusId != null && !edit.mobileLayout.matches ? 76 : 0;
     function measure(m,kind,from,to,value,offset) {
       const a = project(from), b = project(to);
       if (!a || !b) return;

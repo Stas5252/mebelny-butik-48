@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
+  const mobileLayout = matchMedia('(max-width:820px),(max-width:1000px) and (max-height:500px)');
   const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
   const copy = (value) => JSON.parse(JSON.stringify(value));
   const money = new Intl.NumberFormat('ru-RU', {style:'currency', currency:'RUB', maximumFractionDigits:0});
@@ -998,7 +999,7 @@
       $(b.dataset.tab).hidden = b.dataset.tab !== tab;
     }
     announce('');
-    if (open && matchMedia('(max-width:820px)').matches) {
+    if (open && mobileLayout.matches) {
       $('studio').scrollIntoView({block:'start'});
       if ($('editor').classList.contains('open')) return;
       lastFocus = document.activeElement;
@@ -1245,6 +1246,7 @@
       disable3d();
     },{
       deselect,
+      mobileLayout,
       cameraChanged(preset) {
         const tools = $('camera-tools');
         tools.querySelector('[data-camera][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
@@ -1649,7 +1651,7 @@
     $('empty').onclick = () => reset(false);
     $('demo').onclick = () => reset(true);
     $('fold').onclick = () => { $('inspector').hidden = true; };
-    matchMedia('(max-width:820px)').addEventListener('change',() => { $('inspector').hidden = false; });
+    mobileLayout.addEventListener('change',() => { $('inspector').hidden = false; });
     const showEstimate = async () => {
       if (document.fullscreenElement === $('studio')) await document.exitFullscreen();
       $('estimate').scrollIntoView();
@@ -1821,7 +1823,7 @@
       sessionStorage.setItem(viewKey,'1');
     } catch (_) {}
     if (firstVisit) {
-      $('inspector').hidden = matchMedia('(min-width:821px)').matches;
+      $('inspector').hidden = !mobileLayout.matches;
       setView('3d');
     }
     installProjectActions();
