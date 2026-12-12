@@ -1,0 +1,368 @@
+window.createKitchenScene = function (host, onLost) {
+  'use strict';
+  const T = window.THREE;
+  const phone = matchMedia('(max-width:820px)').matches;
+  const renderer = new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+  const pixelRatio = Math.min(phone ? 1.15 : 1.35,devicePixelRatio || 1);
+  renderer.setPixelRatio(pixelRatio);
+  renderer.outputEncoding = T.sRGBEncoding;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.17;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.domElement.setAttribute('aria-label','3D-модель кухни. Перетащите для поворота, сведите пальцы для масштаба.');
+  host.append(renderer.domElement);
+  renderer.domElement.addEventListener('webglcontextlost',onLost);
+  const scene = new T.Scene();
+  scene.background = new T.Color('#ddd5c7').convertSRGBToLinear();
+  const camera = new T.PerspectiveCamera(36,1,.08,80);
+  const controls = new T.OrbitControls(camera,renderer.domElement);
+  Object.assign(controls,{minDistance:1.6,maxDistance:28,minPolarAngle:.08,maxPolarAngle:Math.PI*.485,minAzimuthAngle:-1.33,maxAzimuthAngle:1.33,enablePan:false,enableDamping:true,dampingFactor:.13});
+  const room = new T.Group();
+  scene.add(room,new T.HemisphereLight('#fffaf3','#83715c',.57));
+  const daylight = new T.DirectionalLight('#fff6e8',2.2);
+  daylight.position.set(2,5,3.5);
+  daylight.castShadow = true;
+  Object.assign(daylight.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:.5,far:18});
+  daylight.shadow.mapSize.set(1024,1024);
+  daylight.shadow.normalBias = .018;
+  daylight.shadow.bias = -.00025;
+  scene.add(daylight,daylight.target);
+  const bounce = new T.DirectionalLight('#d2e4ff',.52);
+  bounce.position.set(-4,3,1);
+  scene.add(bounce);
+  const studio = document.createElement('canvas');
+  studio.width = 128; studio.height = 64;
+  const light = studio.getContext('2d');
+  const gradient = light.createLinearGradient(0,0,0,64);
+  gradient.addColorStop(0,'#fff4dc');
+  gradient.addColorStop(.5,'#a3abb6');
+  gradient.addColorStop(1,'#776650');
+  light.fillStyle = gradient;light.fillRect(0,0,128,64);
+  light.fillStyle = '#fffafd';light.fillRect(11,13,26,24);
+  light.fillStyle = '#d8edff';light.fillRect(78,19,25,17);
+  scene.environment = new T.CanvasTexture(studio,T.EquirectangularReflectionMapping);
+  scene.environment.encoding = T.sRGBEncoding;
+
+  let seed = 7137;
+  function rand() {seed = (1664525*seed+1013904223)>>>0;return seed/4294967296;}
+  function texture(type) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const c = canvas.getContext('2d');
+    c.scale(.5,.5);
+    const sizes = type === 'parquet' ? [48,172] : type === 'wood' ? [512,512] : [256,256];
+    c.fillStyle = type === 'tile' ? '#beb3a2' : '#d4c5ac';
+    c.fillRect(0,0,512,512);
+    if (type === 'parquet' || type === 'wood') {
+      const [w,h] = sizes;
+      for (let x=0;x<512;x+=w) for (let y=-(x/w%3)*57;y<512;y+=h) {
+        if (type === 'wood' && y < 0) continue;
+        const jitter = rand()*15-7;
+        c.fillStyle = 'rgb('+(174+jitter)+','+(131+jitter)+','+(86+jitter)+')';
+        c.fillRect(x,y,w-1,h-1);
+        for (let i=0;i<w*3;i++) {
+          const px=x+rand()*(w-1);
+          c.strokeStyle = rand()>.48 ? 'rgba(66,35,13,.09)' : 'rgba(255,225,164,.12)';
+          c.lineWidth = .4+rand()*.8;
+          c.beginPath();c.moveTo(px,y+1);
+          c.bezierCurveTo(px+rand()*3-1,y+h*.29,px+rand()*4-2,y+h*.68,px,y+h-1);c.stroke();
+        }
+      }
+    } else if (type === 'stone') {
+      c.fillStyle='#eae3d6';c.fillRect(0,0,512,512);
+      for (let i=0;i<24;i++) {
+        const y = rand()*680-85;
+        c.strokeStyle = i%3 ? 'rgba(91,82,75,.06)' : 'rgba(128,101,77,.17)';
+        c.lineWidth = .4+rand()*5;
+        c.beginPath();c.moveTo(-10,y);c.bezierCurveTo(128,y+95,261,y-118,522,y+54);c.stroke();
+      }
+    } else if (type === 'tile') {
+      for (let x=0;x<512;x+=256) for (let y=0;y<512;y+=256) {
+        c.fillStyle = ['#e2dacc','#ded6c9','#e8e0d0','#d8cfc0'][Math.floor(rand()*4)];
+        c.fillRect(x+2,y+2,252,252);
+      }
+    } else {
+      c.fillStyle='#ede8db';c.fillRect(0,0,512,512);
+    }
+    for (let i=0;i<3200;i++) {
+      c.fillStyle = rand()>.5 ? 'rgba(22,17,14,.055)' : 'rgba(255,255,242,.075)';
+      c.fillRect(rand()*512,rand()*512,2,2);
+    }
+    const map = new T.CanvasTexture(canvas);
+    map.encoding = T.sRGBEncoding; map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.anisotropy = Math.min(phone ? 2 : 6,renderer.capabilities.getMaxAnisotropy());
+    return map;
+  }
+  const textures = Object.fromEntries(['parquet','wood','stone','tile','paint'].map((name) => [name,texture(name)]));
+  const linear = (color) => new T.Color(color).convertSRGBToLinear();
+  const unitBox = new T.BoxGeometry(1,1,1);
+  let materials = [], geometry = [], size = '', dims = [], preset = 'studio';
+  let frame = 0, dirty = false, moving = false, lastFrame = 0, slowFrames = 0;
+  const gl = renderer.getContext();
+  const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+  let lowQuality = !!debugInfo && /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL));
+  if (lowQuality) renderer.setPixelRatio(Math.min(1,pixelRatio*.72));
+  let door, rightWall, batches = [], viewportWidth, viewportHeight;
+  function animate(now) {
+    if (!host.clientWidth || !host.clientHeight || !dims.length) {frame = 0;return;}
+    const changed = moving && controls.update();
+    if (dirty || changed) {
+      dirty = false;
+      if (door) door.visible = camera.position.x < dims[0]-.15 && camera.position.z < dims[1]-.32;
+      if (rightWall) rightWall.visible = camera.position.x < dims[0]-.15;
+      const start = performance.now();
+      renderer.render(scene,camera);
+      const slow = performance.now()-start > 33 || (lastFrame && now-lastFrame > 42);
+      slowFrames = slow ? slowFrames+1 : 0;
+      if (!lowQuality && slowFrames >= 3) {
+        lowQuality = true;
+        renderer.setPixelRatio(Math.min(1,pixelRatio*.72));
+        dirty = true;
+      }
+      lastFrame = now;
+    }
+    moving = !!changed;
+    frame = dirty || moving ? requestAnimationFrame(animate) : 0;
+    if (!frame) lastFrame = slowFrames = 0;
+  }
+  function schedule() {
+    dirty = true;
+    if (!frame) frame = requestAnimationFrame(animate);
+  }
+  controls.addEventListener('change',() => {moving = true;schedule();});
+  function invalidate() {resize();schedule();}
+  function resize() {
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h || (w === viewportWidth && h === viewportHeight)) return;
+    viewportWidth = w;viewportHeight = h;
+    renderer.setSize(w,h,false);
+    camera.aspect = w/h;
+    camera.updateProjectionMatrix();
+    schedule();
+  }
+  new ResizeObserver(resize).observe(host);
+  function setCamera(next) {
+    preset = next;
+    const [w,d,layout] = dims;
+    const aspect = Math.max(.65,host.clientWidth/Math.max(1,host.clientHeight));
+    const zoom = aspect < 1.15 ? 1.15/aspect : 1;
+    const island = layout === 'island';
+    const focus = next === 'studio' ? [w*.51,island ? .85 : 1.03,d*(island ? .35 : .30)] : next === 'front' ? [w*.5,1.13,.36] : [w*.5,.35,d*.45];
+    const positions = {
+      studio:[w*(island ? .73 : .58)*zoom,Math.max(island ? 2.25 : 1.48,d*(island ? .85 : .58))*zoom,Math.max(2.5,d*(island ? 1.1 : 1.06))*zoom],
+      front:[0,.53,Math.max(3.6,w*1.23)*zoom],
+      aerial:[w*.16,Math.max(w,d)*1.57*zoom,d*.31]
+    };
+    controls.target.set(...focus);
+    camera.position.set(...focus.map((v,i) => v+positions[next][i]));
+    controls.update();invalidate();
+  }
+  function build(s, parts, palette, selected) {
+    room.clear(); batches.forEach((mesh) => mesh.dispose());
+    geometry.forEach((g) => g.dispose()); materials.forEach((m) => m.dispose());
+    materials = []; geometry = [];
+    door = rightWall = null;
+    batches = [];
+    const [W,D,H] = [s.width,s.depth,s.height].map((n) => n/1000);
+    const mat = (color,roughness=.78,other={}) => {
+      const m = new T.MeshStandardMaterial({color:linear(color),roughness,envMapIntensity:.62,...other});
+      materials.push(m);return m;
+    };
+    const frameMat = mat('#242926',.75), dark = mat('#131819',.42), steel = mat('#b8b9b5',.25,{metalness:.83});
+    const glass = mat('#182023',.16,{metalness:.28});
+    const glow = mat('#fff4ce',.7,{emissive:linear('#ffe3aa'),emissiveIntensity:.85});
+    const windowLight = mat('#e2f1f6',.45,{emissive:linear('#c8e8ff'),emissiveIntensity:.46});
+    const gold = mat(palette.handle,.28,{metalness:.68});
+    const paint = mat('#ffffff',.95,{map:textures.paint,bumpMap:textures.paint,bumpScale:.011});
+    const pale = mat('#e4dbcb',.83), walnut = mat('#bd946b',.65,{map:textures.wood});
+    const panels = [];
+    const facade = mat(s.finish.color === 'oak' ? '#e5c998' : palette.front,s.finish.facade === 'enamel' ? .29 : .58,
+      s.finish.color === 'oak' ? {map:textures.wood,bumpMap:textures.wood,bumpScale:.008} : {});
+    const upperFace = s.finish.color === 'sage' ? mat('#e8e0d2',.44) : facade;
+    const plinth = mat(palette.plinth,.66);
+    const countertop = s.finish.worktop === 'stone' ? mat('#ffffff',.29,{map:textures.stone}) : mat(palette.top,.47);
+    const boxes = [];
+    function part(parent,g,m,x,y,z,shadow=true) {
+      geometry.push(g);
+      const e = new T.Mesh(g,m);
+      e.position.set(x,y,z); e.castShadow=shadow;e.receiveShadow=true;parent.add(e);return e;
+    }
+    const box = (p,x,y,z,w,h,d,m,cast=true) => {
+      const item = new T.Object3D();
+      item.position.set(x,y,z);item.scale.set(w,h,d);p.add(item);
+      boxes.push({item,m,cast,root:p === door || p === rightWall ? p : room});
+    };
+    const slab = (x,y,z,w,h,d,m,cast) => box(room,x+w/2,y+h/2,z+d/2,w,h,d,m,cast);
+    function tube(parent,a,b,r,m) {
+      const begin=new T.Vector3(...a), end=new T.Vector3(...b), delta=end.clone().sub(begin);
+      const mpoint=begin.clone().addScaledVector(delta,.5);
+      const e=part(parent,new T.CylinderGeometry(r,r,delta.length(),10),m,mpoint.x,mpoint.y,mpoint.z);
+      e.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());return e;
+    }
+    const floorTex = textures[s.finish.floor === 'tile' ? 'tile' : 'parquet'];
+    floorTex.repeat.set(W/(s.finish.floor === 'tile' ? 1.15 : 1.47),D/(s.finish.floor === 'tile' ? 1.15 : 1.55));
+    slab(0,-.105,0,W,.105,D,mat('#ffffff',.72,{map:floorTex,bumpMap:floorTex,bumpScale:.016}),false);
+    slab(0,0,-.108,W,H,.108,paint,false);
+    slab(0,.01,.006,W,.09,.027,pale,false);
+    slab(.53,.905,.002,Math.max(.5,W-.54),.51,.022,countertop,false);
+    const win = Math.min(1.45,D*.43), wz = Math.min(D-win-.13,Math.max(.83,D*.40));
+    const wy = 1.06, wh = Math.min(1.12,H-wy-.20);
+    slab(-.10,0,0,.10,wy,D,paint,false);
+    slab(-.10,wy+wh,0,.10,H-wy-wh,D,paint,false);
+    slab(-.10,wy,0,.10,wh,wz,paint,false);
+    slab(-.10,wy,wz+win,.10,wh,D-wz-win,paint,false);
+    slab(-.055,wy,wz,.025,wh,win,windowLight,false);
+    for (const z of [wz,wz+win/2,wz+win-.034]) slab(-.041,wy,z,.047,wh,.034,pale,false);
+    for (const y of [wy,wy+wh-.037]) slab(-.045,y,wz,.05,.037,win,pale,false);
+    slab(-.07,wy-.03,wz-.037,.17,.04,win+.074,pale,false);
+    slab(.004,.01,0,.026,.09,D,pale,false);
+    if (s.layout === 'u') {
+      rightWall = new T.Group();room.add(rightWall);
+      box(rightWall,W+.05,.52,D/2,.10,1.04,D,paint,false);
+      box(rightWall,W-.014,.055,D/2,.028,.09,D,pale,false);
+    } else {
+      const wide = Math.min(.84,W*.31), x = W-wide-.12;
+      door = new T.Group();door.position.set(x,0,D-.05);door.rotation.y=-Math.PI*.12;
+      room.add(door);
+      box(door,wide/2,1.00,0,wide,2,.045,walnut,false);
+      for (const line of [.32,1.67]) box(door,wide/2,line,.026,wide*.78,.013,.008,steel,false);
+      tube(door,[wide*.84,1,.025],[wide*.84,1,.075],.012,steel);
+      tube(door,[wide*.84,1,.075],[wide*.72,1,.075],.012,steel);
+    }
+    const lamp = new T.Group();lamp.position.set(W*.62,H-.065,D*.47);room.add(lamp);
+    for (const x of [-.34,.34]) {
+      tube(lamp,[x,.06,0],[x,-.185,0],.009,frameMat);
+      part(lamp,new T.CylinderGeometry(.07,.128,.12,20),frameMat,x,-.23,0,false);
+      part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.291,0,false);
+    }
+    function horizontal(group,x,y,z,w,d) {return box(group,x,y,z,w,.038,d,countertop);}
+    if (s.layout === 'corner' || s.layout === 'u') {
+      slab(.016,0,.013,.565,.101,.565,plinth);
+      slab(.013,.10,.012,.587,.75,.583,facade);
+      slab(.006,.85,.006,.608,.038,.608,countertop);
+    }
+    for (const m of parts) {
+      const {row,width:w,depth:d,kind,type,x,z} = m;
+      const upper=kind==='upper', tall=kind==='tall';
+      const y=upper ? 1.455 : .103, h=upper ? .72 : tall ? 2.073 : .747;
+      const cabinet = new T.Group();
+      cabinet.position.set(x,0,z);
+      cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : 0;
+      room.add(cabinet);
+      const face = upper ? upperFace : facade;
+      if (type === 'sink') {
+        box(cabinet,0,y+.30,0,w-.005,.60,d-.011,frameMat);
+      } else {
+        box(cabinet,0,y+h/2,0,w-.005,h,d-.011,frameMat);
+      }
+      box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,face);
+      box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
+      if (!upper) box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
+      if (!upper && !tall && type!=='sink') horizontal(cabinet,0,.869,.007,w+.003,d+.030);
+      function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
+        box(cabinet,cx,cy,zpos,fw,fh,.020,material);
+      }
+      function handle(cx,cy,width,vertical=false,m=gold) {
+        const f=d/2+.022, ext=.033;
+        if (s.finish.handles === 'gola' && !vertical) {
+          box(cabinet,cx,cy+.016,f,width,.017,.016,dark);
+          box(cabinet,cx,cy,f+.014,width,.008,.022,m);
+          return;
+        }
+        const points=vertical ? [[cx,cy-width/2],[cx,cy+width/2]] : [[cx-width/2,cy],[cx+width/2,cy]];
+        const [a,b]=points.map(([x,y])=>[x,y,f+ext]);
+        tube(cabinet,a,b,.008,m);
+        for (const [x,y] of points) tube(cabinet,[x,y,f],[x,y,f+ext],.006,m);
+      }
+      if (type === 'oven') {
+        door(0,y+.06,w-.015,.108,face);
+        door(0,y+.42,w-.035,.59,dark);
+        door(0,y+.38,w-.088,.395,glass,d/2+.023);
+        door(0,y+.65,w-.045,.09,steel,d/2+.022);
+        handle(0,y+.603,w*.69,false,steel);
+        for (const x of [-w*.27,w*.27]) tube(cabinet,[x,y+.65,d/2+.031],[x,y+.65,d/2+.052],.016,frameMat);
+        box(cabinet,0,.896,.022,w*.84,.014,.43,glass);
+        for (const x of [-w*.22,w*.22]) for (const z of [-.087,.11]) {
+          const ring=part(cabinet,new T.RingGeometry(.056,.058,20),steel,x,.905,z,false);
+          ring.rotation.x=-Math.PI/2;
+        }
+      } else if (type === 'fridge') {
+        door(0,y+.66,w-.012,1.31,face);
+        door(0,y+1.7,w-.012,.73,face);
+        handle(w*.31,y+.96,.27,true);
+        handle(w*.31,y+1.55,.21,true);
+      } else if (type === 'drawers') {
+        for (const [cy,fh] of [[.233,.249],[.490,.254],[.732,.22]]) {
+          door(0,cy,w-.012,fh,face);handle(0,cy+.052,w*.45);
+        }
+      } else {
+        const split = type!=='dishwasher' && type!=='hood' && w>=.59;
+        for (const cx of split ? [-w/4,w/4] : [0]) {
+          door(cx,y+h/2,split ? w/2-.009 : w-.012,h-.012,face);
+          handle(cx,y+(upper ? .065 : h-.067),split ? w*.22 : w*.40,tall);
+        }
+      }
+      if (type === 'sink') {
+        const sw=Math.min(w*.75,.48), sd=.40;
+        for (const sign of [-1,1]) {
+          horizontal(cabinet,sign*(w+sw)/4,.869,.007,(w-sw)/2+.004,d+.03);
+          horizontal(cabinet,0,.869,sign*(d+sd)/4+.007,sw,(d-sd)/2+.019);
+          box(cabinet,sign*(sw/2-.012),.807,0,.022,.122,sd,steel);
+          box(cabinet,0,.807,sign*(sd/2-.01),sw,.122,.020,steel);
+        }
+        box(cabinet,0,.748,0,sw,.018,sd,steel);
+        const arc = new T.CatmullRomCurve3([[0,.88,-.251],[0,1.09,-.25],[0,1.16,-.18],[0,1.15,-.09],[0,1.10,-.06]].map((p)=>new T.Vector3(...p)));
+        part(cabinet,new T.TubeGeometry(arc,16,.013,8,false),steel,0,0,0);
+      }
+      if (upper) {
+        box(cabinet,0,y-.012,-.032,w-.022,.018,d-.07,type==='hood' ? steel : pale);
+        box(cabinet,0,y-.024,d*.26,w*.73,.007,.018,glow,false);
+        if (type==='hood') box(cabinet,0,y-.022,0,w*.71,.006,.15,frameMat,false);
+      }
+      if (selected===m.id) {
+        const bounds = new T.BoxGeometry(w+.008,h+.018,d+.07);
+        const outline=new T.LineSegments(new T.EdgesGeometry(bounds),new T.LineBasicMaterial({color:0xe7b765,transparent:true,opacity:.88}));
+        bounds.dispose();
+        geometry.push(outline.geometry); materials.push(outline.material);outline.position.set(0,y+h/2,.02);cabinet.add(outline);
+      }
+      if (type==='base' && row==='back' && !panels.length) panels.push(cabinet);
+    }
+    const decor = panels[0];
+    if (decor) {
+      const ceramic=mat('#ad7956',.64), foliage=mat('#516749',.85);
+      part(decor,new T.CylinderGeometry(.077,.058,.14,14),ceramic,.00,.96,-.11);
+      for(let i=0;i<8;i++) {
+        const a=i*2.399;
+        const end=[Math.sin(a)*.14,1.12+(i%3)*.047,-.11+Math.cos(a)*.15];
+        tube(decor,[0,1.0,-.11],end,.004,foliage);
+        const leaf=part(decor,new T.SphereGeometry(.072,9,6),foliage,...end,false);
+        leaf.rotation.y=a;leaf.scale.set(.52,.19,1.04);
+      }
+    }
+    room.updateMatrixWorld(true);
+    const groups = new Map();
+    for (const {item,m,cast,root} of boxes) {
+      const key = root.id+':'+m.id+':'+cast;
+      if (!groups.has(key)) groups.set(key,{m,cast,root,instances:[]});
+      const model = item.matrixWorld.clone();
+      if (root !== room) model.premultiply(root.matrixWorld.clone().invert());
+      groups.get(key).instances.push(model);
+      item.parent.remove(item);
+    }
+    for (const {m,cast,root,instances} of groups.values()) {
+      const mesh = new T.InstancedMesh(unitBox,m,instances.length);
+      instances.forEach((matrix,i) => mesh.setMatrixAt(i,matrix));
+      mesh.castShadow = cast;mesh.receiveShadow = true;root.add(mesh);batches.push(mesh);
+    }
+    daylight.target.position.set(W*.43,.4,D*.32);
+    daylight.position.copy(daylight.target.position).add(new T.Vector3(-1.5,5.4,3.4));
+    renderer.shadowMap.needsUpdate = true;
+    dims=[W,D,s.layout];
+    const nextSize = dims.join(':');
+    if (size !== nextSize) {size=nextSize;setCamera(preset);}
+    else invalidate();
+  }
+  return {build,setCamera};
+};

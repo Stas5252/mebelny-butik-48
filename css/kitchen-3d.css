@@ -32,7 +32,14 @@ h3{font-size:21px}
 .segmented{display:flex;gap:4px}
 .segmented button{min-width:0}
 button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:#fff}
-.viewport{position:relative;min-height:320px;height:clamp(370px,54vh,610px);background:#f4f0e8}
+.viewport{position:relative;min-height:320px;height:clamp(410px,59vh,680px);background:#f4f0e8;overflow:hidden}
+.studio.is-3d .viewport{height:clamp(430px,calc(100dvh - 216px),890px)}
+.studio:fullscreen{width:100%;height:100%;padding:12px;background:var(--warm);overflow:auto;align-items:stretch}
+.studio:fullscreen .drawing{display:flex;flex-direction:column}
+.studio:fullscreen .viewport{flex:1;height:auto}
+.studio:fullscreen .editor{overflow:auto}
+.camera-tools{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;max-width:calc(100% - 16px);gap:4px;padding:4px;background:#fffdf6e8;border:1px solid #cfc2ae;border-radius:11px;white-space:nowrap;box-shadow:0 4px 16px #20141022}
+.camera-tools button{padding:6px 10px;font-size:12px}
 #plan,#scene,#scene canvas{width:100%;height:100%;display:block}
 #plan [data-module]{touch-action:none;cursor:grab}
 #plan [data-module]:active{cursor:grabbing}
@@ -89,6 +96,9 @@ textarea{resize:vertical}
   .intro{padding:17px 0 12px}.intro p:not(.eyebrow){font-size:14px}
   .studio,.estimate{display:block}
   .viewport{height:clamp(260px,44svh,460px);min-height:0}
+  .studio.is-3d .viewport{height:clamp(290px,48svh,480px)}
+  .studio:fullscreen .drawing{height:100%}
+  .camera-tools{bottom:6px}
   .plan-tip{padding:8px 10px;min-height:0}
   .tools{padding:8px}.tools button{padding-inline:9px}
   .editor{display:none;position:fixed;z-index:5;bottom:calc(65px + env(safe-area-inset-bottom));left:0;right:0;max-height:54vh;max-height:54dvh;overflow:auto;overscroll-behavior:contain;border-radius:16px 16px 0 0;box-shadow:0 -10px 36px #271b1730;padding:10px 14px}

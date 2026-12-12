@@ -12,6 +12,7 @@
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
   <script defer src="js/three.min.js"></script>
   <script defer src="js/OrbitControls.js"></script>
+  <script defer src="js/kitchen-scene.js"></script>
   <script defer src="js/contact-settings.js?v=20261103-legal2"></script>
   <script defer src="js/kitchen-3d.js"></script>
 </head>
@@ -30,18 +31,26 @@
       <a class="button primary intro-cta" href="#estimate">Обсудить проект →</a>
     </div>
     <noscript>Для работы конструктора нужен JavaScript.</noscript>
-    <div class="studio">
+    <div class="studio" id="studio">
       <section class="drawing" aria-label="Предпросмотр кухни">
         <div class="tools">
           <div class="segmented" role="group" aria-label="Вид проекта">
             <button id="view2d" type="button" aria-pressed="true">План 2D</button>
             <button id="view3d" type="button" aria-pressed="false">Вид 3D</button>
           </div>
-          <button id="undo" type="button" disabled>↶ Отменить</button>
+          <div class="segmented">
+            <button id="fullscreen" type="button" title="На весь экран" aria-label="На весь экран" aria-pressed="false" hidden>⛶</button>
+            <button id="undo" type="button" disabled>↶ Отменить</button>
+          </div>
         </div>
         <div class="viewport" id="viewport">
           <svg id="plan" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Интерактивный план кухни"></svg>
           <div id="scene" role="region" aria-label="Трёхмерная модель кухни" hidden></div>
+          <div class="camera-tools" id="camera-tools" role="group" aria-label="Камера 3D" hidden>
+            <button type="button" data-camera="studio" aria-pressed="true">Общий вид</button>
+            <button type="button" data-camera="front" aria-pressed="false">Спереди</button>
+            <button type="button" data-camera="aerial" aria-pressed="false">Сверху</button>
+          </div>
         </div>
         <p class="plan-tip" id="plan-tip">Выберите модуль на плане. Перетащите его вдоль ряда или измените позицию в параметрах.</p>
       </section>
@@ -95,6 +104,7 @@
           </div>
           <h3>Цвет фасадов</h3>
           <div id="colors" class="colors" role="group" aria-label="Цвет фасадов"></div>
+          <label>Пол<select id="floor"></select></label>
         </section>
         <p class="editor-message" id="editor-message" role="status"></p>
       </aside>

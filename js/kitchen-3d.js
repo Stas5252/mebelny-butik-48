@@ -23,13 +23,14 @@
     facade:{laminate:['ЛДСП', 0], film:['МДФ плёнка', 4600], enamel:['МДФ эмаль', 8500]},
     worktop:{laminate:['Пластик HPL', 4300, '#5d4f42'], compact:['Компакт-плита', 9600, '#343436'], stone:['Искусственный камень', 16300, '#ddd7c9']},
     handles:{bar:['Накладные', 550, '#9e7542'], black:['Чёрные', 760, '#272322'], gola:['Профиль Gola', 1280, '#756e65']},
-    plinth:{color:['В цвет фасадов', 650], black:['Чёрный', 1050], aluminum:['Алюминий', 1580]}
+    plinth:{color:['В цвет фасадов', 650], black:['Чёрный', 1050], aluminum:['Алюминий', 1580]},
+    floor:{oak:['Дубовый паркет',0], tile:['Светлая плитка',0]}
   };
   const key = 'mb48-kitchen-project-v1';
   const constraints = {width:[1800,9000], depth:[1800,9000], height:[2200,4000]};
   const initial = {
     layout:'corner', width:3600, depth:3000, height:2700,
-    finish:{color:'sage', facade:'laminate', worktop:'laminate', handles:'bar', plinth:'color'},
+    finish:{color:'sage', facade:'enamel', worktop:'stone', handles:'bar', plinth:'color',floor:'oak'},
     modules:[
       {id:1,type:'drawers',row:'back',start:600,width:600},
       {id:2,type:'sink',row:'back',start:1200,width:600},
@@ -37,7 +38,12 @@
       {id:4,type:'oven',row:'back',start:2400,width:600},
       {id:5,type:'cabinet',row:'back',start:1200,width:600},
       {id:6,type:'hood',row:'back',start:2400,width:600},
-      {id:7,type:'fridge',row:'left',start:600,width:600}
+      {id:7,type:'fridge',row:'left',start:1200,width:600},
+      {id:8,type:'base',row:'left',start:600,width:600},
+      {id:9,type:'base',row:'back',start:3000,width:600},
+      {id:10,type:'cabinet',row:'back',start:600,width:600},
+      {id:11,type:'cabinet',row:'back',start:1800,width:600},
+      {id:12,type:'cabinet',row:'back',start:3000,width:600}
     ]
   };
   const own = (obj, name) => Object.prototype.hasOwnProperty.call(obj, name);
@@ -84,8 +90,9 @@
     }
     if (s.layout === 'island' && !canIsland(s)) return null;
     for (const [k,options] of Object.entries({...finishes,color:colors})) {
-      if (!own(options,raw.finish[k])) return null;
-      s.finish[k] = raw.finish[k];
+      const value = k === 'floor' && raw.finish[k] === undefined ? 'oak' : raw.finish[k];
+      if (!own(options,value)) return null;
+      s.finish[k] = value;
     }
     for (const m of raw.modules) {
       if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || s.modules.some((item) => item.id === m.id) ||
@@ -136,6 +143,7 @@
   let drag = null;
   let mode = '2d';
   let view;
+  let sceneUpdate = 0;
   let lastFocus;
   const undo = [];
   const current = () => state.modules.find((m) => m.id === selected);
@@ -248,10 +256,27 @@
     const filter = $('category').value;
     $('catalog').replaceChildren(...Object.entries(catalog).filter(([,item]) => item[1] === filter).map(([type,item]) => {
       const b = button(item[0],{'data-add':type},() => add(type));
+      b.prepend(moduleIcon(type,item[1]));
       b.append(element('small',item[2].join(' / ')+' мм'));
       b.disabled = addWall === 'island' && filter !== 'lower';
       return b;
     }));
+  }
+  function moduleIcon(type,kind) {
+    const svg = shape('svg',{viewBox:'0 0 52 37',width:52,height:37,'aria-hidden':'true'});
+    const tall = kind === 'tall', y = tall ? 4 : 12, h = tall ? 30 : 22;
+    const dark = type === 'oven' || type === 'dishwasher';
+    svg.append(shape('path',{d:'M9 '+y+'l8 -4h25l-7 4z',fill:'#e2d7c0'}),
+      shape('path',{d:'M35 '+y+'l7 -4v'+h+'l-7 4z',fill:'#586253'}),
+      shape('rect',{x:9,y,width:26,height:h,rx:1,fill:dark?'#424642':'#8e9a80'}));
+    if (type === 'drawers' || tall) {
+      const lines = type === 'drawers' ? [y+7,y+14] : [y+19];
+      for (const line of lines) svg.append(shape('path',{d:'M10 '+line+'h24',stroke:'#525950'}));
+    }
+    if (type === 'oven') svg.append(shape('rect',{x:13,y:y+8,width:18,height:9,rx:1,fill:'#1f2525'}));
+    if (type === 'sink') svg.append(shape('ellipse',{cx:25,cy:y-2,rx:6,ry:1.8,fill:'#788278'}));
+    svg.append(shape('path',{d:'M19 '+(y+4)+'h7',stroke:'#f5e4ae','stroke-width':1.6,'stroke-linecap':'round'}));
+    return svg;
   }
   function setTab(tab, open = false) {
     for (const b of $('editor-tabs').querySelectorAll('[data-tab]')) {
@@ -314,6 +339,8 @@
       g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{rx:17,fill:kind === 'upper' ? '#f6ebd6' : colors[state.finish.color][1],stroke:active ? '#8c5520' : '#514536','stroke-width':active ? 27 : 12,...(kind === 'upper' ? {'stroke-dasharray':'32 17'} : {})}));
       g.append(rect(b.x+b.w/2-69,b.z+b.d/2-57,138,114,{fill:'#fffbeb',rx:26,opacity:.9,'pointer-events':'none'}));
       g.append(text(b.x+b.w/2,b.z+b.d/2,symbol,{'font-size':86,'font-weight':700,'pointer-events':'none'}));
+      const horizontal = rows(state)[m.row].axis === 'x';
+      g.append(text(horizontal ? b.x+b.w/2 : b.x+b.w*.73,horizontal ? b.z+b.d*.82 : b.z+b.d/2+130,String(m.width),{'font-size':69,'pointer-events':'none',fill:'#28231c',stroke:'#fffbeb','stroke-width':13,'paint-order':'stroke'}));
       svg.append(g);
     }
   }
@@ -367,132 +394,49 @@
     });
   }
   function make3d() {
-    const T = window.THREE;
-    if (!T || !T.OrbitControls) throw new Error('WebGL unavailable');
-    const renderer = new T.WebGLRenderer({antialias:true,alpha:false});
-    renderer.setPixelRatio(Math.min(2,devicePixelRatio || 1));
-    renderer.outputEncoding = T.sRGBEncoding;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFSoftShadowMap;
-    renderer.domElement.setAttribute('aria-label','3D. Перетащите, чтобы повернуть. Сведите пальцы, чтобы изменить масштаб.');
-    const scene = new T.Scene();
-    scene.background = new T.Color('#e9e1d3');
-    const camera = new T.PerspectiveCamera(42,1,0.05,80);
-    const controls = new T.OrbitControls(camera,renderer.domElement);
-    controls.maxPolarAngle = Math.PI*.49;
-    controls.minDistance = 1;
-    controls.maxDistance = 28;
-    const group = new T.Group();
-    scene.add(group,new T.HemisphereLight('#ffffff','#a29a8d',.95));
-    const sun = new T.DirectionalLight('#fff7eb',1.10);
-    sun.position.set(2,7,5);
-    sun.castShadow = true;
-    Object.assign(sun.shadow.camera,{left:-10,right:10,top:10,bottom:-10,far:25});
-    sun.shadow.mapSize.set(1024,1024);
-    sun.shadow.bias = -.0005;
-    scene.add(sun);
-    const render3d = () => { if (mode === '3d') renderer.render(scene,camera); };
-    controls.addEventListener('change',render3d);
-    const resize = () => {
-      const {clientWidth:w,clientHeight:h} = $('scene');
-      if (!w || !h) return;
-      renderer.setSize(w,h,false);
-      camera.aspect = w/h;
-      camera.updateProjectionMatrix();
-      render3d();
-    };
-    const observer = new ResizeObserver(resize);
-    $('scene').append(renderer.domElement);
-    observer.observe($('scene'));
-    renderer.domElement.addEventListener('webglcontextlost',(event) => {
+    const scene = window.createKitchenScene($('scene'),(event) => {
       event.preventDefault();
       setView('2d','3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.');
       $('view3d').disabled = true;
     });
-    let size;
-    function draw3d() {
-      for (const mesh of [...group.children]) {
-        group.remove(mesh);
-        mesh.geometry.dispose();
-        mesh.material.dispose();
+    return {
+      setCamera:scene.setCamera,
+      draw() {
+        const s = state;
+        const parts = s.modules.map((m) => {
+          const kind = category(m), depth = kind === 'upper' ? 340 : 600;
+          const b = box(s,m,depth);
+          return {...m,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000};
+        });
+        const front = colors[s.finish.color][1];
+        scene.build(s,parts,{
+          front,top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
+          plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'
+        },selected);
       }
-      const W = state.width/1000, D = state.depth/1000, H = state.height/1000;
-      const fc = colors[state.finish.color][1], wc = finishes.worktop[state.finish.worktop][2], hc = finishes.handles[state.finish.handles][2];
-      const pc = state.finish.plinth === 'color' ? fc : state.finish.plinth === 'black' ? '#282625' : '#b5b3ad';
-      function mesh(x,y,z,w,h,d,color,rough=.82) {
-        const tint = new T.Color(color).convertSRGBToLinear();
-        const m = new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:tint,roughness:rough}));
-        m.position.set(x+w/2,y+h/2,z+d/2);
-        m.castShadow = true;
-        m.receiveShadow = true;
-        group.add(m);
-      }
-      mesh(0,-.10,0,W,.10,D,'#cab99f');
-      mesh(0,0,-.09,W,H,.09,'#eeebe1');
-      if (state.layout === 'corner' || state.layout === 'u') mesh(-.09,0,0,.09,H,D,'#e0d5c5');
-      if (state.layout === 'u') mesh(W,0,0,.09,.96,D,'#e0d5c5');
-      for (const m of state.modules) {
-        const kind = category(m), upper = kind === 'upper', tall = kind === 'tall';
-        const b = box(state,m,upper ? 340 : 600);
-        const rx = b.x/1000, rz = b.z/1000, w = (b.w-5)/1000, d = (b.d-5)/1000;
-        const y = upper ? 1.43 : .10, h = upper ? .68 : tall ? 2.04 : .76;
-        const row = rows(state)[m.row], right = m.row === 'right';
-        const glaze = state.finish.facade === 'enamel' ? .32 : state.finish.facade === 'film' ? .58 : .8;
-        mesh(rx,y,rz,w,h,d,fc,glaze);
-        if (!upper) mesh(rx+.027,0,rz+.027,w-.054,.10,d-.054,pc);
-        if (!upper && !tall) mesh(rx,.86,rz,w,.038,d,wc,.55);
-        const front = (offset,height,length,thickness,color) => {
-          if (row.axis === 'x') mesh(rx+offset,height,rz+d-.002,length,.019,thickness,color,.35);
-          else mesh(right ? rx-thickness+.002 : rx+w-.002,height,rz+offset,thickness,.019,length,color,.35);
-        };
-        const width = m.width/1000;
-        const handle = state.finish.handles === 'gola' ? width-.034 : Math.min(.17,width*.42);
-        const face = (start,height,length,faceHeight,color) => {
-          if (row.axis === 'x') mesh(rx+start,height,rz+d,length,faceHeight,.014,color,glaze);
-          else mesh(right ? rx-.014 : rx+w,height,rz+start,.014,faceHeight,length,color,glaze);
-        };
-        const sections = m.type === 'drawers' ? 3 : m.type === 'fridge' ? 2 : 1;
-        for (let i=0;i<sections;i++) {
-          const fh = h/sections;
-          face(.006,y+i*fh+.005,width-.017,fh-.012,m.type === 'oven' ? '#302f2c' : fc);
-          const hy = upper ? y+i*fh+.05 : y+(i+1)*fh-.06;
-          if (row.axis === 'x') mesh(rx+(width-handle)/2,hy,rz+d+.013,handle,.016,.019,hc,.35);
-          else mesh(right ? rx-.032 : rx+w+.013,hy,rz+(width-handle)/2,.019,.016,handle,hc,.35);
-        }
-        if (m.type === 'sink' || m.type === 'oven') {
-          const sink = m.type === 'sink';
-          const top = sink ? '#777d7b' : '#252629';
-          mesh(rx+w*.16,.9,rz+d*.18,w*.68,.018,d*.64,top,.26);
-          if (sink) mesh(rx+w*.43,.917,rz+d*.20,w*.11,.14,d*.11,'#b6bbbb',.30);
-        }
-        if (m.id === selected) front(.01,y+.016,width-.026,.02,'#d9a75e');
-      }
-      if (size !== W+':'+D) {
-        size = W+':'+D;
-        const dim = Math.max(W,D);
-        controls.target.set(W/2,.65,D/2);
-        camera.position.set(W/2+dim*.91,dim*.83+1,D/2+dim*1.22);
-        controls.update();
-      }
-      resize();
-    }
-    return {draw:draw3d};
+    };
   }
   function setView(next, message) {
     mode = next;
+    $('studio').classList.toggle('is-3d',next === '3d');
+    $('fullscreen').hidden = !document.fullscreenEnabled || (next !== '3d' && document.fullscreenElement !== $('studio'));
     $('plan').toggleAttribute('hidden',next !== '2d');
     $('scene').hidden = next !== '3d';
+    $('camera-tools').hidden = next !== '3d';
     $('view2d').setAttribute('aria-pressed',String(next === '2d'));
     $('view3d').setAttribute('aria-pressed',String(next === '3d'));
     $('plan-tip').textContent = message || (next === '2d' ? 'Выберите модуль на плане. Перетащите его вдоль ряда или измените позицию в параметрах.' : 'Перетащите, чтобы повернуть модель. Для масштаба используйте колесо мыши или сведите пальцы.');
+    clearTimeout(sceneUpdate);
     if (next !== '3d') return;
-    try {
-      view ||= make3d();
-      view.draw();
-    } catch (_) {
-      setView('2d','3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.');
-      $('view3d').disabled = true;
-    }
+    sceneUpdate = setTimeout(() => {
+      try {
+        view ||= make3d();
+        view.draw();
+      } catch (_) {
+        setView('2d','3D недоступен на этом устройстве. Вы можете продолжить на плане 2D.');
+        $('view3d').disabled = true;
+      }
+    },0);
   }
   function price() {
     const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
@@ -711,6 +655,27 @@
     $('remove').addEventListener('click',() => commit({...state,modules:state.modules.filter((m) => m.id !== selected)}));
     $('view2d').addEventListener('click',() => setView('2d'));
     $('view3d').addEventListener('click',() => setView('3d'));
+    $('fullscreen').addEventListener('click',async () => {
+      try {
+        if (document.fullscreenElement === $('studio')) await document.exitFullscreen();
+        else await $('studio').requestFullscreen();
+      } catch (_) { $('plan-tip').textContent = 'Не удалось открыть полноэкранный режим.'; }
+    });
+    document.addEventListener('fullscreenchange',() => {
+      const active = document.fullscreenElement === $('studio');
+      const button = $('fullscreen');
+      const label = active ? 'Выйти из полноэкранного режима' : 'На весь экран';
+      button.hidden = !active && mode !== '3d';
+      button.title = label;
+      button.setAttribute('aria-label',label);
+      button.setAttribute('aria-pressed',String(active));
+    });
+    $('camera-tools').addEventListener('click',(e) => {
+      const button = e.target.closest('[data-camera]');
+      if (!view || !button) return;
+      view.setCamera(button.dataset.camera);
+      for (const b of $('camera-tools').children) b.setAttribute('aria-pressed',String(b === button));
+    });
     $('undo').addEventListener('click',() => {
       if (!undo.length) return;
       state = undo.pop();
