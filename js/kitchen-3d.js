@@ -432,6 +432,7 @@
     }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth,shelves,divider]) =>
       ({id,type,row,start,width,height,depth,shelves,divider:divider === 1}))});
   }
+  const projectCodeLimit = 10000;
   let pendingImport = false;
   function renderInitialProject() {
     const url = new URL(location.href);
@@ -439,7 +440,7 @@
     const code = fragment.get('project') || url.searchParams.get('project');
     if (code) {
       try {
-        const imported = code.length < 10000 && decodeProject(code);
+        const imported = code.length < projectCodeLimit && decodeProject(code);
         if (imported) {
           state = imported;
           render();
@@ -483,6 +484,10 @@
     if (!exit || (delta > 0 ? desired < exit[0] : desired > exit[1])) return from;
     return position(exit);
   }
+  function warnUnsaved(event) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
   function save() {
     try {
       localStorage.setItem(key,JSON.stringify({...state,features:features(state)}));
@@ -496,11 +501,25 @@
         url.searchParams.delete('project');
         history.replaceState(history.state,'',url);
         pendingImport = false;
-        $('project-status').textContent = '';
+        $('project-status').textContent = 'Проект сохранён в этом браузере.';
       }
+      window.removeEventListener('beforeunload',warnUnsaved);
       return true;
     } catch (_) {
-      $('project-status').textContent = 'Не удалось сохранить проект в браузере. Скопируйте ссылку, чтобы сохранить проект.';
+      pendingImport = true;
+      try {
+        const url = new URL(location.href);
+        url.searchParams.delete('project');
+        const code = projectCode();
+        if (code.length >= projectCodeLimit) throw new Error('Project too large');
+        url.hash = 'project='+code;
+        if (url.href !== location.href) history.replaceState(history.state,'',url);
+        window.removeEventListener('beforeunload',warnUnsaved);
+        $('project-status').textContent = 'Автосохранение недоступно. Проект остался в адресной строке. Скопируйте ссылку до закрытия вкладки.';
+      } catch (_) {
+        window.addEventListener('beforeunload',warnUnsaved);
+        $('project-status').textContent = 'Не удалось сохранить проект. Скопируйте ссылку до перезагрузки или закрытия вкладки.';
+      }
       return false;
     }
   }
@@ -1391,9 +1410,7 @@
     $('dock-total').textContent = p.total ? money.format(p.total) : 'Расчёт';
     $('top-total').textContent = '≈ '+money.format(p.total);
   }
-  function projectURL() {
-    const url = new URL(location.href);
-    url.search = '';
+  function projectCode() {
     const {layout,width,depth,height,finish,modules} = state;
     const data = [layout,width,depth,height,finish,modules.map(m => {
       const storage = m.shelves != null || m.divider;
@@ -1404,10 +1421,26 @@
     data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth,automatic,legacyLow}) =>
       [type,wall,start,width,height,sill,depth,!!automatic,...(legacyLow ? [true] : [])]));
     if (state.legacyIslandTop) data.push(true);
-    url.hash = 'project='+shareCode(data);
+    return shareCode(data);
+  }
+  function projectURL() {
+    const url = new URL(location.href);
+    url.search = '';
+    url.hash = 'project='+projectCode();
     return url.href;
   }
+  async function showEstimate() {
+    if (document.fullscreenElement === $('studio')) await document.exitFullscreen();
+    $('estimate').scrollIntoView();
+  }
   function installProjectActions() {
+    for (const link of document.querySelectorAll('a[href^="#"]')) {
+      link.addEventListener('click',event => {
+        if (!pendingImport) return;
+        event.preventDefault();
+        if (!link.hasAttribute('data-estimate')) $(link.hash.slice(1))?.scrollIntoView();
+      });
+    }
     $('share').addEventListener('click',async () => {
       const url = projectURL();
       try {
@@ -1417,6 +1450,7 @@
       } catch (_) {
         $('share-url').value = projectURL();
         $('share-fallback').hidden = false;
+        await showEstimate();
         $('share-url').focus();
         $('share-url').select();
         $('project-status').textContent = 'Ссылка готова. Скопируйте её из поля.';
@@ -1652,15 +1686,10 @@
     $('demo').onclick = () => reset(true);
     $('fold').onclick = () => { $('inspector').hidden = true; };
     mobileLayout.addEventListener('change',() => { $('inspector').hidden = false; });
-    const showEstimate = async () => {
-      if (document.fullscreenElement === $('studio')) await document.exitFullscreen();
-      $('estimate').scrollIntoView();
-    };
     for (const b of document.querySelectorAll('[data-estimate]')) b.onclick = showEstimate;
     for (const b of document.querySelectorAll('[data-action]')) b.onclick = () => $(b.dataset.action).click();
     new MutationObserver(() => {
       notify($('project-status').textContent);
-      if (!$('share-fallback').hidden) showEstimate();
     }).observe($('project-status'),{childList:true});
     $('editor-tabs').addEventListener('click',e => {
       const b = e.target.closest('button');

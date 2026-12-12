@@ -66,6 +66,84 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual([m['start'] for m in saved['modules']], [0,900])
         context.close()
 
+    def test_storage_outage_reloads_latest_edit_not_original_link(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.add_init_script("""(() => {
+            const set = Storage.prototype.setItem;
+            window.restoreWrites = () => { Storage.prototype.setItem = set; };
+            Storage.prototype.setItem = function(k,v) {
+                if (k === 'mb48-kitchen-project-v1') throw new DOMException('Full', 'QuotaExceededError');
+                set.call(this,k,v);
+            };
+        })()""")
+        self.load_project(page, [dict(id=1,type='base',row='back',start=0,width=600)])
+        page.locator('#next-modules').click()
+        page.locator('[data-add=base]').click()
+        total = page.locator('#top-total').inner_text()
+        expect(page.locator('#plan [data-module]')).to_have_count(2)
+        page.locator('#lead-form [name=name]').fill('Только для формы')
+        page.locator('#top-total').click()
+        page.locator('.back-to-studio').click()
+        self.assertIn('#project=', page.url)
+        self.assertNotIn('?project=', page.url)
+        code = page.url.split('#project=')[1]
+        self.assertNotIn('Только для формы', str(json.loads(base64.urlsafe_b64decode(code+'==='))))
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(2)
+        expect(page.locator('#top-total')).to_have_text(total)
+        expect(page.locator('#project-status')).to_contain_text('ссылк')
+        page.evaluate('restoreWrites()')
+        page.locator('#next-modules').click()
+        page.locator('[data-add=base]').click()
+        self.assertNotIn('project=', page.url)
+        expect(page.locator('#project-status')).not_to_contain_text('Не удалось')
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(3)
+
+    def test_storage_outage_mobile_estimate_preserves_recovery_link(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine != self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.evaluate("""() => {
+            Storage.prototype.setItem = () => {throw new Error('Disabled')};
+        }""")
+        page.locator('#open-editor').tap()
+        page.locator('[data-layout=island]').tap()
+        recovery = page.url
+        self.assertIn('#project=', recovery)
+        page.locator('#dock-total').tap()
+        expect(page.locator('#estimate')).to_be_in_viewport()
+        self.assertEqual(page.url, recovery)
+        page.reload()
+        expect(page.locator('#plan [data-island-worktop]')).to_have_count(1)
+        self.assertNotIn('project=', page.url)
+
+    def test_lost_webgl_keeps_editable_plan_and_estimate(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context, first_visit=True)
+        canvas = page.locator('#scene canvas')
+        expect(canvas).to_be_visible()
+        total = page.locator('#top-total').inner_text()
+        canvas.evaluate("el => el.dispatchEvent(new Event('webglcontextlost',{cancelable:true}))")
+        expect(page.locator('#view3d')).to_be_disabled()
+        expect(page.locator('#plan')).to_be_visible()
+        expect(page.locator('#top-total')).to_have_text(total)
+        page.locator('#dismiss-hint').click()
+        page.locator('[data-tab=room]').click()
+        page.locator('[data-layout=island]').click()
+        expect(page.locator('#plan [data-island-worktop]')).to_have_count(1)
+        page.locator('#undo').click()
+        expect(page.locator('#top-total')).to_have_text(total)
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(12)
+        expect(page.locator('#top-total')).to_have_text(total)
+
     def test_save_retry_and_manual_link_follow_edits(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
@@ -1688,6 +1766,53 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules"),
                          project['modules'])
         context.close()
+
+    def test_lead_retries_only_clear_form_on_matching_confirmation(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        sent = []
+
+        def respond(route):
+            payload = route.request.post_data_json
+            sent.append(payload)
+            if len(sent) == 1:
+                return route.abort('internetdisconnected')
+            if len(sent) == 2:
+                return route.fulfill(status=503, json={'ok':False, 'message':'Сервис временно недоступен'})
+            if len(sent) == 3:
+                return route.fulfill(status=200, body='Not JSON')
+            if len(sent) == 4:
+                return route.fulfill(status=200, json={'ok':True, 'requestId':'unmatched'})
+            route.fulfill(status=200, json={'ok':True, 'requestId':payload['requestId']})
+
+        page.route('**/api/request.php', respond)
+        form = page.locator('#lead-form')
+        name = form.locator('[name=name]')
+        note = form.locator('[name=comment]')
+        consent = form.locator('[name=consent]')
+        name.fill('Тест')
+        form.locator('[name=phone]').fill('+7 900 000 00 00')
+        note.fill('Комментарий к проекту')
+        consent.check()
+        status = page.locator('#lead-status')
+        submit = page.locator('#lead-submit')
+        for i in range(4):
+            submit.click()
+            expect(submit).to_be_enabled()
+            expect(status).to_contain_text('временно недоступен' if i == 1 else 'Не удалось подтвердить')
+            expect(name).to_have_value('Тест')
+            expect(note).to_have_value('Комментарий к проекту')
+            expect(consent).to_be_checked()
+            self.assertEqual(len(sent), i+1)
+            self.assertEqual(sent[-1], sent[0])
+        note.fill('Изменённый комментарий')
+        submit.click()
+        expect(status).to_contain_text('Проект отправлен')
+        self.assertNotEqual(sent[-1]['requestId'], sent[0]['requestId'])
+        expect(name).to_have_value('')
+        expect(note).to_have_value('')
+        expect(consent).not_to_be_checked()
 
     def test_iphone_bottom_sheet_and_consent_submission(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
