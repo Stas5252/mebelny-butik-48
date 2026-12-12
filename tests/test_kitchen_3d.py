@@ -617,6 +617,34 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(page.locator('#plan').evaluate('el => getComputedStyle(el).touchAction'), 'none')
         context.close()
 
+    def test_print_from_plan_includes_photographic_materials(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        expect(page.locator('#scene canvas')).to_have_count(0)
+        page.evaluate("""() => {
+            window.print = () => {};
+            const Renderer = THREE.WebGLRenderer;
+            THREE.WebGLRenderer = function (...args) {
+                const renderer = new Renderer(...args);
+                const render = renderer.render;
+                renderer.render = function(scene, camera) {
+                    if (scene.environment) {
+                        window.maps = [];
+                        scene.traverse(o => {
+                            const img = o.material?.map?.image;
+                            if (img?.naturalWidth) window.maps.push(img.id);
+                        });
+                    }
+                    return render.call(renderer,scene,camera);
+                };
+                return renderer;
+            };
+        }""")
+        page.locator('[data-action=print]').click()
+        expect(page.locator('#print-plan img')).to_have_count(1, timeout=60000)
+        self.assertIn('material-parquet', page.evaluate('window.maps'))
+        context.close()
+
     def test_partition_blocks_selection_of_hidden_cabinet(self):
         context = self.browser.new_context()
         page = self.open_planner(context)

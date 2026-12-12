@@ -1241,6 +1241,7 @@
     window.addEventListener('beforeprint',() => {if (!prepared) preparePrint();});
     window.addEventListener('afterprint',() => {prepared = false;});
     $('print').addEventListener('click',async () => {
+      await Promise.allSettled([...$('materials').children].map(image => image.decode()));
       const image = preparePrint();
       if (image) await image.decode().catch(() => image.remove());
       prepared = true;

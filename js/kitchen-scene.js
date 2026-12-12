@@ -169,13 +169,13 @@ window.createKitchenScene = function (host, onLost, edit) {
     map.encoding = T.sRGBEncoding; map.wrapS = map.wrapT = T.RepeatWrapping;
     map.anisotropy = Math.min(phone ? 2 : 6,renderer.capabilities.getMaxAnisotropy());
     if (photo) {
-      const image = new Image();
-      image.onload = () => {
+      const image = document.getElementById('material-'+photo);
+      const apply = () => {
         map.image = image;
         map.needsUpdate = true;
-        invalidate();
       };
-      image.src = 'images/kitchen-'+photo+'.webp';
+      if (image.complete && image.naturalWidth) apply();
+      else image.addEventListener('load',() => {apply();invalidate();},{once:true});
     }
     return map;
   }
