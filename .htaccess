@@ -7,13 +7,14 @@ ErrorDocument 404 /404.html
   RewriteEngine On
   # Keep certificate renewal challenges reachable over HTTP.
   RewriteRule ^\.well-known/acme-challenge/ - [L]
-  RewriteCond %{HTTP_HOST} !^mebelbutik48\.ru$ [NC]
-  RewriteRule ^ https://mebelbutik48.ru%{REQUEST_URI} [R=301,L,NE]
+  RewriteRule ^configurator\.html$ https://mebelbutik-48.online/kitchen-3d.html [R=301,L,QSD,NC]
+  RewriteCond %{HTTP_HOST} !^mebelbutik-48\.online$ [NC]
+  RewriteRule ^ https://mebelbutik-48.online%{REQUEST_URI} [R=301,L,NE]
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP:X-Forwarded-Proto} !^https$ [NC]
-  RewriteRule ^ https://mebelbutik48.ru%{REQUEST_URI} [R=301,L,NE]
+  RewriteRule ^ https://mebelbutik-48.online%{REQUEST_URI} [R=301,L,NE]
   RewriteCond %{THE_REQUEST} \s/+index\.html[?\s] [NC]
-  RewriteRule ^index\.html$ https://mebelbutik48.ru/ [R=301,L]
+  RewriteRule ^index\.html$ https://mebelbutik-48.online/ [R=301,L]
 </IfModule>
 
 <IfModule mod_headers.c>
@@ -46,3 +47,7 @@ ErrorDocument 404 /404.html
 <FilesMatch "(^\.|\.(bak|sql|log|ini|sh|py|md)$)">
   Require all denied
 </FilesMatch>
+
+<IfModule mod_mime.c>
+AddType application/manifest+json .webmanifest
+</IfModule>

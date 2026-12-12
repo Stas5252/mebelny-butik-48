@@ -9,7 +9,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = re.search(r'<link rel="canonical" href="([^"]+)">',(ROOT/'index.html').read_text()).group(1)
-PAGES = ('index.html', 'configurator.html', 'privacy.html', 'consent.html', 'details.html')
+PAGES = tuple(p.name for p in ROOT.glob('*.html') if p.name not in ('404.html', 'configurator.html')
+              and not p.name.startswith(('google','yandex_')))
 
 class Page(HTMLParser):
  def __init__(self, path):
@@ -74,7 +75,7 @@ class SEOTests(unittest.TestCase):
    self.assertTrue((ROOT/value.removeprefix(BASE)).is_file(),value)
 
  def test_primary_image_metadata_matches_the_shared_preview(self):
-  for name in ('index.html','configurator.html'):
+  for name in ('index.html','kitchen-3d.html'):
    page=self.pages[name];url=page.values('meta',{'property':'og:image'},'content')[0]
    labels=page.values('meta',{'name':'twitter:image:alt'},'content')
    self.assertEqual(len(labels),1);self.assertTrue(labels[0])
@@ -111,13 +112,24 @@ class SEOTests(unittest.TestCase):
     url=urlsplit(value)
     if url.scheme and not value.startswith(BASE):continue
     relative=value[len(BASE):] if value.startswith(BASE) else value
-    u=urlsplit(relative);path=unquote(u.path) or name
+    u=urlsplit(relative);path=unquote(u.path).lstrip('/') if u.path else name
+    if path in ('','./'):path='index.html'
     target=ROOT/path
     with self.subTest(page=name,url=value):
      self.assertTrue(target.is_file(),f'Missing internal target: {target}')
      if u.fragment and path.endswith('.html'):
       document=self.pages.get(path) or Page(target)
       self.assertIn(unquote(u.fragment),document.ids)
+ def test_legacy_planner_redirect_and_links(self):
+  redirect=Page(ROOT/'configurator.html')
+  self.assertEqual(redirect.values('meta',{'http-equiv':'refresh'},'content'),['0; url=kitchen-3d.html'])
+  self.assertEqual(redirect.values('link',{'rel':'canonical'},'href'),[BASE+'kitchen-3d.html'])
+  for name,page in self.pages.items():
+   with self.subTest(page=name):
+    self.assertNotIn('configurator.html',page.values('a',{},'href'))
+    if name!='kitchen-3d.html' and not any('noindex' in r for r in page.values('meta',{'name':'robots'},'content')):
+     self.assertIn('kitchen-3d.html',page.values('a',{},'href'))
+
  def test_structured_data_matches_contacts_without_invented_ratings(self):
   home=self.pages['index.html'].schemas;self.assertEqual(len(home),1)
   graph=home[0]['@graph'];business=next(x for x in graph if x.get('@id')==BASE+'#business')
@@ -130,10 +142,10 @@ class SEOTests(unittest.TestCase):
    for schema in p.schemas:
     text=json.dumps(schema)
     self.assertNotIn('aggregateRating',text);self.assertNotIn('FAQPage',text)
-  app=self.pages['configurator.html'].schemas[0]['@graph']
+  app=self.pages['kitchen-3d.html'].schemas[0]['@graph']
   self.assertIn('WebApplication',[x['@type'] for x in app]);self.assertIn('BreadcrumbList',[x['@type'] for x in app])
  def test_social_preview_matches_canonical_and_page_summary(self):
-  for name in ('index.html','configurator.html'):
+  for name in ('index.html','kitchen-3d.html'):
    p=self.pages[name]
    self.assertEqual(p.values('meta',{'property':'og:title'},'content'),p.title)
    self.assertEqual(p.values('meta',{'property':'og:description'},'content'),p.values('meta',{'name':'description'},'content'))

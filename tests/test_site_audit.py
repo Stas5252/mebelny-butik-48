@@ -1,16 +1,17 @@
 import os
 import unittest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 class AuditFixTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   cls.p=sync_playwright().start()
-  cls.browser=cls.p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
+  cls.browser=cls.p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),headless=True,args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'])
  @classmethod
  def tearDownClass(cls):cls.browser.close();cls.p.stop()
  def setUp(self):
   self.context=self.browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
+  self.context.route('**/*',lambda route:route.abort() if route.request.method=='POST' else route.continue_())
   self.page=self.context.new_page();self.page.set_default_timeout(5000);self.page.goto('http://localhost:3000/',wait_until='domcontentloaded')
   self.page.evaluate('window.contactSettings.requestsEnabled=true;window.contactSettings.requestEndpoint="";window.refreshContactMode();')
  def tearDown(self):self.context.close()
@@ -131,14 +132,25 @@ class AuditFixTests(unittest.TestCase):
   content=Path(download.path()).read_text()
   self.assertIn('Подбор кухни:',content)
   self.assertNotIn('Телефон:',content)
+ def test_configurator_home_links(self):
+  for selector in ['.nv','#mm','.cfg-banner','#quiz','.ft']:
+   links=self.page.locator(selector+' a[href="kitchen-3d.html"]')
+   self.assertEqual(links.count(),3 if selector=='.cfg-banner' else 1)
+  self.assertEqual(self.page.locator('a[href*="configurator.html"]').count(),0)
+  self.page.locator('.cfg-card').click()
+  self.page.wait_for_url('**/kitchen-3d.html')
+  expect(self.page.locator('#scene canvas')).to_be_visible()
+
  def test_configurator_stops_rendering_when_idle_and_updates_on_change(self):
   self.page.goto('http://localhost:3000/configurator.html',wait_until='networkidle')
+  self.page.wait_for_url('**/kitchen-3d.html')
+  expect(self.page.locator('#scene canvas')).to_be_visible()
   self.page.evaluate('()=>{window.auditRenderCount=0;const raf=window.requestAnimationFrame;window.requestAnimationFrame=function(callback){window.auditRenderCount++;return raf.call(window,callback);};}')
   self.page.wait_for_timeout(1500)
   self.page.evaluate('window.auditRenderCount=0')
   self.page.wait_for_timeout(600)
   self.assertEqual(self.page.evaluate('window.auditRenderCount'),0,'Idle scene keeps consuming GPU/CPU')
-  self.page.locator('#frameSwatches [data-v="champagne"]').click()
+  self.page.locator('[data-camera=front]').click()
   self.page.wait_for_function('window.auditRenderCount>0')
   self.assertGreater(self.page.locator('#viewport canvas').count(),0)
 
@@ -147,33 +159,29 @@ class AuditFixTests(unittest.TestCase):
   self.page.on('pageerror',lambda error:errors.append(str(error)))
   self.page.add_init_script("const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return /^webgl|experimental-webgl/.test(type)?null:original.call(this,type,...args);};")
   self.page.goto('http://localhost:3000/configurator.html',wait_until='networkidle')
-  self.assertIn('3D-конструктор',self.page.get_by_role('alert').inner_text())
+  expect(self.page.locator('#plan-tip')).to_contain_text('3D недоступен')
   self.assertEqual(errors,[])
-  self.assertEqual(self.page.locator('#costPrice').inner_text(),'—')
-  self.assertTrue(self.page.locator('[data-module="shelf"]').is_disabled())
-  self.page.get_by_role('link',name='Обсудить проект').click()
-  self.page.wait_for_url('**/index.html#cta')
-  self.assertTrue(self.page.locator('#contactFallback').is_visible())
+  expect(self.page.locator('#view3d')).to_be_disabled()
+  expect(self.page.locator('#plan')).to_be_visible()
+  self.page.locator('#dock-total').click()
+  expect(self.page.locator('#lead-status')).to_contain_text('Позвоните')
 
  def test_configurator_with_unavailable_library_keeps_order_navigation(self):
   self.page.route('**/js/OrbitControls.js',lambda route:route.abort())
   self.page.goto('http://localhost:3000/configurator.html',wait_until='networkidle')
-  self.assertTrue(self.page.get_by_role('alert').is_visible())
-  self.assertEqual(self.page.locator('#costPrice').inner_text(),'—')
-  self.page.locator('#btnOrder').click()
-  self.page.wait_for_url('**/index.html#cta')
-  self.assertTrue(self.page.locator('#contactFallback').is_visible())
+  expect(self.page.locator('#plan-tip')).to_contain_text('Не удалось загрузить 3D')
+  self.page.locator('#dock-total').click()
+  expect(self.page.locator('#estimate')).to_be_in_viewport()
+  expect(self.page.locator('#lead-form')).to_be_visible()
 
  def test_configurator_passes_accurate_cost_and_russian_labels(self):
   self.page.goto('http://localhost:3000/configurator.html')
-  self.page.locator('#frameSwatches [data-v="champagne"]').click()
-  price=self.page.locator('#costPrice').inner_text()
-  self.page.locator('#costOrder').click()
-  self.page.wait_for_url('**/index.html#cta')
-  text=self.page.locator('#projectText').input_value()
-  self.assertIn('Шампань браш',text)
-  import re
-  self.assertEqual(re.findall(r'\d+',price),re.findall(r'\d+',text.split('Предварительный расчёт:')[1]))
-  self.assertIn(text,self.open_request_draft())
+  self.page.wait_for_url('**/kitchen-3d.html')
+  self.page.locator('#open-editor').click()
+  self.page.locator('[data-layout=island]').click()
+  price=self.page.locator('#dock-total').inner_text()
+  self.page.locator('#dock-total').click()
+  expect(self.page.locator('#estimate-body .spec')).to_contain_text('островом')
+  expect(self.page.locator('#estimate-body .total dd')).to_have_text(price)
 
 if __name__=='__main__':unittest.main(verbosity=2)
