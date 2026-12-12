@@ -8,7 +8,7 @@
   const layouts = {line:'Прямая', corner:'Угловая', u:'П-образная', island:'С островом'};
   const rowNames = {back:'Основная стена', left:'Левая стена', right:'Правая стена', island:'Остров', furniture:'Обеденная зона'};
   const wallNames = {back:rowNames.back,left:rowNames.left,right:rowNames.right,front:'Передняя стена'};
-  const featureNames = {window:'Окно',door:'Дверь',column:'Колонна',duct:'Короб'};
+  const featureNames = {window:'Окно',door:'Дверь',column:'Колонна',duct:'Короб',partition:'Перегородка'};
   const sideLength = (s,wall) => s.walls?.[wall] ?? s.depth;
   const wallLength = (s,wall) => wall === 'back' || wall === 'front' ? s.width : sideLength(s,wall);
   function automaticFeatures(s) {
@@ -42,10 +42,12 @@
       ['start','width','height','sill','depth'].every(k => Number.isInteger(f[k])) &&
       f.start >= 0 && f.width >= 100 && f.start+f.width <= wallLength(s,f.wall) &&
       f.sill >= 0 && f.height >= 100 && f.sill+f.height <= s.height &&
-      (openings(f) ? f.depth === 0 : f.depth >= 100 && f.depth <= 1200) &&
-      (f.type !== 'door' && f.type !== 'column' || f.sill === 0)) &&
+      (openings(f) ? f.depth === 0 : f.depth >= 100 && f.depth <= (f.type === 'partition'
+        ? (['left','right'].includes(f.wall) ? s.width : s.depth) : 1200)) &&
+      (!['door','column','partition'].includes(f.type) || f.sill === 0)) &&
       items.every((f,i) => !items.slice(0,i).some(b => {
-        if ((!openings(f) && !openings(b)) || f.sill >= b.sill+b.height || b.sill >= f.sill+f.height) return false;
+        if (f.sill >= b.sill+b.height || b.sill >= f.sill+f.height) return false;
+        if (!openings(f) && !openings(b) && ![f.type,b.type].includes('partition')) return false;
         if (openings(f) && openings(b) && f.wall !== b.wall) return false;
         const a = featureBox(s,f,f.depth || 1), other = featureBox(s,b,b.depth || 1);
         return a.x < other.x+other.w && other.x < a.x+a.w && a.z < other.z+other.d && other.z < a.z+a.d;
@@ -401,7 +403,17 @@
       return false;
     }
   }
-  function announce(message) { $('editor-message').textContent = message; }
+  let noticeTimer;
+  function notify(message) {
+    clearTimeout(noticeTimer);
+    $('notice').textContent = message;
+    $('notice').hidden = !message;
+    noticeTimer = setTimeout(() => { $('notice').hidden = true; },3500);
+  }
+  function announce(message) {
+    $('editor-message').textContent = message;
+    notify(message);
+  }
   function commit(next, before = state) {
     if (JSON.stringify(next) === JSON.stringify(before)) return;
     undo.push(copy(before));
@@ -610,8 +622,8 @@
       wallLabel.append(wall);
       fields.append(wallLabel);
       for (const [key,label] of Object.entries({start:'От начала, мм',width:'Ширина, мм',height:'Высота, мм',sill:'От пола, мм',depth:'Глубина, мм'})) {
-        if (key === 'depth' && !f.depth || key === 'sill' && ['door','column'].includes(f.type)) continue;
-        const field = element('label',label);
+        if (key === 'depth' && !f.depth || key === 'sill' && ['door','column','partition'].includes(f.type)) continue;
+        const field = element('label',f.type === 'partition' && key === 'depth' ? 'Длина, мм' : label);
         const input = element('input','',{id:'feature-'+i+'-'+key,type:'number',inputmode:'numeric',min:0,step:1,value:f[key]});
         input.addEventListener('change',() => changeFeature(i,{[key]:input.valueAsNumber}));
         field.append(input);
@@ -640,6 +652,7 @@
   }
   function addFeature() {
     const type = $('feature-type').value;
+    if (type === 'partition') return startWall();
     const list = features(state);
     if (list.length >= 12) return;
     const [width,height,sill,depth] = {window:[900,900,1050,0],door:[800,2000,0,0],column:[300,state.height,0,300],duct:[400,400,1800,300]}[type];
@@ -686,33 +699,108 @@
   }
   function renderCatalog() {
     const filter = $('category').value;
-    $('add-wall').disabled = filter === 'furniture';
-    $('catalog').replaceChildren(...Object.entries(catalog).filter(([,item]) => item[1] === filter).map(([type,item]) => {
+    const query = $('search').value.trim().toLowerCase();
+    const groups = {shelves:['shelves','radius','wine'],equipment:['oven','dishwasher','hood','fridge','appliance','microwave','hob','ovenOnly']};
+    const matches = Object.entries(catalog).filter(([type,item]) => query ?
+      item[0].toLowerCase().includes(query) : filter === 'all' || item[1] === filter || groups[filter]?.includes(type));
+    for (const b of $('editor-tabs').querySelectorAll('[data-kind]')) {
+      b.setAttribute('aria-pressed',String(!query && b.dataset.kind === filter));
+    }
+    $('add-wall').disabled = filter === 'furniture' && !query;
+    $('catalog').replaceChildren(...matches.map(([type,item]) => {
       const b = button(item[0],{'data-add':type},() => add(type));
       b.prepend(moduleIcon(type,item[1]));
-      b.append(element('small',item[2].join(' / ')+' мм'));
-      b.disabled = (addWall === 'island' && !['lower','furniture'].includes(filter)) ||
+      b.title = item[2].join(' / ')+' мм';
+      b.append(element('small',item[3]+' мм'));
+      b.disabled = (addWall === 'island' && !['lower','furniture'].includes(item[1])) ||
         (type === 'cornerUpper' && (addWall !== 'back' || !['corner','u'].includes(state.layout)));
       return b;
     }));
+    if (!matches.length) $('catalog').textContent = 'Ничего не найдено';
   }
   function moduleIcon(type,kind) {
-    const svg = shape('svg',{viewBox:'0 0 52 37',width:52,height:37,'aria-hidden':'true'});
-    const tall = kind === 'tall', y = tall ? 4 : 12, h = tall ? 30 : 22;
-    const dark = ['oven','ovenOnly','dishwasher'].includes(type);
-    svg.append(shape('path',{d:'M9 '+y+'l8 -4h25l-7 4z',fill:'#e2d7c0'}),
-      shape('path',{d:'M35 '+y+'l7 -4v'+h+'l-7 4z',fill:'#586253'}),
-      shape('rect',{x:9,y,width:26,height:h,rx:1,fill:dark?'#424642':'#8e9a80'}));
-    if (['drawers','drawers2'].includes(type) || tall) {
-      const lines = type === 'drawers' ? [y+7,y+14] : type === 'drawers2' ? [y+11] : [y+19];
-      for (const line of lines) svg.append(shape('path',{d:'M10 '+line+'h24',stroke:'#525950'}));
+    const svg = shape('svg',{viewBox:'0 0 104 96','aria-hidden':'true'});
+    const draw = (tag,attrs) => svg.append(shape(tag,attrs));
+    const rect = (x,y,width,height,fill) => draw('rect',{x,y,width,height,fill});
+    const path = (d,fill) => draw('path',{d,fill});
+    const ellipse = (cx,cy,rx,ry,fill) => draw('ellipse',{cx,cy,rx,ry,fill});
+    const ink = '#262a2e', metal = '#aeb6b5', light = '#e0e3df', wood = '#af8256';
+    ellipse(53,84,41,6,'#24241e14');
+    if (kind === 'furniture' || type === 'bar') {
+      if (type === 'stool') {
+        ellipse(51,81,19,5,ink);
+        rect(48,33,6,48,ink);
+        rect(34,59,32,3,ink);
+        ellipse(51,36,23,9,'#745238');
+        ellipse(51,31,23,9,'#c39d71');
+      } else {
+        const y = type === 'bar' ? 18 : 30;
+        for (const x of [12,64,35,87]) rect(x,y,5,(x===12||x===64 ? 84 : 69)-y,ink);
+        path(`M5 ${y}h68l25 -14v5L73 ${y+5}H5Z`,'#775636');
+        path(`M5 ${y}h68l25 -14H30Z`,'#d3ab82');
+      }
+      return svg;
     }
-    if (type === 'oven' || type === 'ovenOnly') svg.append(shape('rect',{x:13,y:y+8,width:18,height:9,rx:1,fill:'#1f2525'}));
-    if (type === 'sink') svg.append(shape('ellipse',{cx:25,cy:y-2,rx:6,ry:1.8,fill:'#788278'}));
-    svg.append(shape('path',{d:'M19 '+(y+4)+'h7',stroke:'#f5e4ae','stroke-width':1.6,'stroke-linecap':'round'}));
+    const tall = kind === 'tall' || ['door','column','partition'].includes(type);
+    const h = tall ? 73 : type === 'duct' ? 22 : 50;
+    const w = type === 'partition' ? 7 : type === 'bottle' || type === 'column' ? 19 : tall ? 35 : 54;
+    const x = 43-w/2, y = 84-h, edge = x+w;
+    const face = type === 'door' ? '#996f50' : kind === 'upper' ? '#ded9cb' : '#99a48f';
+    const stone = kind === 'lower' ? '#e5e1da' : light;
+    path(`M${edge} ${y}l19 -9v${h}l-19 9Z`,'#666e64');
+    rect(x,y,w,h,face);
+    path(`M${x} ${y}l19 -9h${w}l-19 9Z`,stone);
+    if (kind === 'construction') {
+      if (type === 'window') {
+        rect(x,y,w,h,light);
+        for (const dx of [3,28]) rect(x+dx,y+3,23,h-6,'#c0dfed');
+      }
+      if (type === 'door') rect(edge-10,51,9,2,'#f6d49a');
+      return svg;
+    }
+    if (kind !== 'upper') rect(x,y+h-4,w,4,'#565c54');
+    if (kind === 'lower') rect(x-1,y-1,w+2,3,'#c8c3b9');
+    const handle = top => rect(x+w*.32,top,w*.36,1.8,'#705436');
+    if (['radius','shelves','wine'].includes(type)) {
+      rect(x+2,y+1,w-4,h-4,type === 'wine' ? ink : '#85765e');
+      for (const pos of [y+14,y+30,y+45]) {
+        if (type === 'wine') for (let dx=9;dx<w;dx+=12) ellipse(x+dx,pos-6,3.5,3.5,'#715442');
+        path(`M${x} ${pos}l7 -5h${w-8}v7H${x+(type==='radius'?8:0)}Z`,'#d2b78d');
+      }
+    } else if (['oven','ovenOnly','microwave','appliance','niche','dishwasher'].includes(type)) {
+      const top = tall ? 31 : y+3;
+      rect(x+1,top,w-2,36,type === 'niche' ? wood : ink);
+      if (type !== 'niche') {
+        rect(x+1,top,w-2,7,metal);
+        rect(x+6,top+13,w-12,19,'#414844');
+        rect(x+4,top+9,w-8,2,light);
+        for (const dx of [7,w-7]) ellipse(x+dx,top+3,1.7,1.7,ink);
+      }
+    } else {
+      handle(y+6);
+      const lines = type === 'drawers' ? [14,29] : type === 'drawers2' ? [23] : tall ? [44] : [];
+      for (const line of lines) {
+        rect(x,y+line,w,1,'#555c50');
+        handle(y+line+4);
+      }
+      if (['base','drying','cornerUpper','cabinet','sink'].includes(type)) rect(42.5,y+2,1,h-6,'#727969');
+      if (type === 'hood') rect(x-2,y+h-5,w+4,5,'#565953');
+    }
+    if (type === 'oven' || type === 'hob') {
+      path('M22 33l14-7h43l-14 7Z',ink);
+      for (const dx of [0,22]) ellipse(39+dx,29.5,7,2,'#555d5b');
+    }
+    if (type === 'sink') {
+      ellipse(52,30,16,3.5,'#68716b');
+      draw('path',{d:'M60 28V17q0-10-9-5l-3 6',fill:'none',stroke:'#566260','stroke-width':2.5});
+    }
     return svg;
   }
   function setTab(tab, open = false) {
+    if (tab !== 'room') stopWall();
+    $('inspector').hidden = false;
+    $('inspector').scrollTop = 0;
+    for (const menu of document.querySelectorAll('[data-menu]')) menu.hidden = menu.dataset.menu !== tab;
     for (const b of $('editor-tabs').querySelectorAll('[data-tab]')) {
       b.setAttribute('aria-pressed',String(b.dataset.tab === tab));
       $(b.dataset.tab).hidden = b.dataset.tab !== tab;
@@ -739,7 +827,7 @@
   }
   function select(id, open) {
     selected = id;
-    setTab('modules',open);
+    if (open || !$('inspector').hidden) setTab('modules',open);
     render();
   }
   function box(s,m,depth) {
@@ -820,10 +908,82 @@
     const svg = $('plan');
     return new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
   }
+  let wallDrag;
+  function stopWall() {
+    $('wall-guide').hidden = true;
+    $('draw-wall').setAttribute('aria-pressed','false');
+    if (wallDrag) wallDrag.preview.remove();
+    wallDrag = null;
+  }
+  function startWall() {
+    stopWall();
+    if (features(state).length >= 12) return announce('В комнате уже 12 элементов. Сначала удалите один.');
+    closeEditor();
+    deselect();
+    setTab('room');
+    setView('2d');
+    $('wall-guide').hidden = false;
+    $('draw-wall').setAttribute('aria-pressed','true');
+    $('viewport').scrollIntoView({block:'nearest'});
+  }
+  function installWalls() {
+    const svg = $('plan');
+    const snap = n => Math.round(n/50)*50;
+    $('draw-wall').onclick = startWall;
+    $('cancel-wall').onclick = stopWall;
+    document.addEventListener('keydown',e => { if (e.key === 'Escape') stopWall(); });
+    svg.addEventListener('pointerdown',e => {
+      if ($('wall-guide').hidden || !e.isPrimary || e.button !== 0 || drag || wallDrag) return;
+      const {x,y} = planPoint(e);
+      const sides = {back:Math.abs(y),front:Math.abs(state.depth-y),left:Math.abs(x),right:Math.abs(state.width-x)};
+      const wall = Object.keys(sides).sort((a,b) => sides[a]-sides[b])[0];
+      const start = snap((['left','right'].includes(wall) ? y : x)-50);
+      if (sides[wall] > 300 || start < 0 || start+100 > wallLength(state,wall)) {
+        notify('Начните на линии одной из стен.');
+        return;
+      }
+      const preview = shape('g',{'pointer-events':'none'});
+      svg.append(preview);
+      const part = {type:'partition',wall,start,width:100,height:state.height,sill:0,depth:0};
+      wallDrag = {id:e.pointerId,part,preview};
+      svg.setPointerCapture(e.pointerId);
+    });
+    function update(e) {
+      const {part,preview} = wallDrag;
+      const {x,y} = planPoint(e);
+      const length = {back:y,front:state.depth-y,left:x,right:state.width-x}[part.wall];
+      const max = ['left','right'].includes(part.wall) ? state.width : state.depth;
+      part.depth = clamp(snap(length),0,max);
+      const b = featureBox(state,part,part.depth);
+      const next = {...state,features:[...features(state),part]};
+      const fits = validFeatures(next) && next.modules.every(m =>
+        gaps(next,m,true).some(([a,z]) => m.start >= a && m.start <= z));
+      const color = fits ? '#387346' : '#ac3329';
+      preview.replaceChildren(shape('rect',{x:b.x,y:b.z,width:b.w,height:b.d,fill:color,opacity:.8}),
+        shape('text',{x:b.x+b.w/2,y:b.z+b.d/2,fill:color,'text-anchor':'middle','font-size':120,
+          'paint-order':'stroke',stroke:'white','stroke-width':30},part.depth+' мм'));
+      return fits ? next : null;
+    }
+    svg.addEventListener('pointermove',e => {if (wallDrag?.id === e.pointerId) update(e);});
+    svg.addEventListener('pointerup',e => {
+      if (wallDrag?.id !== e.pointerId) return;
+      const next = update(e);
+      wallDrag.preview.remove();
+      wallDrag = null;
+      if (!next) {
+        notify('Не хватает места. Проведите от свободной стены не менее 100 мм.');
+        return;
+      }
+      stopWall();
+      commit(next);
+      announce('Перегородка добавлена. Размеры можно изменить в разделе «Стены, проёмы и препятствия».');
+    });
+    svg.addEventListener('lostpointercapture',e => {if (wallDrag?.id === e.pointerId) stopWall();});
+  }
   function installDrag() {
     const svg = $('plan');
     svg.addEventListener('pointerdown',(e) => {
-      if (!e.isPrimary || e.button !== 0 || drag) return;
+      if (!$('wall-guide').hidden || !e.isPrimary || e.button !== 0 || drag) return;
       const target = e.target.closest('[data-module]');
       if (!target) {deselect();return;}
       const id = Number(target.dataset.module);
@@ -895,6 +1055,7 @@
     });
     return {
       setCamera:scene.setCamera,
+      moveCamera:scene.moveCamera,
       snapshot:scene.snapshot,
       draw() {
         const s = state;
@@ -915,6 +1076,7 @@
     };
   }
   function setView(next, message) {
+    if (next === '3d') stopWall();
     mode = next;
     $('studio').classList.toggle('is-3d',next === '3d');
     $('fullscreen').hidden = !document.fullscreenEnabled || (next !== '3d' && document.fullscreenElement !== $('studio'));
@@ -924,6 +1086,7 @@
     $('view2d').setAttribute('aria-pressed',String(next === '2d'));
     $('view3d').setAttribute('aria-pressed',String(next === '3d'));
     $('plan-tip').textContent = message || (next === '2d' ? 'Нажмите на модуль, чтобы открыть его настройки, или перетащите вдоль ряда.' : 'Нажмите на модуль или перетащите его вдоль ряда. Потяните за свободную область для вращения.');
+    if (message) notify(message);
     clearTimeout(sceneUpdate);
     if (next !== '3d') return;
     sceneUpdate = setTimeout(() => {
@@ -995,6 +1158,7 @@
     }
     $('estimate-body').replaceChildren(room,dl);
     $('dock-total').textContent = p.total ? money.format(p.total) : 'Расчёт';
+    $('top-total').textContent = '≈ '+money.format(p.total);
   }
   function projectURL() {
     const url = new URL(location.href);
@@ -1169,12 +1333,111 @@
     });
   }
   function render() {
+    stopWall();
     drawPlan($('plan'),true);
     renderEditor();
     renderEstimate();
     $('undo').disabled = !undo.length;
     $('redo').disabled = !redo.length;
     if (mode === '3d') setView('3d');
+  }
+  function installTools() {
+    for (const [type,name] of Object.entries(featureNames)) {
+      const b = button(name,{'data-build':type},() => {
+        $('feature-type').value = type;
+        addFeature();
+      });
+      b.prepend(moduleIcon(type,'construction'));
+      $('construction').append(b);
+    }
+    const icons = {
+      undo:'M9 5 3 11l6 6M3 11h11q7 0 7 8',redo:'M15 5l6 6-6 6m6-6H10q-7 0-7 8',
+      new:'M14 2H5v20h14V7zM14 2v6h5M8 14h8m-4-4v8',
+      folder:'M3 19V5h7l2 3h8v3M3 19l2-8h17l-2 8z',
+      link:'M9 15l6-6m-5 0-5 5a4 4 0 0 0 6 6l4-4m-6-8 4-4a4 4 0 0 1 6 6l-4 4',
+      print:'M6 8V3h12v5M6 17H2V8h20v9h-4M6 13h12v8H6zM18 10.5h1',
+      image:'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M16 8h1',
+      pencil:'M3 21l1-5L17 3l4 4L8 20zM14 6l4 4',
+      screen:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
+      room:'M2 11 12 3l10 8m-17-2v12h5v-7h4v7h5V9',
+      sliders:'M3 6h5m4 0h9M3 17h9m4 0h5M8 3h4v6H8zm4 11h4v6h-4z',
+      modules:'M3 3h18v18H3zM12 3v18M8 10v3m8-3v3',
+      paint:'M3 3h15v7H3zm15 3h3v7h-9v3m-1 0h2v6h-2z',
+      island:'M2 8h20v3H2zm2 3v9h16v-9M9 11v9m6-9v9',
+      oven:'M4 3h16v18H4zM4 9h16m-12-3h1m6 0h1m-9 6h10v6H7z',
+      sink:'M2 12h20m-18 0 2 7h12l2-7M8 12V6a3 3 0 0 1 6 0v1',
+      chair:'M6 14V4h12v10M4 14h16v3H4zM6 17v4m12-4v4',
+      handle:'M3 8h18v4H3zm3 4v4h2v-4m8 0v4h2v-4',
+      lamp:'M12 2v5M4 16a8 8 0 0 1 16 0zM10 19q2 4 4 0',
+      frame:'M3 4h18v16H3zm4 4h10v8H7z',
+      left:'M7 6l-5 5 5 5M2 11c0-6 20-6 20 1 0 4-7 6-12 5',
+      right:'M17 6l5 5-5 5m5-5C22 5 2 5 2 12c0 4 7 6 12 5',
+      up:'M5 12l7-7 7 7m-7-7v15',down:'M5 12l7 7 7-7m-7 7V4',
+      in:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6M7 10h6m-3-3v6',
+      out:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6M7 10h6'
+    };
+    for (const el of document.querySelectorAll('[data-icon]')) {
+      const svg = shape('svg',{viewBox:'0 0 24 24',class:'icon','aria-hidden':true});
+      svg.append(shape('path',{d:icons[el.dataset.icon],fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round'}));
+      el.prepend(svg);
+    }
+    for (const b of $('layouts').children) {
+      const paths = {line:'M4 5h34',corner:'M4 20V5h34',u:'M4 20V5h34v15',island:'M4 5h34M12 18h18'};
+      const svg = shape('svg',{viewBox:'0 0 42 24',width:42,height:24,'aria-hidden':true});
+      svg.append(shape('path',{d:paths[b.dataset.layout],stroke:'#57634e','stroke-width':6,fill:'none'}));
+      b.prepend(svg);
+    }
+    const reset = (demo) => {
+      if (state.modules.length && !confirm(demo ? 'Загрузить пример вместо текущей кухни?' : 'Убрать всю мебель? Размеры и отделка останутся.')) return;
+      selected = null;
+      addWall = 'back';
+      setTab(demo ? 'room' : 'modules');
+      commit(demo ? copy(initial) : {...state,modules:[]});
+      renderEditor();
+      $('studio').scrollIntoView();
+    };
+    $('empty').onclick = () => reset(false);
+    $('demo').onclick = () => reset(true);
+    $('fold').onclick = () => { $('inspector').hidden = true; };
+    matchMedia('(max-width:820px)').addEventListener('change',() => { $('inspector').hidden = false; });
+    const showEstimate = async () => {
+      if (document.fullscreenElement === $('studio')) await document.exitFullscreen();
+      $('estimate').scrollIntoView();
+    };
+    for (const b of document.querySelectorAll('[data-estimate]')) b.onclick = showEstimate;
+    for (const b of document.querySelectorAll('[data-action]')) b.onclick = () => $(b.dataset.action).click();
+    new MutationObserver(() => {
+      notify($('project-status').textContent);
+      if (!$('share-fallback').hidden) showEstimate();
+    }).observe($('project-status'),{childList:true});
+    $('editor-tabs').addEventListener('click',e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const {tab,kind,target} = b.dataset;
+      if (tab) setTab(tab);
+      if (kind) {
+        $('category').value = kind;
+        setTab('modules');
+        $('category').dispatchEvent(new Event('change'));
+      }
+      if (target) {
+        const field = target === 'island' ? document.querySelector('[data-layout=island]') : $(target);
+        setTab(field.closest('.panel').id);
+        const details = field.closest('details');
+        if (details) details.open = true;
+        const anchor = target === 'feature-type' ? $('construction') : field;
+        $('inspector').scrollTop += anchor.getBoundingClientRect().top-$('inspector').getBoundingClientRect().top-48;
+        (field.matches('div') ? field.querySelector('button') : field)?.focus({preventScroll:true});
+      }
+    });
+    $('search').addEventListener('input',() => {
+      $('category').value = 'all';
+      renderCatalog();
+    });
+    $('category').addEventListener('change',() => {
+      $('search').value = '';
+      renderCatalog();
+    });
   }
   function init() {
     options($('feature-type'),Object.entries(featureNames),'window');
@@ -1207,17 +1470,20 @@
       const b = button(label,{'data-color':id},() => commit({...state,finish:{...state.finish,color:id}}));
       const swatch = element('span','',{class:'swatch','aria-hidden':'true'});
       swatch.style.background = color;
+      if (['ash','walnut','oak','marble'].includes(id)) {
+        swatch.style.backgroundImage = `url(images/kitchen-${id}.webp)`;
+        swatch.style.backgroundSize = 'cover';
+      }
       b.prepend(swatch);
       return b;
     }));
-    $('editor-tabs').addEventListener('click',(e) => { if (e.target.dataset.tab) setTab(e.target.dataset.tab); });
+    installTools();
     $('open-editor').addEventListener('click',() => $('editor').classList.contains('open') ? closeEditor() : setTab('room',true));
     $('open-modules').addEventListener('click',() => setTab('modules',true));
     $('close-editor').addEventListener('click',closeEditor);
     $('dock-total').addEventListener('click',closeEditor);
     document.addEventListener('keydown',(e) => { if (e.key === 'Escape') closeEditor(); });
     $('next-modules').addEventListener('click',() => setTab('modules'));
-    $('category').addEventListener('change',renderCatalog);
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
     $('module-width').addEventListener('change',(e) => edit({width:Number(e.target.value)}));
     $('module-wall').addEventListener('change',(e) => edit({row:e.target.value}));
@@ -1247,10 +1513,11 @@
       button.setAttribute('aria-pressed',String(active));
     });
     $('camera-tools').addEventListener('click',(e) => {
-      const button = e.target.closest('[data-camera]');
+      const button = e.target.closest('button');
       if (!view || !button) return;
-      view.setCamera(button.dataset.camera);
-      for (const b of $('camera-tools').children) b.setAttribute('aria-pressed',String(b === button));
+      if (button.dataset.motion) view.moveCamera(button.dataset.motion);
+      else view.setCamera(button.dataset.camera);
+      for (const b of $('camera-tools').querySelectorAll('[data-camera]')) b.setAttribute('aria-pressed',String(b === button));
     });
     $('undo').addEventListener('click',() => {
       if (!undo.length) return;
@@ -1268,6 +1535,7 @@
       render();
       save();
     });
+    installWalls();
     installDrag();
     renderInitialProject();
     let firstVisit = true;
@@ -1276,7 +1544,10 @@
       firstVisit = !sessionStorage.getItem(viewKey);
       sessionStorage.setItem(viewKey,'1');
     } catch (_) {}
-    if (firstVisit) setView('3d');
+    if (firstVisit) {
+      $('inspector').hidden = matchMedia('(min-width:821px)').matches;
+      setView('3d');
+    }
     installProjectActions();
     installLead();
   }

@@ -15,7 +15,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   host.append(renderer.domElement);
   renderer.domElement.addEventListener('webglcontextlost',onLost);
   const scene = new T.Scene();
-  scene.background = new T.Color('#ddd5c7').convertSRGBToLinear();
+  scene.background = new T.Color('#f6f5f2');
   const camera = new T.PerspectiveCamera(36,1,.08,80);
   const controls = new T.OrbitControls(camera,renderer.domElement);
   Object.assign(controls,{minDistance:1.6,maxDistance:28,minPolarAngle:.08,maxPolarAngle:Math.PI*.485,minAzimuthAngle:-1.33,maxAzimuthAngle:1.33,enablePan:false,enableDamping:true,dampingFactor:.13});
@@ -115,7 +115,7 @@ window.createKitchenScene = function (host, onLost, edit) {
 
   let seed = 7137;
   function rand() {seed = (1664525*seed+1013904223)>>>0;return seed/4294967296;}
-  function texture(type) {
+  function texture(type, photo) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = type === 'paint' ? 256 : 512;
     const c = canvas.getContext('2d');
@@ -168,16 +168,28 @@ window.createKitchenScene = function (host, onLost, edit) {
     const map = new T.CanvasTexture(canvas);
     map.encoding = T.sRGBEncoding; map.wrapS = map.wrapT = T.RepeatWrapping;
     map.anisotropy = Math.min(phone ? 2 : 6,renderer.capabilities.getMaxAnisotropy());
+    if (photo) {
+      const image = new Image();
+      image.onload = () => {
+        map.image = image;
+        map.needsUpdate = true;
+        invalidate();
+      };
+      image.src = 'images/kitchen-'+photo+'.webp';
+    }
     return map;
   }
-  const textures = Object.fromEntries(['parquet','wood','stone','tile','paint'].map((name) => [name,texture(name)]));
+  const textures = {
+    parquet:texture('parquet','parquet'),wood:texture('wood','oak'),stone:texture('stone','marble'),
+    tile:texture('tile'),paint:texture('paint')
+  };
   const backsplashTile = textures.tile.clone();
   backsplashTile.needsUpdate = true;
   const linear = (color) => new T.Color(color).convertSRGBToLinear();
   const unitBox = new T.BoxGeometry(1,1,1);
   let materials = [], geometry = [], size = '', dims = [], preset = 'studio';
   let frame = 0, dirty = false, moving = false, lastFrame = 0, slowFrames = 0;
-  let lowQuality = false;
+  let lowQuality = false, autoFrame = false, pendingSize = false;
   let wallGroups = {}, batches = [], viewportWidth, viewportHeight;
   function updateWalls() {
     const [w,d,,h] = dims;
@@ -192,6 +204,10 @@ window.createKitchenScene = function (host, onLost, edit) {
     const changed = moving && controls.update();
     if (dirty || changed) {
       dirty = false;
+      if (pendingSize) {
+        renderer.setSize(viewportWidth,viewportHeight,false);
+        pendingSize = false;
+      }
       updateWalls();
       const start = performance.now();
       renderer.render(scene,camera);
@@ -213,17 +229,35 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (!frame) frame = requestAnimationFrame(animate);
   }
   controls.addEventListener('change',() => {moving = true;schedule();});
+  controls.addEventListener('start',() => {autoFrame = false;});
   function invalidate() {resize();schedule();}
   function resize() {
     const w = host.clientWidth, h = host.clientHeight;
     if (!w || !h || (w === viewportWidth && h === viewportHeight)) return;
     viewportWidth = w;viewportHeight = h;
-    renderer.setSize(w,h,false);
+    pendingSize = true;
     camera.aspect = w/h;
     camera.updateProjectionMatrix();
     schedule();
   }
-  new ResizeObserver(resize).observe(host);
+  new ResizeObserver(() => {
+    if (autoFrame && !pointer && host.clientWidth && host.clientHeight) setCamera('studio');
+    else resize();
+  }).observe(host);
+  function moveCamera(direction) {
+    autoFrame = false;
+    const offset = new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    if (direction === 'in') offset.radius *= .85;
+    if (direction === 'out') offset.radius /= .85;
+    if (direction === 'up') offset.phi -= .15;
+    if (direction === 'down') offset.phi += .15;
+    if (direction === 'left') offset.theta -= .2;
+    if (direction === 'right') offset.theta += .2;
+    offset.phi = T.MathUtils.clamp(offset.phi,controls.minPolarAngle,controls.maxPolarAngle);
+    camera.position.setFromSpherical(offset).add(controls.target);
+    controls.update();
+    invalidate();
+  }
   function setCamera(next, aspect = host.parentElement.clientWidth/Math.max(1,host.parentElement.clientHeight)) {
     preset = next;
     const [w,d,layout] = dims;
@@ -237,6 +271,23 @@ window.createKitchenScene = function (host, onLost, edit) {
     };
     controls.target.set(...focus);
     camera.position.set(...focus.map((v,i) => v+positions[next][i]));
+    autoFrame = next === 'studio';
+    if (autoFrame && hits.length) {
+      camera.lookAt(controls.target);
+      const local = camera.quaternion.clone().invert();
+      const halfHeight = Math.tan(T.MathUtils.degToRad(camera.fov/2));
+      const halfWidth = halfHeight*aspect;
+      let radius = camera.position.distanceTo(controls.target);
+      // Fit each cabinet corner inside the perspective frustum, above the camera toolbar.
+      for (const {bounds:{min,max}} of hits) {
+        for (const x of [min.x,max.x]) for (const y of [min.y,max.y]) for (const z of [min.z,max.z]) {
+          const p = new T.Vector3(x,y,z).sub(controls.target).applyQuaternion(local);
+          radius = Math.max(radius,p.z+Math.abs(p.x)/(.91*halfWidth),
+            p.z+Math.abs(p.y)/((p.y < 0 ? .78 : .91)*halfHeight));
+        }
+      }
+      camera.position.sub(controls.target).setLength(radius).add(controls.target);
+    }
     controls.update();invalidate();
   }
   function build(s, parts, palette, selected, corners) {
@@ -261,10 +312,10 @@ window.createKitchenScene = function (host, onLost, edit) {
     const pale = mat('#e4dbcb',.83), walnut = mat('#bd946b',.65,{map:textures.wood});
     const panels = [];
     const facadeMaterial = (color,tint) => {
-      const woodTint = {oak:'#e5c998',ash:'#fff4d4',walnut:'#b58b74'}[color];
-      const pattern = woodTint ? 'wood' : ['concrete','marble'].includes(color) ? color : null;
-      const map = pattern && (textures[pattern] ||= texture(pattern));
-      return mat(woodTint || (map ? '#ffffff' : tint),color === 'concrete' ? .86 : s.finish.facade === 'enamel' ? .29 : .58,
+      const wood = ['ash','walnut'].includes(color);
+      const map = color === 'oak' ? textures.wood : color === 'marble' ? textures.stone :
+        wood || color === 'concrete' ? (textures[color] ||= wood ? texture('wood',color) : texture(color)) : null;
+      return mat(map ? '#ffffff' : tint,color === 'concrete' ? .86 : s.finish.facade === 'enamel' ? .29 : .58,
         map ? {map,bumpMap:map,bumpScale:color === 'marble' ? .002 : .008} : {});
     };
     const facade = facadeMaterial(s.finish.color,palette.front);
@@ -324,7 +375,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         if (!openings.some(f => f.y === 0 && f.x <= x && f.x+f.w >= cuts[i])) panel(x,.01,w,.09,.018,.026,pale);
       }
       for (const {type,x,y,w,h,d} of items) {
-        if (d) panel(x,y,w,h,d/2,d,type === 'column' ? paint : pale,room);
+        if (d) panel(x,y,w,h,d/2,d,type === 'duct' ? pale : paint,room);
         else if (type === 'window') {
           panel(x,y,w,h,-.045,.024,windowLight);
           for (const edge of [0,(w-.028)/2,w-.028]) panel(x+edge,y,.028,h,-.024,.045,pale);
@@ -599,5 +650,5 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
     }
   }
-  return {build,setCamera,snapshot};
+  return {build,setCamera,moveCamera,snapshot};
 };
