@@ -180,11 +180,12 @@ window.createKitchenScene = function (host, onLost, edit) {
   let lowQuality = false;
   let wallGroups = {}, batches = [], viewportWidth, viewportHeight;
   function updateWalls() {
-    const [w,d] = dims;
+    const [w,d,,h] = dims;
     wallGroups.back.visible = camera.position.z > 0;
     wallGroups.left.visible = camera.position.x > 0;
     wallGroups.right.visible = camera.position.x < w-.15;
     wallGroups.front.visible = camera.position.z < d-.15;
+    wallGroups.ceiling.visible = preset !== 'aerial' && camera.position.y < h-.06;
   }
   function animate(now) {
     if (!host.clientWidth || !host.clientHeight || !dims.length) {frame = 0;return;}
@@ -337,8 +338,12 @@ window.createKitchenScene = function (host, onLost, edit) {
         }
       }
     }
-    const lamp = new T.Group();lamp.position.set(W*.62,H,D*.47);room.add(lamp);
-    slab(W*.62-.49,H-.06,0,.98,.06,D*.47+.11,paint,false);
+    const ceiling = wallGroups.ceiling = new T.Group();
+    ceiling.name = 'ceiling';
+    room.add(ceiling);
+    const lamp = new T.Group();lamp.position.set(W*.62,H,D*.47);ceiling.add(lamp);
+    const soffitDepth = D*.47+.11;
+    box(ceiling,W*.62,H-.03,soffitDepth/2,.98,.06,soffitDepth,paint,false);
     for (const x of [-.34,.34]) {
       part(lamp,new T.CylinderGeometry(.065,.065,.025,16),frameMat,x,-.0725,0,false);
       tube(lamp,[x,-.085,0],[x,-.25,0],.009,frameMat);
@@ -563,7 +568,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     daylight.target.position.set(W*.43,.4,D*.32);
     daylight.position.copy(daylight.target.position).add(new T.Vector3(-1.5,5.4,3.4));
     renderer.shadowMap.needsUpdate = true;
-    dims=[W,D,s.layout];
+    dims=[W,D,s.layout,H];
     const nextSize = dims.join(':');
     if (size !== nextSize) {size=nextSize;setCamera(preset);}
     else invalidate();

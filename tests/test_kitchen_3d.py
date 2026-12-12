@@ -565,6 +565,7 @@ class KitchenPlannerTests(unittest.TestCase):
                     const result = render.call(renderer,scene,camera);
                     if (camera.isPerspectiveCamera && scene.environment) {
                         window.sceneRendered = true;
+                        window.ceilingVisible = scene.getObjectByName('ceiling').visible;
                         if (document.querySelector('[data-camera=front]').getAttribute('aria-pressed') === 'true') {
                             window.frontPoints = [1.5, 2.1].map(x => {
                                 const b = renderer.domElement.getBoundingClientRect();
@@ -588,6 +589,9 @@ class KitchenPlannerTests(unittest.TestCase):
         page.mouse.up()
         page.wait_for_function("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
             .modules[0].start === 1800""")
+        page.wait_for_function('window.ceilingVisible === true', timeout=75000)
+        page.locator('[data-camera=aerial]').click()
+        page.wait_for_function('window.ceilingVisible === false', timeout=75000)
         context.close()
 
     def test_estimate_omits_unfitted_parts(self):
