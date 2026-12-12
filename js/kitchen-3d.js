@@ -31,10 +31,13 @@
       f.start >= 0 && f.width >= 100 && f.start+f.width <= wallLength(s,f.wall) &&
       f.sill >= 0 && f.height >= 100 && f.sill+f.height <= s.height &&
       (openings(f) ? f.depth === 0 : f.depth >= 100 && f.depth <= 1200) &&
-      (f.type !== 'door' && f.type !== 'column' || f.sill === 0) &&
-      (!openings(f) || !items.slice(0,i).some(b => openings(b) && f.wall === b.wall &&
-        f.start < b.start+b.width && b.start < f.start+f.width &&
-        f.sill < b.sill+b.height && b.sill < f.sill+f.height)));
+      (f.type !== 'door' && f.type !== 'column' || f.sill === 0)) &&
+      items.every((f,i) => !items.slice(0,i).some(b => {
+        if ((!openings(f) && !openings(b)) || f.sill >= b.sill+b.height || b.sill >= f.sill+f.height) return false;
+        if (openings(f) && openings(b) && f.wall !== b.wall) return false;
+        const a = featureBox(s,f,f.depth || 1), other = featureBox(s,b,b.depth || 1);
+        return a.x < other.x+other.w && other.x < a.x+a.w && a.z < other.z+other.d && other.z < a.z+a.d;
+      }));
   }
   function blockingFeatures(s,kind) {
     const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,888];
