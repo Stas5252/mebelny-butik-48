@@ -44,6 +44,8 @@ button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:
 .viewport{position:relative;flex:1;min-height:0;background:#f4f0e8;overflow:hidden}
 .camera-tools{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;max-width:calc(100% - 12px);gap:2px;padding:4px;background:#26272be8;color:white;border-radius:6px;white-space:nowrap;box-shadow:0 4px 16px #20141033}
 .camera-tools button{font-size:12px}
+#focus-module{display:inline-flex;color:var(--accent)}
+@media(max-width:360px){.camera-tools button{padding-inline:5px}}
 .segmented button:not(:disabled):hover,.camera-tools button:hover,#editor-tabs>button:hover{background:#ffffff20}
 .segmented button[aria-pressed=true],.camera-tools button[aria-pressed=true],#editor-tabs>button[aria-pressed=true]{background:#ffffff20;color:var(--accent)}
 .quick-edit{position:absolute;z-index:1;top:10px;left:8px;max-width:calc(100% - 16px);display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:5px;background:#fffcf4f5;border:1px solid var(--line);border-radius:6px;box-shadow:0 3px 12px #20141024;font-size:13px}
@@ -51,6 +53,20 @@ button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:
 .quick-edit button{padding-inline:8px}
 .quick-edit select{width:auto;max-width:185px;margin:0;font-size:13px}
 #plan,#scene,#scene canvas{width:100%;height:100%;display:block}
+#measures{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none;font:600 13px Arial,sans-serif;font-variant-numeric:tabular-nums}
+#measures path{fill:none;stroke:#283133;stroke-width:1.2}
+#measures rect{fill:#fffffff0;stroke:#3949404d}
+#measures text{fill:#182523;text-anchor:middle}
+#measures .total rect{fill:#26312f;stroke:#fff}
+#measures .total text{fill:white}
+#measures .active rect{fill:#d8f8b7;stroke:#365528}
+#measures .active path{stroke:#365528;stroke-width:1.6}
+#quick-size{display:flex;flex-direction:column;align-items:flex-start;text-align:left;line-height:1.25;background:transparent;border-color:transparent;padding:2px 5px}
+#quick-size strong{padding:0}
+#quick-size small{font-size:12px;color:#475a43;text-decoration:underline;text-underline-offset:2px}
+#quick-size:hover{border-color:var(--gold)}
+@media(max-width:1280px){#dimensions span{display:none}}
+@media(max-width:390px){.studio.is-3d .brand{font-size:12px;min-width:0;white-space:normal;text-align:center;line-height:1.1}}
 #plan{-webkit-user-select:none;user-select:none}
 #plan [data-module]{touch-action:none;cursor:grab}
 #plan [data-module]:active{cursor:grabbing}
@@ -109,6 +125,14 @@ textarea{resize:vertical}
 .swatch{width:25px;height:25px;border-radius:50%;border:1px solid #82796b}
 .selected{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--warm)}
 .selected h3{margin:0}
+#precise{border-top:1px solid var(--line);margin-top:10px}
+#precise summary{padding:12px 0 4px;cursor:pointer;color:var(--accent);font-weight:600}
+#size-form .primary{color:#fff;background:#456f22}
+#size-form .primary:hover{background:#395d1d}
+#precise small{display:block;font-size:11px;color:var(--muted);margin-top:3px}
+#precise input:disabled{background:#eeeae3;color:#635e55;opacity:1}
+#size-error{color:#ffcf9d;font-size:13px;margin:8px 0}
+#size-form .fields{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
 .move,.actions{display:flex;flex-wrap:wrap;gap:6px}
 .move button{padding-inline:8px;font-size:13px}
 .module-list:not(:empty){margin-top:10px;display:flex;flex-wrap:wrap;gap:5px}
@@ -149,7 +173,8 @@ textarea{resize:vertical}
   .studio:has(.editor.open) #notice{position:fixed;top:52px;bottom:auto;z-index:7}
   .camera-tools{bottom:6px}
   .quick-edit{position:static;max-width:none;border:0;border-radius:0;box-shadow:none;display:grid;grid-template-columns:repeat(4,1fr)}
-  .quick-edit strong,.quick-edit select{grid-column:span 2}
+  #quick-size,.quick-edit select{grid-column:span 2}
+  #quick-size{grid-row:1}
   .quick-edit button{grid-row:2}
   .quick-edit select{width:100%;max-width:none}
   .quick-edit button{min-height:40px}
@@ -176,7 +201,8 @@ textarea{resize:vertical}
   .drawing{min-height:0;overflow:auto}
   .drawing .viewport{min-height:90px}
   .quick-edit{grid-template-columns:minmax(0,1fr) auto auto minmax(100px,1fr) auto auto}
-  .quick-edit strong,.quick-edit select{grid-column:auto}
+  #quick-size,.quick-edit select{grid-column:auto;min-width:0}
+  #quick-size strong{max-width:100%}
   .quick-edit strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .quick-edit button{grid-row:auto}
 }

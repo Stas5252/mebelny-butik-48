@@ -23,6 +23,8 @@ window.createKitchenScene = function (host, onLost, edit) {
   const hits = [];
   const ray = new T.Raycaster();
   const canvas = renderer.domElement;
+  const measures = host.querySelector('#measures');
+  let measuredParts = [], focusId;
   let pointer, outline, outlineOrigin;
   function pointerRay(event) {
     const rect = canvas.getBoundingClientRect();
@@ -183,6 +185,71 @@ window.createKitchenScene = function (host, onLost, edit) {
     parquet:texture('parquet','parquet'),wood:texture('wood','oak'),stone:texture('stone','marble'),
     tile:texture('tile'),paint:texture('paint')
   };
+  function applianceTexture(width,height,paint) {
+    const surface = document.createElement('canvas');
+    surface.width = width;
+    surface.height = height;
+    paint(surface.getContext('2d'));
+    const map = new T.CanvasTexture(surface);
+    map.encoding = T.sRGBEncoding;
+    map.anisotropy = Math.min(4,renderer.capabilities.getMaxAnisotropy());
+    return map;
+  }
+  const ovenWindow = applianceTexture(512,384,c => {
+    const reflection = c.createLinearGradient(0,0,512,280);
+    for (const [t,color] of [[0,'#171c20'],[.33,'#333f46'],[.335,'#20262a'],[.82,'#0e1215'],[1,'#23292e']]) {
+      reflection.addColorStop(t,color);
+    }
+    c.fillStyle = reflection;
+    c.fillRect(0,0,512,384);
+    c.fillStyle = '#040709b0';
+    c.fillRect(43,46,426,292);
+    c.strokeStyle = '#495052';
+    c.lineWidth = 3;
+    for (const radius of [54,66,79]) {
+      c.beginPath();c.arc(256,177,radius,0,Math.PI*2);c.stroke();
+    }
+    for (const y of [177,262]) {
+      c.fillStyle = '#767d7c';
+      c.fillRect(49,y,414,4);
+      c.fillStyle = '#383e40';
+      c.fillRect(54,y-15,404,3);
+      for (let x=55;x<463;x+=14) c.fillRect(x,y-14,2,14);
+    }
+    c.fillStyle = '#0c10135c';
+    for (let y=0;y<384;y+=6) c.fillRect(0,y,512,2);
+  });
+  const controlsPanel = applianceTexture(1024,160,c => {
+    const metal = c.createLinearGradient(0,0,1024,0);
+    for (const [t,color] of [[0,'#797e81'],[.3,'#e1e2dd'],[.75,'#999e9c'],[1,'#d0d3d3']]) metal.addColorStop(t,color);
+    c.fillStyle = metal;c.fillRect(0,0,1024,160);
+    c.fillStyle = '#0c1315';c.fillRect(371,14,282,132);
+    c.textAlign = 'center';
+    c.fillStyle = '#ffbb7c';c.font = 'bold 64px monospace';c.fillText('12:30',512,86);
+    c.fillStyle = '#d3d9d7';c.font = '28px sans-serif';c.fillText('−     ◷     +',512,124);
+    for (const x of [165,859]) {
+      c.save();c.translate(x,80);c.rotate(-Math.PI*.75);c.fillStyle='#111718';
+      for (let i=0;i<=12;i++) {
+        c.fillRect(-3,-69,6,i%3 ? 8 : 14);
+        c.rotate(Math.PI/8);
+      }
+      c.restore();
+    }
+  });
+  const hobSurface = applianceTexture(640,512,c => {
+    const enamel = c.createLinearGradient(0,0,480,512);
+    enamel.addColorStop(0,'#080a0c');enamel.addColorStop(.45,'#2b3035');enamel.addColorStop(1,'#090d0f');
+    c.fillStyle = enamel;c.fillRect(0,0,640,512);
+    c.strokeStyle='#b8bcbf';c.lineWidth=3;
+    for (const [x,y,r] of [[160,111,82],[480,111,96],[160,331,109],[480,331,79]]) {
+      for (const radius of [r,r-7]) {
+        c.beginPath();c.arc(x,y,radius,0,2*Math.PI);c.stroke();
+      }
+      c.fillStyle='#939b9c';c.fillRect(x-15,y-1,30,2);c.fillRect(x-1,y-15,2,30);
+    }
+    c.fillStyle='#d2d7d5';c.font='24px sans-serif';c.textAlign='center';
+    c.fillText('−      +        ⏻        −      +',320,487);
+  });
   const backsplashTile = textures.tile.clone();
   backsplashTile.needsUpdate = true;
   const linear = (color) => new T.Color(color).convertSRGBToLinear();
@@ -199,6 +266,103 @@ window.createKitchenScene = function (host, onLost, edit) {
     wallGroups.front.visible = camera.position.z < d-.15;
     wallGroups.ceiling.visible = preset !== 'aerial' && camera.position.y < h-.06;
   }
+  function drawMeasurements() {
+    if (measures.hasAttribute('hidden')) return;
+    const W = viewportWidth, H = viewportHeight;
+    const compact = W < 600;
+    const taken = [];
+    const lines = [], labels = [];
+    const project = p => {
+      const q = p.project(camera);
+      return q.z < -1 || q.z > 1 ? null : [(q.x+1)*W/2,(1-q.y)*H/2];
+    };
+    const mm = n => Math.round(n*1000);
+    const avoidTop = focusId != null && !matchMedia('(max-width:820px)').matches ? 76 : 0;
+    function measure(m,kind,from,to,value,offset) {
+      const a = project(from), b = project(to);
+      if (!a || !b) return;
+      const dx = b[0]-a[0], dy = b[1]-a[1], length = Math.hypot(dx,dy);
+      const active = m.id === focusId && kind !== 'total';
+      const axis = {width:'Ш',height:'В',depth:'Г'};
+      const label = kind === 'total' ? `${value} мм` : active ? `${axis[kind]} ${value}` : String(value);
+      const width = 10+label.length*7.6;
+      if (length < (active ? 14 : width-3)) return;
+      const nx = dy/length, ny = -dx/length;
+      const sign = kind === 'height' ? (nx < 0 ? -1 : 1) : (ny > 0 ? -1 : 1);
+      const offsets = active ? [offset,offset*1.85,-offset,offset*2.6,-offset*1.85] : [offset,offset*1.85,-offset];
+      for (const distance of offsets) {
+        const ox = nx*distance*sign, oy = ny*distance*sign;
+        const x = (a[0]+b[0])/2+ox, y = (a[1]+b[1])/2+oy;
+        if (x < width/2+4 || x > W-width/2-4 || y < 13+avoidTop || y > H-78 ||
+            taken.some(t => Math.abs(x-t.x)<(width+t.width)/2+4 && Math.abs(y-t.y)<24)) continue;
+        taken.push({x,y,width});
+        const cls = active ? 'active' : kind;
+        const tick = ([px,py]) => `M${px} ${py}l${ox+nx*4*Math.sign(distance*sign)} ${oy+ny*4*Math.sign(distance*sign)}`;
+        lines.push(`<g class="${cls}"><path d="${tick(a)}${tick(b)}M${a[0]+ox} ${a[1]+oy}l${dx} ${dy}"/></g>`);
+        labels.push(`<g class="${cls}" data-measure="${kind}" data-row="${m.row}" data-id="${m.id}" transform="translate(${x} ${y})">
+          <rect x="${-width/2}" y="-10" rx="4" width="${width}" height="20"/><text y="4.5">${label}</text></g>`);
+        return;
+      }
+    }
+    const groups = new Map();
+    for (const m of measuredParts) {
+      const key = m.row+':'+(m.kind === 'tall' ? 'lower' : m.kind);
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(m);
+    }
+    function edge(m,across,y,back=false) {
+      const p = new T.Vector3(m.x,y,m.z);
+      const d = m.depth*(back ? -.5 : .5);
+      if (m.row === 'left' || m.row === 'right') {
+        p.x += m.row === 'left' ? d : -d;
+        p.z += across;
+      } else {
+        p.x += across;
+        p.z += m.row === 'island' ? -d : d;
+      }
+      if (m.id === focusId && pointer) p.addScaledVector(pointer.direction,pointer.offset);
+      return p;
+    }
+    function dimensions(m,showHeight) {
+      const y = m.kind === 'upper' ? 1.455 : 0;
+      const top = y+m.height, half = m.width/2;
+      measure(m,'width',edge(m,-half,top),edge(m,half,top),mm(m.width),17);
+      if (showHeight) {
+        const right = m.row === 'back' && m.kind !== 'upper';
+        const side = right ? half : -half;
+        measure(m,'height',edge(m,side,y),edge(m,side,top),mm(m.height),right ? 24 : -24);
+      }
+      if (m.id === focusId) measure(m,'depth',edge(m,half,top),edge(m,half,top,true),mm(m.depth),22);
+    }
+    const focus = measuredParts.find(m => m.id === focusId);
+    if (focus) dimensions(focus,true);
+    for (const group of groups.values()) {
+      group.sort((a,b) => a.start-b.start);
+      const first = group[0], last = group.at(-1);
+      if (group.length > 1 && first.kind !== 'furniture' && !pointer?.moved &&
+          (first.kind !== 'upper' || !groups.has(first.row+':lower'))) {
+        const span = last.start+mm(last.width)-first.start;
+        const base = first.kind === 'upper' ? 1.455 : 0;
+        const left = edge(first,-first.width/2,base), right = edge(last,last.width/2,base);
+        const cross = first.row === 'left' || first.row === 'right' ? 'x' : 'z';
+        const extent = first.row === 'right' || first.row === 'island' ? Math.min : Math.max;
+        left[cross] = right[cross] = extent(...group.map(m => edge(m,0,base)[cross]));
+        measure(first,'total',left,right,span,-24);
+      }
+      if (compact && focus) continue;
+      const heights = new Set();
+      if (group.includes(focus)) heights.add(focus.height);
+      if (first.row === 'back' && first.kind !== 'upper') group.reverse();
+      for (const m of group) {
+        if (m.id === 'corner' && m.row !== 'back') continue;
+        if (m !== focus && (!compact || m.row === 'back' || m.row === 'island' || m.kind === 'tall')) {
+          dimensions(m,!heights.has(m.height) && (m.row === 'back' || m.kind === 'tall' || !groups.has('back:'+m.kind)));
+        }
+        heights.add(m.height);
+      }
+    }
+    measures.innerHTML = lines.join('')+labels.join('');
+  }
   function animate(now) {
     if (!host.clientWidth || !host.clientHeight || !dims.length) {frame = 0;return;}
     const changed = moving && controls.update();
@@ -211,6 +375,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       updateWalls();
       const start = performance.now();
       renderer.render(scene,camera);
+      drawMeasurements();
       const slow = changed && lastFrame && (performance.now()-start > 40 || now-lastFrame > 48);
       slowFrames = slow ? slowFrames+1 : 0;
       if (!lowQuality && slowFrames >= 8) {
@@ -246,6 +411,20 @@ window.createKitchenScene = function (host, onLost, edit) {
   }).observe(host);
   function moveCamera(direction) {
     autoFrame = false;
+    if (direction === 'focus') {
+      const m = measuredParts.find(p => p.id === focusId);
+      if (!m) return;
+      const side = m.row === 'left' || m.row === 'right';
+      const y = (m.kind === 'upper' ? 1.455 : 0)+m.height*(m.type === 'sink' || m.type === 'hob' ? .95 : .5);
+      controls.target.set(m.x,y,m.z);
+      const direction = new T.Vector3(side ? (m.row === 'left' ? 1 : -1) : .16,
+        m.type === 'sink' ? .76 : ['hob','oven'].includes(m.type) ? .52 : .12,side ? .34 : 1);
+      const distance = Math.max(1.85,m.height*2.25+m.depth/2,m.width*2.1/camera.aspect+m.depth/2);
+      camera.position.copy(controls.target).add(direction.setLength(distance));
+      controls.update();
+      invalidate();
+      return;
+    }
     const offset = new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
     if (direction === 'in') offset.radius *= .85;
     if (direction === 'out') offset.radius /= .85;
@@ -300,6 +479,13 @@ window.createKitchenScene = function (host, onLost, edit) {
     invalidate();
   }
   function build(s, parts, palette, selected, corners) {
+    focusId = selected;
+    measuredParts = [...parts];
+    for (const {x,z,size} of corners) {
+      const corner = {id:'corner',kind:'lower',x:x+size/2,z:z+size/2,width:size,depth:size,height:.888};
+      measuredParts.push({...corner,row:'back',start:Math.round(x*1000)},
+        {...corner,row:x ? 'right' : 'left',start:0});
+    }
     hits.length = 0;
     outline = null;
     room.clear(); batches.forEach((mesh) => mesh.dispose());
@@ -314,6 +500,9 @@ window.createKitchenScene = function (host, onLost, edit) {
     };
     const frameMat = mat('#242926',.75), dark = mat('#131819',.42), steel = mat('#b8b9b5',.25,{metalness:.83});
     const glass = mat('#182023',.16,{metalness:.28});
+    const ovenGlass = mat('#ffffff',.21,{map:ovenWindow,metalness:.15});
+    const fascia = mat('#ffffff',.35,{map:controlsPanel});
+    const hobGlass = mat('#ffffff',.22,{map:hobSurface,metalness:.16});
     const glow = mat('#fff4ce',.7,{emissive:linear('#ffe3aa'),emissiveIntensity:.85});
     const windowLight = mat('#e2f1f6',.45,{emissive:linear('#c8e8ff'),emissiveIntensity:.46});
     const gold = mat(palette.handle,.28,{metalness:.68});
@@ -414,6 +603,39 @@ window.createKitchenScene = function (host, onLost, edit) {
       part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.356,0,false);
     }
     function horizontal(group,x,y,z,w,d) {return box(group,x,y,z,w,.038,d,countertop);}
+    function bowl(cabinet,w,d,material) {
+      const vertices = [], indices = [], steps = 9;
+      const rings = [[-.018,.887,.034],[-.017,.894,.034],[-.013,.897,.033],
+        [.014,.897,.045],[.022,.890,.045],[.033,.772,.048],[.041,.751,.05],[.06,.744,.05]];
+      for (const [inset,y,radius] of rings) {
+        for (let q=0;q<4;q++) {
+          const x = (w/2-inset-radius)*(q===0 || q===3 ? 1 : -1);
+          const z = (d/2-inset-radius)*(q<2 ? 1 : -1);
+          for (let i=0;i<steps;i++) {
+            const a = (q+i/(steps-1))*Math.PI/2;
+            vertices.push(x+radius*Math.cos(a),y,z+radius*Math.sin(a));
+          }
+        }
+      }
+      const count = steps*4, center = vertices.length/3;
+      vertices.push(0,.739,0);
+      for (let a=0;a<center;a++) {
+        const b = (a+1)%count ? a+1 : a+1-count;
+        if (a+count < center) indices.push(a,a+count,b,b,a+count,b+count);
+        else indices.push(a,center,b);
+      }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+      g.setIndex(indices);g.computeVertexNormals();
+      part(cabinet,g,material,0,0,0);
+      for (const [radius,y,color] of [[.046,.742,steel],[.036,.745,dark],[.022,.748,steel]]) {
+        part(cabinet,new T.CylinderGeometry(radius,radius,.005,28),color,0,y,-.045);
+      }
+      for (let i=0;i<8;i++) {
+        const a = i*Math.PI/4;
+        box(cabinet,Math.cos(a)*.029,.747,Math.sin(a)*.029-.045,.005,.003,.005,steel);
+      }
+    }
     if (s.islandWorktop) {
       const {x,z,w,d} = s.islandWorktop;
       const sinks = parts.filter(m => m.row === 'island' && m.type === 'sink').sort((a,b) => a.x-b.x);
@@ -437,7 +659,8 @@ window.createKitchenScene = function (host, onLost, edit) {
       const {row,width:w,depth:d,kind,type,x,z} = m;
       const upper=kind==='upper', tall=kind==='tall';
       const furniture = kind === 'furniture';
-      const y=furniture ? 0 : upper ? 1.455 : .103, h=furniture ? .75 : upper ? .72 : tall ? 2.073 : .747;
+      const y=furniture ? 0 : upper ? 1.455 : .103;
+      const h=m.height-(upper ? 0 : y)-(kind === 'lower' ? .038 : 0);
       const side = row === 'left' || row === 'right';
       const halfX = (side ? d : w)/2, halfZ = (side ? w : d)/2;
       hits.push({id:m.id,axis:new T.Vector3(side ? 0 : 1,0,side ? 1 : 0),
@@ -469,10 +692,23 @@ window.createKitchenScene = function (host, onLost, edit) {
         }
         continue;
       }
-      if (type === 'hood' && s.finish.extractor === 'chimney') {
-        box(cabinet,0,y+.07,-.026,w,.14,d,steel);
-        box(cabinet,0,y+.41,-d*.23,w*.43,.57,d*.52,steel);
-        continue;
+      if (type === 'hood') {
+        const chimney = s.finish.extractor === 'chimney';
+        const front = chimney ? .31 : .258;
+        const level = chimney ? y+.027 : y-.03;
+        box(cabinet,0,level,(front-d/2)/2,w-.006,.054,front+d/2,steel);
+        box(cabinet,0,level,front,w-.009,.039,.007,glass);
+        for (let i=0;i<5;i++) box(cabinet,.024*(i-2),level,front+.004,.009,.006,.002,i===4 ? glow : steel);
+        box(cabinet,0,level-.03,.032,w*.78,.008,.23,frameMat);
+        for (let i=-10;i<=10;i++) box(cabinet,i*w*.036,level-.035,.032,.008,.004,.22,steel,false);
+        for (const sign of [-1,1]) part(cabinet,new T.CylinderGeometry(.023,.023,.006,16),glow,sign*w*.34,level-.03,front-.052,false);
+        if (chimney) {
+          const slope = part(cabinet,new T.CylinderGeometry(.22,.5,.145,4,1,false,Math.PI/4),steel,0,y+.126,.065);
+          slope.scale.set(w*1.41,1,.65);
+          box(cabinet,0,y+.434,-.038,w*.42,.572,.26,steel);
+          for (let i=0;i<5;i++) box(cabinet,0,y+.625+i*.012,.093,w*.30,.005,.003,frameMat);
+          continue;
+        }
       }
       if (['shelves','bar','drying','radius','niche'].includes(type)) {
         box(cabinet,0,y+h/2,-d/2+.012,w-.012,h,.024,face);
@@ -485,7 +721,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
       if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
       if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,face);
-      if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,.869,.007,w+.003,d+.030);
+      if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-.019,.007,w+.003,d+.030);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         box(cabinet,cx,cy,zpos,fw,fh,.020,material);
       }
@@ -503,7 +739,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         for (const [x,y] of points) tube(cabinet,[x,y,f],[x,y,f+ext],.006,m);
       }
       if (!upper && !tall && row !== 'island' && s.finish.backsplash !== 'none') {
-        box(cabinet,0,1.17,-d/2+.014,w,.52,.025,splash,false);
+        box(cabinet,0,(1.43+m.height)/2,-d/2+.014,w,1.43-m.height,.025,splash,false);
       }
       if (type === 'radius') {
         for (const fraction of [.03,.36,.68,.98]) {
@@ -539,34 +775,49 @@ window.createKitchenScene = function (host, onLost, edit) {
           door(w*.34,cy,w*.15,.29,steel,d/2+.035);
         }
       } else if (type === 'oven' || type === 'ovenOnly') {
-        door(0,y+.06,w-.015,.108,face);
-        door(0,y+.42,w-.035,.59,dark);
-        door(0,y+.38,w-.088,.395,glass,d/2+.023);
-        door(0,y+.65,w-.045,.09,steel,d/2+.022);
-        handle(0,y+.603,w*.69,false,steel);
-        for (const x of [-w*.27,w*.27]) tube(cabinet,[x,y+.65,d/2+.031],[x,y+.65,d/2+.052],.016,frameMat);
+        const f = d/2, ow = w-.019;
+        door(0,y+.07,w-.012,.128,face);
+        door(0,y+.44,ow,.598,steel);
+        door(0,y+.387,ow-.013,.48,dark,f+.015);
+        door(0,y+.361,ow-.074,.366,ovenGlass,f+.019);
+        door(0,y+.686,ow-.012,.094,fascia,f+.016);
+        for (const sign of [-1,1]) {
+          const x = sign*ow*.335;
+          tube(cabinet,[x,y+.686,f+.026],[x,y+.686,f+.049],.027,dark);
+          tube(cabinet,[x,y+.686,f+.049],[x,y+.686,f+.054],.022,steel);
+          box(cabinet,x,y+.699,f+.055,.003,.015,.003,dark);
+          box(cabinet,x,y+.583,f+.047,.024,.023,.048,steel);
+        }
+        box(cabinet,0,y+.583,f+.077,ow*.83,.022,.023,steel);
+        box(cabinet,0,y+.619,f+.026,ow*.87,.008,.003,frameMat);
+        box(cabinet,0,y+.165,f+.026,ow*.9,.004,.003,steel);
       } else if (type === 'fridge') {
-        door(0,y+.66,w-.012,1.31,face);
-        door(0,y+1.7,w-.012,.73,face);
-        handle(w*.31,y+.96,.27,true);
-        handle(w*.31,y+1.55,.21,true);
+        door(0,y+.352,w-.012,.691,face);
+        door(0,y+1.398,w-.012,1.336,face);
+        box(cabinet,0,y+.714,d/2+.004,w-.018,.025,.018,dark);
+        for (const offset of [.7,.728]) box(cabinet,0,y+offset,d/2+.016,w-.015,.006,.009,steel);
+        handle(w*.36,y+.485,.31,true);
+        handle(w*.36,y+1.03,.44,true);
+        for (let i=0;i<4;i++) box(cabinet,0,.032+i*.014,d/2-.082,w*.78,.006,.01,frameMat);
       } else if (type === 'drawers' || type === 'drawers2') {
-        for (const [cy,fh] of type === 'drawers' ? [[.233,.249],[.490,.254],[.732,.22]] : [[.292,.365],[.663,.365]]) {
-          door(0,cy,w-.012,fh,face);handle(0,cy+.052,w*.45);
+        const count = type === 'drawers' ? 3 : 2;
+        for (let i=0;i<count;i++) {
+          const cy = y+(i+.5)*h/count;
+          door(0,cy,w-.012,h/count-.008,face);handle(0,cy+.052,w*.45);
         }
       } else {
-        const split = type!=='dishwasher' && type!=='hood' && w>=.59;
+        const split = type!=='dishwasher' && type!=='hood' && w>=.6;
         for (const cx of split ? [-w/4,w/4] : [0]) {
           door(cx,y+h/2,split ? w/2-.009 : w-.012,h-.012,face);
-          handle(cx,y+(upper ? .065 : h-.067),split ? w*.22 : w*.40,tall);
+          handle(cx,y+(tall ? h*.55 : upper ? .065 : h-.067),split ? w*.22 : w*.40,tall);
         }
       }
       if (type === 'oven' || type === 'hob') {
-        box(cabinet,0,.896,.022,w*.84,.014,.43,glass);
-        for (const x of [-w*.22,w*.22]) for (const z of [-.087,.11]) {
-          const ring=part(cabinet,new T.RingGeometry(.056,.058,20),steel,x,.905,z,false);
-          ring.rotation.x=-Math.PI/2;
-        }
+        const hw = Math.min(w-.05,.68);
+        box(cabinet,0,.891,.009,hw+.006,.006,.468,steel);
+        box(cabinet,0,.896,.009,hw,.006,.464,glass);
+        const surface = part(cabinet,new T.PlaneGeometry(hw,.464),hobGlass,0,.9,.009,false);
+        surface.rotation.x=-Math.PI/2;
       }
       if (type === 'sink') {
         const basin = s.finish.basin === 'black' ? dark : steel;
@@ -576,33 +827,40 @@ window.createKitchenScene = function (host, onLost, edit) {
             horizontal(cabinet,sign*(w+sw)/4,.869,.007,(w-sw)/2+.004,d+.03);
             horizontal(cabinet,0,.869,sign*(d+sd)/4+.007,sw,(d-sd)/2+.019);
           }
-          box(cabinet,sign*(sw/2-.012),.807,0,.022,.122,sd,basin);
-          box(cabinet,0,.807,sign*(sd/2-.01),sw,.122,.020,basin);
         }
-        box(cabinet,0,.748,0,sw,.018,sd,basin);
+        bowl(cabinet,sw,sd,basin);
+        const tap = s.finish.tap === 'black' ? dark : steel;
+        tube(cabinet,[0,.888,-.251],[0,.899,-.251],.031,tap);
+        tube(cabinet,[0,.898,-.251],[0,.99,-.251],.022,tap);
+        tube(cabinet,[0,.948,-.251],[.042,.948,-.251],.014,tap);
+        tube(cabinet,[.042,.948,-.251],[.049,1.024,-.24],.006,tap);
         if (s.finish.tap === 'black') {
           tube(cabinet,[0,.88,-.251],[0,1.14,-.251],.015,dark);
           tube(cabinet,[0,1.14,-.251],[0,1.14,-.07],.014,dark);
+          tube(cabinet,[0,1.14,-.07],[0,1.103,-.07],.013,dark);
         } else {
           const arc = new T.CatmullRomCurve3([[0,.88,-.251],[0,1.09,-.25],[0,1.16,-.18],[0,1.15,-.09],[0,1.10,-.06]].map((p)=>new T.Vector3(...p)));
           part(cabinet,new T.TubeGeometry(arc,16,.013,8,false),steel,0,0,0);
         }
+        tube(cabinet,[0,1.104,-.065],[0,1.079,-.065],.016,tap);
+        tube(cabinet,[0,1.079,-.065],[0,1.075,-.065],.012,dark);
       }
       if (upper) {
         box(cabinet,0,y-.012,-.032,w-.022,.018,d-.07,type==='hood' ? steel : pale);
         if (s.finish.lighting === 'led') box(cabinet,0,y-.024,d*.26,w*.73,.007,.018,glow,false);
-        if (s.finish.cornice === 'trim') box(cabinet,0,y+h+.028,.012,w,.056,d+.032,face);
-        if (type==='hood') box(cabinet,0,y-.022,0,w*.71,.006,.15,frameMat,false);
+        if (s.finish.cornice === 'trim' && y+h+.056 <= H) box(cabinet,0,y+h+.028,.012,w,.056,d+.032,face);
         if (s.finish.rail === 'steel' && type !== 'hood') {
           const z=-d/2+.045;
           box(cabinet,0,1.22,z,w*.84,.015,.015,steel);
           for (const x of [-w*.34,w*.34]) box(cabinet,x,1.22,z-.023,.019,.019,.046,steel);
         }
       }
-      if (type==='base' && row==='back' && !panels.length) panels.push(cabinet);
+      if (type==='base' && row==='back' && d>=.45 && !panels.length) panels.push({cabinet,height:m.height});
     }
-    const decor = panels[0];
-    if (decor) {
+    if (panels.length) {
+      const decor = new T.Group();
+      decor.position.y = panels[0].height-.888;
+      panels[0].cabinet.add(decor);
       const ceramic=mat('#ad7956',.64), foliage=mat('#516749',.85);
       part(decor,new T.CylinderGeometry(.077,.058,.14,14),ceramic,.00,.96,-.11);
       for(let i=0;i<8;i++) {
@@ -662,5 +920,5 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
     }
   }
-  return {build,setCamera,moveCamera,snapshot};
+  return {build,setCamera,moveCamera,snapshot,refresh:schedule};
 };

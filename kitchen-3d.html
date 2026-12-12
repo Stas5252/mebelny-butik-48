@@ -8,13 +8,13 @@
   <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'none'">
   <link rel="canonical" href="https://mebelbutik-48.online/kitchen-3d.html">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio5">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio6">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
   <script defer src="js/three.min.js"></script>
   <script defer src="js/OrbitControls.js"></script>
-  <script defer src="js/kitchen-scene.js?v=studio5"></script>
+  <script defer src="js/kitchen-scene.js?v=studio6"></script>
   <script defer src="js/contact-settings.js?v=20261103-legal2"></script>
-  <script defer src="js/kitchen-3d.js?v=studio5"></script>
+  <script defer src="js/kitchen-3d.js?v=studio6"></script>
 </head>
 <body>
   <div id="materials" hidden>
@@ -46,6 +46,7 @@
           <div class="segmented" role="group" aria-label="Вид проекта">
             <button id="view2d" type="button" aria-pressed="true" title="План 2D">2D</button>
             <button id="view3d" type="button" aria-pressed="false" title="Вид 3D">3D</button>
+            <button id="dimensions" type="button" data-icon="ruler" aria-pressed="true" aria-label="Размеры в миллиметрах" title="Размеры в 3D, мм" hidden><span>Размеры</span></button>
             <button id="fullscreen" type="button" data-icon="screen" title="На весь экран" aria-label="На весь экран" aria-pressed="false" hidden></button>
           </div>
           <div class="project-links">
@@ -57,7 +58,9 @@
       <section class="drawing" aria-label="Предпросмотр кухни">
         <div class="viewport" id="viewport">
           <svg id="plan" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Интерактивный план кухни"></svg>
-          <div id="scene" role="region" aria-label="Трёхмерная модель кухни" hidden></div>
+          <div id="scene" role="region" aria-label="Трёхмерная модель кухни" hidden>
+            <svg id="measures" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+          </div>
           <div class="camera-tools" id="camera-tools" role="group" aria-label="Камера 3D" hidden>
             <button type="button" data-motion="left" data-icon="left" title="Повернуть влево" aria-label="Повернуть влево"></button>
             <button type="button" data-motion="right" data-icon="right" title="Повернуть вправо" aria-label="Повернуть вправо"></button>
@@ -65,6 +68,7 @@
             <button type="button" data-motion="out" data-icon="out" title="Отдалить" aria-label="Отдалить"></button>
             <button type="button" data-motion="up" data-icon="up" title="Поднять камеру" aria-label="Поднять камеру"></button>
             <button type="button" data-motion="down" data-icon="down" title="Опустить камеру" aria-label="Опустить камеру"></button>
+            <button type="button" id="focus-module" data-motion="focus" data-icon="focus" title="Показать выбранный модуль крупно" aria-label="Показать выбранный модуль крупно" hidden></button>
             <button type="button" data-camera="studio" aria-pressed="true">Общий вид</button>
             <button type="button" data-camera="front" aria-pressed="false">Спереди</button>
             <button type="button" data-camera="aerial" aria-pressed="false">Сверху</button>
@@ -76,7 +80,7 @@
         </div>
         <div id="notice" role="status" hidden></div>
         <div id="quick-edit" class="quick-edit" role="group" aria-label="Действия с модулем" hidden>
-          <strong id="quick-name"></strong>
+          <button type="button" id="quick-size" title="Изменить размеры"><strong id="quick-name"></strong><small id="quick-dimensions"></small></button>
           <button id="quick-less" type="button" aria-label="Уменьшить ширину">−</button>
           <button id="quick-more" type="button" aria-label="Увеличить ширину">+</button>
           <select id="quick-type" aria-label="Заменить тип модуля"></select>
@@ -166,6 +170,20 @@
               <button type="button" id="move-next" aria-label="Сдвинуть вперёд на 50 мм">+50 мм</button>
               <button type="button" id="remove">Удалить</button>
             </div>
+            <details id="precise">
+              <summary>Точные размеры · шаг 1 мм</summary>
+              <form id="size-form">
+                <div class="fields">
+                  <label>Ширина<input type="number" inputmode="numeric" id="exact-width" required><small></small></label>
+                  <label>Высота<input type="number" inputmode="numeric" id="exact-height" required><small></small></label>
+                  <label>Глубина<input type="number" inputmode="numeric" id="exact-depth" required><small></small></label>
+                  <label>От начала ряда<input type="number" inputmode="numeric" id="exact-start" required><small></small></label>
+                </div>
+                <p class="note" id="size-note"></p>
+                <p id="size-error" role="alert"></p>
+                <button class="primary wide" type="submit">Применить размеры</button>
+              </form>
+            </details>
           </div>
           <div class="fields">
             <label>Куда поставить<select id="add-wall"></select></label>

@@ -114,6 +114,147 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#feature-2-start')).to_have_value('1500')
         context.close()
 
+    def test_3d_dimensions_and_exact_cabinet_share(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 900})
+        context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        page = self.open_planner(context, first_visit=True)
+        page.locator('#dismiss-hint').click()
+        expect(page.locator('#measures [data-measure=total][data-row=back]')).to_have_text('3600 мм')
+        expect(page.locator('#measures [data-measure=total][data-row=left]')).to_have_text('1800 мм')
+        page.locator('#dimensions').click()
+        expect(page.locator('#measures')).to_be_hidden()
+        page.locator('#dimensions').click()
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').nth(8).click()
+        page.locator('#quick-size').click()
+        before = page.locator('#top-total').inner_text()
+        for name, value in dict(width=537, height=901, depth=557, start=2411).items():
+            page.locator('#exact-'+name).fill(str(value))
+        page.locator('#size-form button').click()
+        expect(page.locator('#quick-dimensions')).to_have_text('537 × 901 × 557 мм')
+        expect(page.locator('#top-total')).not_to_have_text(before)
+        saved = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules'
+        modules = page.evaluate(saved)
+        self.assertEqual(modules[8]['start'], 3011)
+        self.assertEqual(modules[3]['start'], 2400)
+        expect(page.locator('#measures [data-measure=total][data-row=back]')).to_have_text('3548 мм')
+        for kind, val in [('width', 'Ш 537'), ('height', 'В 901'), ('depth', 'Г 557')]:
+            expect(page.locator(f'#measures .active[data-measure={kind}]')).to_have_text(val)
+        self.save_screenshot(page, 'precise.png')
+        page.locator('#exact-start').fill('2399')
+        page.locator('#size-form button').click()
+        expect(page.locator('#size-error')).to_contain_text('пересекается')
+        self.assertEqual(page.evaluate(saved), modules)
+        page.locator('#undo').click()
+        expect(page.locator('#top-total')).to_have_text(before)
+        page.locator('#redo').click()
+        page.locator('#share').click()
+        expect(page.locator('#project-status')).to_contain_text('скопирована')
+        shared = self.browser.new_page()
+        shared.goto(page.evaluate('navigator.clipboard.readText()'))
+        self.assertEqual(shared.evaluate(saved), modules)
+        shared.reload()
+        self.assertEqual(shared.evaluate(saved), modules)
+        expect(shared.locator('#plan [data-module="9"] rect').first).to_have_attribute('height', '541')
+        shared.close()
+        context.close()
+
+    def test_upper_size_respects_window_and_ceiling(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = dict(layout='line', width=3000, depth=3000, height=2400,
+                       features=[dict(type='window', wall='back', start=500, width=900,
+                                      height=200, sill=2200, depth=0)],
+                       modules=[dict(type='cabinet', id=1, row='back', start=500, width=600)])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').click()
+        page.locator('#quick-size').click()
+        expect(page.locator('#exact-height')).to_have_attribute('max', '945')
+        page.locator('#exact-height').fill('746')
+        page.locator('#size-form button').click()
+        expect(page.locator('#size-error')).to_contain_text('пересекается')
+        page.locator('#exact-height').fill('745')
+        page.locator('#size-form button').click()
+        expect(page.locator('#quick-dimensions')).to_have_text('600 × 745 × 340 мм')
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(1)
+        expect(page.locator('#feature-0-sill')).to_have_value('2200')
+        context.close()
+
+    def test_appliance_closeups(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 900})
+        page = self.open_planner(context, first_visit=True)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.locator('#dismiss-hint').click()
+        page.locator('#dimensions').click()
+        for index, name in [(3,'oven'), (1,'sink'), (5,'hood')]:
+            if name == 'hood':
+                page.locator('[data-tab=finish]').click()
+                page.locator('#extractor').select_option('chimney')
+            page.locator('[data-tab=modules]').click()
+            page.locator('#module-list button').nth(index).click()
+            page.locator('#fold').click()
+            page.locator('#focus-module').click()
+            expect(page.locator('[data-camera=studio]')).to_have_attribute('aria-pressed','false')
+            expect(page.locator('#scene canvas')).to_be_visible()
+            self.save_screenshot(page, f'appliance-{name}.png')
+            page.locator('[data-camera=studio]').click()
+        self.assertEqual(errors, [])
+        context.close()
+
+    def test_phone_dimensions_follow_camera(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        page = self.open_planner(context, first_visit=True)
+        page.locator('#dismiss-hint').tap()
+        for view in ('front', 'aerial', 'studio'):
+            page.locator(f'[data-camera={view}]').tap()
+            page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))')
+            expect(page.locator('#measures [data-measure=width]').first).to_be_visible()
+            self.assertTrue(page.locator('#measures rect').evaluate_all("""els => {
+                const boxes = els.map(el => el.getBoundingClientRect());
+                return boxes.every((a,i) => a.left >= 0 && a.right <= innerWidth &&
+                    a.bottom < document.querySelector('#camera-tools').getBoundingClientRect().top &&
+                    boxes.slice(i+1).every(b => a.left >= b.right || a.right <= b.left ||
+                        a.top >= b.bottom || a.bottom <= b.top));
+            }"""))
+        page.locator('#dimensions').tap()
+        expect(page.locator('#measures')).to_be_hidden()
+        page.locator('#dimensions').tap()
+        expect(page.locator('#measures')).to_be_visible()
+        context.close()
+        if engine != self.browser:
+            engine.close()
+
+    def test_phone_custom_drawer_size(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        page = self.open_planner(context, first_visit=True)
+        page.locator('#dismiss-hint').tap()
+        width = page.locator('#measures [data-id="1"][data-measure=width]')
+        expect(width).to_be_visible()
+        label = width.evaluate('el => el.getBoundingClientRect().toJSON()')
+        page.touchscreen.tap(label['x']+label['width']/2, label['y']+48)
+        expect(page.locator('#quick-name')).to_contain_text('ящиками')
+        expect(page.locator('#measures .active[data-measure=depth]')).to_have_text('Г 600')
+        self.save_screenshot(page, 'phone-selected.png')
+        page.locator('#quick-size').tap()
+        page.locator('#exact-width').fill('543')
+        page.locator('#exact-height').fill('876')
+        page.locator('#exact-depth').fill('589')
+        page.locator('#size-form button').tap()
+        expect(page.locator('#quick-dimensions')).to_have_text('543 × 876 × 589 мм')
+        self.assertEqual(page.evaluate('document.documentElement.scrollWidth'), 390)
+        self.save_screenshot(page, 'phone-precise.png')
+        page.locator('#close-editor').tap()
+        expect(width).to_have_text('543')
+        context.close()
+        if engine != self.browser:
+            engine.close()
+
     def test_first_visit_project_tools_and_camera(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 900})
         page = self.open_planner(context, first_visit=True)

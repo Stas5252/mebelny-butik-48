@@ -54,8 +54,9 @@
       }));
   }
   const worktopHeight = 888;
-  function blockingFeatures(s,kind,keepLegacy = false) {
-    const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,worktopHeight];
+  function blockingFeatures(s,kind,keepLegacy = false,height = worktopHeight) {
+    const bottom = kind === 'upper' ? 1455 : 0;
+    const top = bottom+height;
     return features(s).filter(f => !(keepLegacy && kind === 'lower' && f.type === 'window' && f.legacyLow) &&
       f.sill < top && f.sill+f.height > bottom)
       .map(f => featureBox(s,f,f.type === 'window' ? 1 : undefined));
@@ -140,8 +141,34 @@
   }
   const canIsland = (s) => s.width >= 2400 && s.depth >= 2700;
   const category = (module) => catalog[module.type][1];
-  const moduleDepth = (module) => module.type === 'table' ? 750 : module.type === 'stool' ? 475 :
+  const standardDepth = (module) => module.type === 'table' ? 750 : module.type === 'stool' ? 475 :
     module.type === 'cornerUpper' ? 600 : category(module) === 'upper' ? 340 : baseDepth;
+  const standardHeight = m => ({lower:worktopHeight,upper:720,tall:2176,furniture:750})[category(m)];
+  const moduleDepth = m => m.depth ?? standardDepth(m);
+  const moduleHeight = m => m.height ?? standardHeight(m);
+  const customTypes = new Set(['base','drawers','drawers2','bottle','cabinet','shelves','tall']);
+  function sizeLimits(s,m) {
+    const custom = customTypes.has(m.type);
+    const widths = catalog[m.type][2], kind = category(m);
+    const fixed = n => [n,n];
+    const limits = {width:custom ? [widths[0],widths.at(-1)] : fixed(m.width),
+      height:fixed(standardHeight(m)),depth:fixed(standardDepth(m))};
+    if (!custom || m.row === 'island') return limits;
+    if (kind === 'upper') {
+      limits.height = [300,Math.min(1200,s.height-1455)];
+      limits.depth = [200,450];
+    } else {
+      limits.height = kind === 'tall' ? [1500,Math.min(2600,s.height)] : [760,1000];
+      limits.depth = [350,600];
+    }
+    return limits;
+  }
+  function validSize(s,m) {
+    if (!customTypes.has(m.type) && !catalog[m.type][2].includes(m.width)) return false;
+    const values = {width:m.width,height:moduleHeight(m),depth:moduleDepth(m)};
+    return Object.entries(sizeLimits(s,m)).every(([k,[min,max]]) =>
+      Number.isInteger(values[k]) && values[k] >= min && values[k] <= max);
+  }
   function islandTop(s) {
     if (s.legacyIslandTop) return null;
     const modules = s.modules.filter(m => m.row === 'island');
@@ -170,7 +197,7 @@
   function gaps(s, module, keepLegacy = false) {
     const row = rows(s)[module.row];
     const kind = category(module);
-    if (!row || (module.row === 'island' && kind !== 'lower') || ((module.row === 'furniture') !== (kind === 'furniture'))) return [];
+    if (!row || !validSize(s,module) || (module.row === 'island' && kind !== 'lower') || ((module.row === 'furniture') !== (kind === 'furniture'))) return [];
     const occupied = s.modules.filter((m) => m.id !== module.id && m.row === module.row && overlap(category(m),kind));
     if (module.type === 'cornerUpper' && (s.layout === 'line' || s.layout === 'island' || module.row !== 'back')) return [];
     const footprint = box(s,module,moduleDepth(module)+(module.row === 'island' && !s.legacyIslandTop ? islandOverhang : 0));
@@ -179,7 +206,7 @@
        (category(m) === 'furniture' && kind !== 'upper') ||
        (module.type === 'cornerUpper' && ['upper','tall'].includes(category(m))) ||
        (m.type === 'cornerUpper' && ['upper','tall'].includes(kind))));
-    const obstacles = [...blockingFeatures(s,kind,keepLegacy),...crossRow.filter(m => s.legacyIslandTop || m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
+    const obstacles = [...blockingFeatures(s,kind,keepLegacy,moduleHeight(module)),...crossRow.filter(m => s.legacyIslandTop || m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
     const top = islandTop(s);
     if (kind === 'furniture' && top) obstacles.push(top);
     const occupy = (start,end) => occupied.push({start:Math.floor(start),width:Math.ceil(end)-Math.floor(start)});
@@ -230,6 +257,7 @@
           gaps(s,module,true).some(([a,b]) => desired >= a && desired <= b)) return desired;
     }
     for (const range of gaps(s,module)) {
+      if (desired === module.start && desired >= range[0] && desired <= range[1]) return desired;
       const n = snapInGap(row,range,desired);
       if (best === null || Math.abs(n-desired) < Math.abs(best-desired)) best = n;
     }
@@ -274,9 +302,12 @@
     const ids = new Set(), furniture = [];
     for (const m of raw.modules) {
       if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || ids.has(m.id) ||
-          !own(catalog,m.type) || !own(rows(s),m.row) || !catalog[m.type][2].includes(m.width)) return null;
+          typeof m.type !== 'string' || typeof m.row !== 'string' ||
+          !own(catalog,m.type) || !own(rows(s),m.row) || !validSize(s,m)) return null;
       ids.add(m.id);
       const item = {id:m.id,type:m.type,row:m.row,start:m.start,width:m.width};
+      if (moduleHeight(m) !== standardHeight(m)) item.height = m.height;
+      if (moduleDepth(m) !== standardDepth(m)) item.depth = m.depth;
       if (m.row === 'furniture' && category(m) === 'furniture' && Number.isFinite(m.start)) furniture.push(item);
       else {
         if (!Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
@@ -338,15 +369,15 @@
     if (!Array.isArray(value)) return restore(value);
     const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop] = value;
     const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
-      const [id,type,row,start,width] = part.split(',');
-      return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36)];
+      const [id,type,row,start,width,...sizes] = part.split(',');
+      return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
     }) : []) : modules;
     return restore({layout,width,depth,height,finish,legacyIslandTop,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
-    }) : room ?? undefined,modules:parts.map(([id,type,row,start,width]) =>
-      ({id,type,row,start,width}))});
+    }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth]) =>
+      ({id,type,row,start,width,height,depth}))});
   }
   function renderInitialProject() {
     const url = new URL(location.href);
@@ -472,7 +503,7 @@
     const draft = {...next,modules:next.modules.map(m => ({...m}))};
     const row = rows(draft).island;
     const sink = draft.modules.find(m => m.type === 'sink');
-    const bases = draft.modules.filter(m => m.type === 'base')
+    const bases = draft.modules.filter(m => m.type === 'base' && !m.height && !m.depth)
       .sort((a,b) => Number(a.row === 'back')-Number(b.row === 'back'));
     const [base] = bases;
     const run = [base,sink].filter(Boolean);
@@ -550,7 +581,7 @@
     const [name,,widths,standard] = catalog[type];
     const row = source?.row ?? (category({type}) === 'furniture' ? 'furniture' : addWall);
     for (const width of source ? [source.width] : [standard,...widths.filter((w) => w !== standard)]) {
-      const module = {id,type,row,start:0,width};
+      const module = {...source,id,type,row,start:0,width};
       const pos = locate(next,module,source ? source.start+source.width : rows(next)[row].start);
       if (pos === null) continue;
       module.start = pos;
@@ -566,20 +597,20 @@
     const m = current();
     if (!m) return;
     const widths = catalog[m.type][2];
-    const width = widths[widths.indexOf(m.width)+step];
+    const width = step < 0 ? widths.filter(n => n < m.width).at(-1) : widths.find(n => n > m.width);
     if (width) edit({width});
   }
   function swap(type) {
     const m = current();
     if (!m || !own(catalog,type)) return;
     const widths = catalog[type][2];
-    const width = [...widths].reverse().find((width) => locate(state,{...m,type,width},m.start) !== null);
+    const width = [...widths].reverse().find((width) => locate(state,{...m,type,width,height:undefined,depth:undefined},m.start) !== null);
     if (!width) {
       renderEditor();
       announce('В этом ряду не хватает места.');
       return;
     }
-    edit({type,width});
+    edit({type,width,height:undefined,depth:undefined});
   }
   function deleteSelected() {
     commit({...state,modules:state.modules.filter((m) => m.id !== selected)});
@@ -589,6 +620,11 @@
     const next = copy(state);
     const m = next.modules.find((item) => item.id === selected);
     Object.assign(m,change);
+    if (!validSize(next,m)) {
+      renderEditor();
+      announce('Для острова нужна высота 888 мм и глубина 600 мм.');
+      return;
+    }
     const pos = locate(next,m,desired ?? m.start);
     if (pos === null) {
       renderEditor();
@@ -651,8 +687,8 @@
       edited.start >= previous.start && edited.start+edited.width <= previous.start+previous.width &&
       edited.sill >= previous.sill && edited.sill+edited.height <= previous.sill+previous.height;
     const list = features(state).map((f,i) => i === index ? edited : f);
-    if (list[index]?.type === 'window' && list[index].sill < worktopHeight && state.modules.some(m =>
-      category(m) === 'lower' && !gaps({...state,features:list},m,true).some(([a,b]) => m.start >= a && m.start <= b))) {
+    if (list[index]?.type === 'window' && state.modules.some(m =>
+      category(m) === 'lower' && list[index].sill < moduleHeight(m) && !gaps({...state,features:list},m,true).some(([a,b]) => m.start >= a && m.start <= b))) {
       renderEditor();
       announce('Окно перекрывает нижний модуль.');
       return;
@@ -698,6 +734,45 @@
     }
     announce('Нет свободного места для элемента.');
   }
+  function renderSizes(m) {
+    const row = rows(state)[m.row];
+    const limits = sizeLimits(state,m);
+    const values = {width:m.width,height:moduleHeight(m),depth:moduleDepth(m),start:m.start-row.start};
+    limits.start = m.type === 'cornerUpper' ? [values.start,values.start] : [0,row.end-row.start-limits.width[0]];
+    for (const [key,[min,max]] of Object.entries(limits)) {
+      const input = $('exact-'+key);
+      input.min = min;
+      input.max = max;
+      input.value = values[key];
+      input.disabled = min === max;
+      input.nextElementSibling.textContent = (min === max ? min : `${min}–${max}`)+' мм';
+    }
+    $('size-form').querySelector('button').disabled = Object.values(limits).every(([a,b]) => a === b);
+    $('size-note').textContent = !customTypes.has(m.type) ? 'Для этой модели доступны только типовые размеры.' :
+      m.row === 'island' ? 'Высота и глубина заданы общей столешницей острова.' :
+      category(m) === 'lower' ? 'Высота со столешницей. Соседние тумбы не изменятся.' :
+      category(m) === 'upper' ? 'Нижний край шкафа — 1455 мм от пола.' : 'Высота с цоколем.';
+    $('size-error').textContent = '';
+  }
+  function applySizes(event) {
+    event.preventDefault();
+    const next = copy(state);
+    const m = next.modules.find(item => item.id === selected);
+    if (!m) return;
+    m.start = rows(next)[m.row].start+$('exact-start').valueAsNumber;
+    m.width = $('exact-width').valueAsNumber;
+    m.height = $('exact-height').valueAsNumber;
+    m.depth = $('exact-depth').valueAsNumber;
+    if (m.height === standardHeight(m)) delete m.height;
+    if (m.depth === standardDepth(m)) delete m.depth;
+    if (!gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b)) {
+      $('size-error').textContent = 'Модуль выходит за границу ряда или пересекается с мебелью, проёмом или стеной. Измените размеры или отступ.';
+      return;
+    }
+    $('size-error').textContent = '';
+    commit(next);
+    notify('Размеры применены');
+  }
   function renderEditor() {
     for (const k of Object.keys(constraints)) $('room-'+k).value = state[k];
     $('layouts').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed',String(b.dataset.layout === state.layout)));
@@ -713,14 +788,18 @@
     const m = current();
     $('selected').hidden = !m;
     $('quick-edit').hidden = !m;
+    $('focus-module').hidden = !m;
     if (m) {
       const item = catalog[m.type];
       $('quick-name').textContent = item[0]+' · '+m.width+' мм';
+      $('quick-dimensions').textContent = `${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм`;
       $('quick-less').disabled = m.width === item[2][0];
       $('quick-more').disabled = m.width === item[2].at(-1);
       options($('quick-type'),Object.entries(catalog).filter(([,entry]) => entry[1] === item[1]).map(([id,entry]) => [id,entry[0]]),m.type);
       $('selected-name').textContent = catalog[m.type][0]+' · '+(m.start-rows(state)[m.row].start)+' мм от начала ряда';
-      options($('module-width'),catalog[m.type][2].map((n) => [n,n+' мм']),m.width);
+      const widths = [...new Set([...item[2],m.width])].sort((a,b) => a-b);
+      options($('module-width'),widths.map((n) => [n,n+' мм']),m.width);
+      renderSizes(m);
       const moduleRows = category(m) === 'furniture' ? ['furniture'] : m.type === 'cornerUpper' ? ['back'] :
         allowed.filter(r => r !== 'island' || category(m) === 'lower');
       options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
@@ -1094,6 +1173,7 @@
     });
     return {
       setCamera:scene.setCamera,
+      refresh:scene.refresh,
       moveCamera:scene.moveCamera,
       snapshot:scene.snapshot,
       draw() {
@@ -1101,7 +1181,7 @@
         const parts = s.modules.map((m) => {
           const kind = category(m), depth = moduleDepth(m);
           const b = box(s,m,depth);
-          return {...m,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000};
+          return {...m,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000,height:moduleHeight(m)/1000};
         });
         const front = colors[s.finish.color][1], upper = upperColor(s.finish);
         const top = islandTop(s);
@@ -1122,6 +1202,7 @@
     $('plan').toggleAttribute('hidden',next !== '2d');
     $('scene').hidden = next !== '3d';
     $('camera-tools').hidden = next !== '3d';
+    $('dimensions').hidden = next !== '3d';
     $('view2d').setAttribute('aria-pressed',String(next === '2d'));
     $('view3d').setAttribute('aria-pressed',String(next === '3d'));
     $('plan-tip').textContent = message || (next === '2d' ? 'Нажмите на модуль, чтобы открыть его настройки, или перетащите вдоль ряда.' : 'Нажмите на модуль или перетащите его вдоль ряда. Потяните за свободную область для вращения.');
@@ -1138,16 +1219,17 @@
       }
     },0);
   }
-  const modulePrice = (m) => Math.round(catalog[m.type][4]*m.width/600);
+  const modulePrice = m => Math.round(catalog[m.type][4]*m.width/600*
+    (moduleHeight(m)/standardHeight(m))*(moduleDepth(m)/standardDepth(m)));
   function price(corners = cornerUnits(state)) {
     const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
     const top = islandTop(state);
     const worktopRate = finishes.worktop[state.finish.worktop][1];
-    function addFinishes(width,kind,type,sharedTop = false) {
+    function addFinishes(width,kind,type,sharedTop = false,m) {
       const hasFront = !['shelves','drying','bar','radius'].includes(type) &&
         !(type === 'hood' && state.finish.extractor === 'chimney');
-      if (hasFront) p.facades += Math.round(width*finishes.facade[state.finish.facade][1]);
-      if (kind === 'lower' && !sharedTop) p.worktop += Math.round(width*worktopRate);
+      if (hasFront) p.facades += Math.round(width*finishes.facade[state.finish.facade][1]*(m ? moduleHeight(m)/standardHeight(m) : 1));
+      if (kind === 'lower' && !sharedTop) p.worktop += Math.round(width*worktopRate*(m ? moduleDepth(m)/baseDepth : 1));
       if (kind !== 'upper' && type !== 'bar') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
     }
     for (const corner of corners) {
@@ -1158,7 +1240,7 @@
       const width = m.width/1000;
       p.modules += modulePrice(m);
       if (category(m) === 'furniture') continue;
-      addFinishes(width,category(m),m.type,top && m.row === 'island');
+      addFinishes(width,category(m),m.type,top && m.row === 'island',m);
       const count = ['shelves','drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ||
         (m.type === 'hood' && state.finish.extractor === 'chimney') ? 0 :
         m.type === 'drawers2' || m.type === 'niche' ? 2 : m.type === 'cornerUpper' ? 1 :
@@ -1176,7 +1258,8 @@
       ...['worktop','handles','plinth','floor','wall','backsplash','lighting','cornice','basin','tap','extractor','rail'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
-      return parts.length ? [rowNames[row]+': '+parts.map((m) => catalog[m.type][0]+' '+m.width+' мм (позиция '+m.start+' мм)').join(', ')] : [];
+      return parts.length ? [rowNames[row]+': '+parts.map(m =>
+        `${catalog[m.type][0]} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`).join(', ')] : [];
     });
     const corners = cornerUnits(state);
     if (corners.length) modules.push(cornerName+' 600 × 600 мм: '+corners.length+' шт.');
@@ -1203,8 +1286,10 @@
     const url = new URL(location.href);
     url.search = '';
     const {layout,width,depth,height,finish,modules} = state;
-    const data = [layout,width,depth,height,finish,modules.map(({id,type,row,start,width}) =>
-      [id.toString(36),type,row,start.toString(36),width.toString(36)].join(',')).join(';')];
+    const data = [layout,width,depth,height,finish,modules.map(m => {
+      const sizes = m.height || m.depth ? [moduleHeight(m).toString(36),moduleDepth(m).toString(36)] : [];
+      return [m.id.toString(36),m.type,m.row,m.start.toString(36),m.width.toString(36),...sizes].join(',');
+    }).join(';')];
     data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth,automatic,legacyLow}) =>
       [type,wall,start,width,height,sill,depth,!!automatic,...(legacyLow ? [true] : [])]));
     if (state.legacyIslandTop) data.push(true);
@@ -1398,6 +1483,7 @@
       print:'M6 8V3h12v5M6 17H2V8h20v9h-4M6 13h12v8H6zM18 10.5h1',
       image:'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M16 8h1',
       pencil:'M3 21l1-5L17 3l4 4L8 20zM14 6l4 4',
+      ruler:'M3 5v14h18V5zM7 5v7m5-7v4m5-4v7',
       screen:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
       room:'M2 11 12 3l10 8m-17-2v12h5v-7h4v7h5V9',
       sliders:'M3 6h5m4 0h9M3 17h9m4 0h5M8 3h4v6H8zm4 11h4v6h-4z',
@@ -1414,6 +1500,7 @@
       right:'M17 6l5 5-5 5m5-5C22 5 2 5 2 12c0 4 7 6 12 5',
       up:'M5 12l7-7 7 7m-7-7v15',down:'M5 12l7 7 7-7m-7 7V4',
       in:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6M7 10h6m-3-3v6',
+      focus:'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
       out:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6M7 10h6'
     };
     for (const el of document.querySelectorAll('[data-icon]')) {
@@ -1526,6 +1613,7 @@
     $('next-modules').addEventListener('click',() => setTab('modules'));
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
     $('module-width').addEventListener('change',(e) => edit({width:Number(e.target.value)}));
+    $('size-form').addEventListener('submit',applySizes);
     $('module-wall').addEventListener('change',(e) => edit({row:e.target.value}));
     $('move-back').addEventListener('click',() => edit({},current().start-50));
     $('move-next').addEventListener('click',() => edit({},current().start+50));
@@ -1534,6 +1622,18 @@
     $('quick-less').addEventListener('click',() => stepWidth(-1));
     $('quick-more').addEventListener('click',() => stepWidth(1));
     $('quick-copy').addEventListener('click',() => {const m = current(); if (m) add(m.type,m);});
+    $('quick-size').onclick = () => {
+      setTab('modules',true);
+      $('precise').open = true;
+      $('precise').scrollIntoView({block:'nearest'});
+      ($('exact-width').disabled ? $('module-width') : $('exact-width')).focus({preventScroll:true});
+    };
+    $('dimensions').onclick = () => {
+      const show = $('dimensions').getAttribute('aria-pressed') !== 'true';
+      $('dimensions').setAttribute('aria-pressed',String(show));
+      $('measures').toggleAttribute('hidden',!show);
+      view?.refresh?.();
+    };
     $('quick-type').addEventListener('change',(e) => swap(e.target.value));
     $('view2d').addEventListener('click',() => setView('2d'));
     $('view3d').addEventListener('click',() => setView('3d'));
