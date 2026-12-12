@@ -544,10 +544,10 @@
   const modulePrice = (m) => Math.round(catalog[m.type][4]*m.width/600);
   function price(corners = cornerUnits(state)) {
     const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
-    function addFinishes(width,kind) {
+    function addFinishes(width,kind,type) {
       p.facades += Math.round(width*finishes.facade[state.finish.facade][1]);
       if (kind === 'lower') p.worktop += Math.round(width*finishes.worktop[state.finish.worktop][1]);
-      if (kind !== 'upper') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
+      if (kind !== 'upper' && type !== 'bar') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
     }
     for (const corner of corners) {
       p.modules += catalog.base[4];
@@ -556,8 +556,10 @@
     for (const m of state.modules) {
       const width = m.width/1000;
       p.modules += modulePrice(m);
-      addFinishes(width,category(m));
-      p.handles += finishes.handles[state.finish.handles][1]*(m.type === 'drawers' ? 3 : m.type === 'fridge' ? 2 : 1);
+      addFinishes(width,category(m),m.type);
+      const count = ['shelves','drying','bar','microwave','appliance','wine','oven'].includes(m.type) ? 0 :
+        m.type === 'drawers' ? 3 : m.type === 'fridge' || (m.width >= 600 && !['dishwasher','hood'].includes(m.type)) ? 2 : 1;
+      p.handles += finishes.handles[state.finish.handles][1]*count;
     }
     p.total = Object.values(p).reduce((a,b) => a+b,0);
     return p;
