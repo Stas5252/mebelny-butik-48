@@ -312,7 +312,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#quick-copy').click()
         expect(page.locator('#plan [data-module]')).to_have_count(14)
         page.locator('#quick-type').select_option('base')
-        expect(page.locator('#quick-name')).to_have_text('Тумба · 300 мм')
+        expect(page.locator('#quick-name')).to_have_text('Тумба · 500 мм')
         page.locator('#quick-remove').click()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
         page.evaluate('window.print = () => {}')

@@ -257,7 +257,12 @@
     const m = current();
     if (!m || !own(catalog,type)) return;
     const widths = catalog[type][2];
-    const width = widths.reduce((a,b) => Math.abs(a-m.width) <= Math.abs(b-m.width) ? a : b);
+    const width = [...widths].reverse().find((width) => locate(state,{...m,type,width},m.start) !== null);
+    if (!width) {
+      renderEditor();
+      announce('В этом ряду не хватает места.');
+      return;
+    }
     edit({type,width});
   }
   function deleteSelected() {
