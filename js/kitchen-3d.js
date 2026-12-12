@@ -416,9 +416,9 @@
     const [width,height,sill,depth] = {window:[900,900,1050,0],door:[800,2000,0,0],column:[300,state.height,0,300],duct:[400,400,1800,300]}[type];
     for (const wall of ['front','back','left','right']) {
       for (let start=0;start+width<=wallLength(state,wall);start+=100) {
-        const next = [...list,{type,wall,start,width,height,sill,depth}];
+        const next = {...state,features:[...list,{type,wall,start,width,height,sill,depth}]};
         if (list.some(f => f.wall === wall && start < f.start+f.width && f.start < start+width)) continue;
-        if (validFeatures({...state,features:next})) {changeRoom({features:next});return;}
+        if (validFeatures(next) && reflow(next)) {commit(next);return;}
       }
     }
     announce('Нет свободного места для элемента.');

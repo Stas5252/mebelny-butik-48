@@ -476,6 +476,25 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(shared.locator('#length-left')).to_have_value('2700')
         context.close()
 
+    def test_add_column_skips_position_that_displaces_cabinets(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = {'layout': 'line', 'width': 1800, 'depth': 1800, 'height': 2700,
+                   'features': [{'type': 'window', 'wall': 'front', 'start': 0, 'width': 1800,
+                                 'sill': 1050, 'height': 850, 'depth': 0}],
+                   'modules': [{'id': i, 'type': 'base', 'row': 'back', 'start': start, 'width': 600}
+                               for i, start in enumerate([0, 600, 1200], 1)]}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.locator('.room-details summary').click()
+        page.locator('#feature-type').select_option('column')
+        page.locator('#add-feature').click()
+        expect(page.locator('#plan [data-room-feature=column]')).to_have_count(1)
+        expect(page.locator('#feature-1-wall')).to_have_value('left')
+        expect(page.locator('#feature-1-start')).to_have_value('600')
+        expect(page.locator('#plan [data-module]')).to_have_count(3)
+        context.close()
+
     def test_window_blocks_upper_and_tall_but_not_base(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
