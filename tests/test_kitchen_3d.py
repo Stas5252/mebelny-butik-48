@@ -224,7 +224,7 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#feature-0-sill')).to_have_value('2200')
         context.close()
 
-    def test_island_oven_focus_uses_aisle(self):
+    def test_island_appliance_focus_uses_aisle(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 900})
         page = self.open_planner(context)
         project = dict(layout='island', width=3600, depth=3000, height=2700, features=[], modules=[
@@ -242,11 +242,14 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#module-list button').nth(1).click()
         page.locator('#view3d').click()
         page.locator('#dimensions').click()
-        page.locator('#focus-module').click()
-        self.assertTrue(page.evaluate('kitchenCamera.position.z > .6 && kitchenCamera.position.z < 1.35'))
-        self.save_screenshot(page, 'island-oven.png')
-        page.locator('[data-camera=studio]').click()
-        self.assertEqual(page.evaluate('kitchenCamera.fov'), 36)
+        for appliance in ('oven', 'sink', 'hob'):
+            page.locator('#quick-type').select_option(appliance)
+            expect(page.locator('#quick-type')).to_have_value(appliance)
+            page.locator('#focus-module').click()
+            self.assertTrue(page.evaluate('kitchenCamera.position.z > .6 && kitchenCamera.position.z < 1.35'))
+            self.save_screenshot(page, f'island-{appliance}.png')
+            page.locator('[data-camera=studio]').click()
+            self.assertEqual(page.evaluate('kitchenCamera.fov'), 36)
         context.close()
 
     def test_appliance_closeups(self):
@@ -302,7 +305,9 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#dismiss-hint').tap()
         width = page.locator('#measures [data-id="1"][data-measure=width]')
         expect(width).to_be_visible()
-        label = width.evaluate('el => el.getBoundingClientRect().toJSON()')
+        # The SVG nodes are replaced on render, so find and measure in the same frame.
+        label = width.evaluate_all('([el]) => el.getBoundingClientRect().toJSON()')
+        self.assertGreater(label['width'], 0)
         page.touchscreen.tap(label['x']+label['width']/2, label['y']+48)
         expect(page.locator('#quick-name')).to_contain_text('ящиками')
         expect(page.locator('#measures .active[data-measure=depth]')).to_have_text('Г 600')
