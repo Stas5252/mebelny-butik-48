@@ -50,6 +50,14 @@ class KitchenPlannerTests(unittest.TestCase):
         corners = page.locator('#plan [data-corner-unit]')
         expect(corners).to_have_count(1)
         expect(page.locator('#estimate-body .spec')).to_contain_text('угловых: 1')
+
+        def finish_totals():
+            return [int(''.join(c for c in page.locator('#estimate-body .breakdown div')
+                                .filter(has=page.get_by_text(label, exact=True)).locator('dd').inner_text()
+                                if c.isdecimal()))
+                    for label in ('Доплата за фасады', 'Столешница', 'Цоколь')]
+
+        with_corner = finish_totals()
         page.locator('#view3d').click()
         page.wait_for_function('window.sceneCorners?.length === 1')
         page.locator('#view2d').click()
@@ -57,6 +65,8 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#remove').click()
         expect(corners).to_have_count(0)
         expect(page.locator('#estimate-body .spec')).not_to_contain_text('угловых')
+        self.assertEqual([before-after for before, after in zip(with_corner, finish_totals())],
+                         [10200, 19560, 780])  # Removed the 600 mm base and its 600 mm corner.
         page.locator('#view3d').click()
         page.wait_for_function('window.sceneCorners?.length === 0')
         page.locator('#view2d').click()

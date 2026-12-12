@@ -472,17 +472,20 @@
   }
   function price(corners = cornerUnits(state)) {
     const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
-    p.modules = corners.length*catalog.base[4];
-    p.facades = corners.length*finishes.facade[state.finish.facade][1];
-    p.worktop = corners.length*finishes.worktop[state.finish.worktop][1];
-    p.plinth = corners.length*finishes.plinth[state.finish.plinth][1];
+    function addFinishes(width,kind) {
+      p.facades += Math.round(width*finishes.facade[state.finish.facade][1]);
+      if (kind === 'lower') p.worktop += Math.round(width*finishes.worktop[state.finish.worktop][1]);
+      if (kind !== 'upper') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
+    }
+    for (const corner of corners) {
+      p.modules += catalog.base[4];
+      addFinishes(cornerSize/1000,'lower');
+    }
     for (const m of state.modules) {
       const width = m.width/1000;
       p.modules += Math.round(catalog[m.type][4]*m.width/600);
-      p.facades += Math.round(width*finishes.facade[state.finish.facade][1]);
+      addFinishes(width,category(m));
       p.handles += finishes.handles[state.finish.handles][1]*(m.type === 'drawers' ? 3 : m.type === 'fridge' ? 2 : 1);
-      if (category(m) === 'lower') p.worktop += Math.round(width*finishes.worktop[state.finish.worktop][1]);
-      if (category(m) !== 'upper') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
     }
     p.total = Object.values(p).reduce((a,b) => a+b,0);
     return p;
