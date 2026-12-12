@@ -1,9 +1,9 @@
-window.createKitchenScene = function (host, onLost) {
+window.createKitchenScene = function (host, onLost, edit) {
   'use strict';
   const T = window.THREE;
   const phone = matchMedia('(max-width:820px)').matches;
   const renderer = new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
-  const pixelRatio = Math.min(phone ? 1.15 : 1.35,devicePixelRatio || 1);
+  const pixelRatio = Math.min(phone ? 1.6 : 1.75,devicePixelRatio || 1);
   renderer.setPixelRatio(pixelRatio);
   renderer.outputEncoding = T.sRGBEncoding;
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -20,6 +20,66 @@ window.createKitchenScene = function (host, onLost) {
   const controls = new T.OrbitControls(camera,renderer.domElement);
   Object.assign(controls,{minDistance:1.6,maxDistance:28,minPolarAngle:.08,maxPolarAngle:Math.PI*.485,minAzimuthAngle:-1.33,maxAzimuthAngle:1.33,enablePan:false,enableDamping:true,dampingFactor:.13});
   const room = new T.Group();
+  const hits = [];
+  const ray = new T.Raycaster();
+  const canvas = renderer.domElement;
+  let pointer, outline, outlineOrigin;
+  function pick(event) {
+    const rect = canvas.getBoundingClientRect();
+    camera.updateMatrixWorld();
+    ray.setFromCamera(new T.Vector2((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2),camera);
+    let nearest, distance = Infinity;
+    for (const hit of hits) {
+      const point = ray.ray.intersectBox(hit.bounds,new T.Vector3());
+      if (!point) continue;
+      const d = point.distanceToSquared(ray.ray.origin);
+      if (d < distance) {nearest = {...hit,point};distance = d;}
+    }
+    return nearest;
+  }
+  canvas.addEventListener('pointerdown',(event) => {
+    if (pointer && !event.isPrimary && event.pointerType === 'touch') {
+      pointer = null;
+      controls.enabled = true;
+      edit.end(false);
+      positionOutline();
+      return;
+    }
+    if (!event.isPrimary || event.button !== 0 || pointer) return;
+    const hit = pick(event);
+    if (!hit) return;
+    const rect = canvas.getBoundingClientRect();
+    const project = (p) => p.project(camera).multiply(new T.Vector3(rect.width/2,-rect.height/2,0));
+    const axis = project(hit.point.clone().add(hit.axis)).sub(project(hit.point.clone()));
+    pointer = {id:event.pointerId,x:event.clientX,y:event.clientY,axis,direction:hit.axis,offset:0};
+    controls.enabled = false;
+    canvas.setPointerCapture(event.pointerId);
+    event.stopImmediatePropagation();
+    edit.start(hit.id);
+  },true);
+  canvas.addEventListener('pointermove',(event) => {
+    if (pointer?.id !== event.pointerId) return;
+    const delta = new T.Vector3(event.clientX-pointer.x,event.clientY-pointer.y,0);
+    if (delta.length() < 6 && !pointer.moved) return;
+    const length = pointer.axis.lengthSq();
+    if (length < 64) return;
+    pointer.moved = true;
+    pointer.offset = edit.move(delta.dot(pointer.axis)/length*1000);
+    positionOutline();
+  });
+  for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,(event) => {
+    if (pointer?.id !== event.pointerId) return;
+    pointer = null;
+    controls.enabled = true;
+    edit.end(name === 'pointerup');
+    positionOutline();
+  });
+  function positionOutline() {
+    if (!outline) return;
+    outline.position.copy(outlineOrigin);
+    if (pointer) outline.position.addScaledVector(pointer.direction,pointer.offset);
+    schedule();
+  }
   scene.add(room,new T.HemisphereLight('#fffaf3','#83715c',.57));
   const daylight = new T.DirectionalLight('#fff6e8',2.2);
   daylight.position.set(2,5,3.5);
@@ -49,9 +109,9 @@ window.createKitchenScene = function (host, onLost) {
   function rand() {seed = (1664525*seed+1013904223)>>>0;return seed/4294967296;}
   function texture(type) {
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 256;
+    canvas.width = canvas.height = type === 'paint' ? 256 : 512;
     const c = canvas.getContext('2d');
-    c.scale(.5,.5);
+    c.scale(canvas.width/512,canvas.height/512);
     const sizes = type === 'parquet' ? [48,172] : type === 'wood' ? [512,512] : [256,256];
     c.fillStyle = type === 'tile' ? '#beb3a2' : '#d4c5ac';
     c.fillRect(0,0,512,512);
@@ -96,14 +156,13 @@ window.createKitchenScene = function (host, onLost) {
     return map;
   }
   const textures = Object.fromEntries(['parquet','wood','stone','tile','paint'].map((name) => [name,texture(name)]));
+  const backsplashTile = textures.tile.clone();
+  backsplashTile.needsUpdate = true;
   const linear = (color) => new T.Color(color).convertSRGBToLinear();
   const unitBox = new T.BoxGeometry(1,1,1);
   let materials = [], geometry = [], size = '', dims = [], preset = 'studio';
   let frame = 0, dirty = false, moving = false, lastFrame = 0, slowFrames = 0;
-  const gl = renderer.getContext();
-  const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
-  let lowQuality = !!debugInfo && /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL));
-  if (lowQuality) renderer.setPixelRatio(Math.min(1,pixelRatio*.72));
+  let lowQuality = false;
   let door, rightWall, batches = [], viewportWidth, viewportHeight;
   function animate(now) {
     if (!host.clientWidth || !host.clientHeight || !dims.length) {frame = 0;return;}
@@ -114,11 +173,11 @@ window.createKitchenScene = function (host, onLost) {
       if (rightWall) rightWall.visible = camera.position.x < dims[0]-.15;
       const start = performance.now();
       renderer.render(scene,camera);
-      const slow = performance.now()-start > 33 || (lastFrame && now-lastFrame > 42);
+      const slow = changed && lastFrame && (performance.now()-start > 40 || now-lastFrame > 48);
       slowFrames = slow ? slowFrames+1 : 0;
-      if (!lowQuality && slowFrames >= 3) {
+      if (!lowQuality && slowFrames >= 8) {
         lowQuality = true;
-        renderer.setPixelRatio(Math.min(1,pixelRatio*.72));
+        renderer.setPixelRatio(Math.max(.8,pixelRatio*.76));
         dirty = true;
       }
       lastFrame = now;
@@ -160,6 +219,8 @@ window.createKitchenScene = function (host, onLost) {
     controls.update();invalidate();
   }
   function build(s, parts, palette, selected, corners) {
+    hits.length = 0;
+    outline = null;
     room.clear(); batches.forEach((mesh) => mesh.dispose());
     geometry.forEach((g) => g.dispose()); materials.forEach((m) => m.dispose());
     materials = []; geometry = [];
@@ -175,7 +236,7 @@ window.createKitchenScene = function (host, onLost) {
     const glow = mat('#fff4ce',.7,{emissive:linear('#ffe3aa'),emissiveIntensity:.85});
     const windowLight = mat('#e2f1f6',.45,{emissive:linear('#c8e8ff'),emissiveIntensity:.46});
     const gold = mat(palette.handle,.28,{metalness:.68});
-    const paint = mat('#ffffff',.95,{map:textures.paint,bumpMap:textures.paint,bumpScale:.011});
+    const paint = mat(palette.wall,.95,{map:textures.paint,bumpMap:textures.paint,bumpScale:.011});
     const pale = mat('#e4dbcb',.83), walnut = mat('#bd946b',.65,{map:textures.wood});
     const panels = [];
     const facadeMaterial = (color,tint) => mat(color === 'oak' ? '#e5c998' : tint,s.finish.facade === 'enamel' ? .29 : .58,
@@ -183,7 +244,10 @@ window.createKitchenScene = function (host, onLost) {
     const facade = facadeMaterial(s.finish.color,palette.front);
     const upperFace = palette.upperColor === s.finish.color ? facade : facadeMaterial(palette.upperColor,palette.upper);
     const plinth = mat(palette.plinth,.66);
-    const countertop = s.finish.worktop === 'stone' ? mat('#ffffff',.29,{map:textures.stone}) : mat(palette.top,.47);
+    const countertop = s.finish.worktop === 'stone' ? mat('#ffffff',.29,{map:textures.stone}) :
+      mat(palette.top,.47,s.finish.worktop === 'wood' ? {map:textures.wood} : {});
+    const splash = s.finish.backsplash === 'tile' ? mat('#ffffff',.53,{map:backsplashTile}) :
+      s.finish.backsplash === 'glass' ? mat('#afc7c0',.15,{metalness:.22}) : mat('#ffffff',.34,{map:textures.stone});
     const boxes = [];
     function part(parent,g,m,x,y,z,shadow=true) {
       geometry.push(g);
@@ -207,7 +271,6 @@ window.createKitchenScene = function (host, onLost) {
     slab(0,-.105,0,W,.105,D,mat('#ffffff',.72,{map:floorTex,bumpMap:floorTex,bumpScale:.016}),false);
     slab(0,0,-.108,W,H,.108,paint,false);
     slab(0,.01,.006,W,.09,.027,pale,false);
-    slab(.53,.905,.002,Math.max(.5,W-.54),.51,.022,countertop,false);
     const win = Math.min(1.45,D*.43), wz = Math.min(D-win-.13,Math.max(.83,D*.40));
     const wy = 1.06, wh = Math.min(1.12,H-wy-.20);
     slab(-.10,0,0,.10,wy,D,paint,false);
@@ -248,24 +311,31 @@ window.createKitchenScene = function (host, onLost) {
       const {row,width:w,depth:d,kind,type,x,z} = m;
       const upper=kind==='upper', tall=kind==='tall';
       const y=upper ? 1.455 : .103, h=upper ? .72 : tall ? 2.073 : .747;
+      const side = row === 'left' || row === 'right';
+      const halfX = (side ? d : w)/2, halfZ = (side ? w : d)/2;
+      hits.push({id:m.id,axis:new T.Vector3(side ? 0 : 1,0,side ? 1 : 0),
+        bounds:new T.Box3(new T.Vector3(x-halfX,y,z-halfZ),new T.Vector3(x+halfX,y+h+.045,z+halfZ))});
       const cabinet = new T.Group();
       cabinet.position.set(x,0,z);
       cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : 0;
       room.add(cabinet);
       const face = upper ? upperFace : facade;
-      if (type === 'sink') {
+      if (type === 'shelves' || type === 'bar' || type === 'drying') {
+        box(cabinet,0,y+h/2,-d/2+.012,w-.012,h,.024,face);
+      } else if (type === 'sink') {
         box(cabinet,0,y+.30,0,w-.005,.60,d-.011,frameMat);
       } else {
         box(cabinet,0,y+h/2,0,w-.005,h,d-.011,frameMat);
       }
       box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,face);
       box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
-      if (!upper) box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
+      if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
       if (!upper && !tall && type!=='sink') horizontal(cabinet,0,.869,.007,w+.003,d+.030);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         box(cabinet,cx,cy,zpos,fw,fh,.020,material);
       }
       function handle(cx,cy,width,vertical=false,m=gold) {
+        if (s.finish.handles === 'push' && m === gold) return;
         const f=d/2+.022, ext=.033;
         if (s.finish.handles === 'gola' && !vertical) {
           box(cabinet,cx,cy+.016,f,width,.017,.016,dark);
@@ -277,7 +347,29 @@ window.createKitchenScene = function (host, onLost) {
         tube(cabinet,a,b,.008,m);
         for (const [x,y] of points) tube(cabinet,[x,y,f],[x,y,f+ext],.006,m);
       }
-      if (type === 'oven') {
+      if (!upper && !tall && row !== 'island' && s.finish.backsplash !== 'none') {
+        box(cabinet,0,1.17,-d/2+.014,w,.52,.025,splash,false);
+      }
+      if (type === 'shelves') {
+        for (const fraction of [.03,.36,.68,.98]) box(cabinet,0,y+h*fraction,0,w-.032,.023,d-.018,face);
+      } else if (type === 'drying') {
+        for (const height of [y+.16,y+.42]) {
+          for (let i=1;i<9;i++) box(cabinet,w*(i/9-.5),height,0,.007,.007,d-.038,steel);
+          for (const z of [-.11,.11]) box(cabinet,0,height,z,w-.032,.01,.012,steel);
+        }
+        box(cabinet,0,y+.04,0,w-.032,.02,d-.018,steel);
+      } else if (type === 'bar') {
+        box(cabinet,0,.64,-.06,w-.055,.026,d*.62,face);
+      } else if (type === 'microwave' || type === 'appliance' || type === 'wine') {
+        door(0,y+h/2,w-.022,h-.016,face);
+        const cy = y+h*(type === 'appliance' ? .58 : .5);
+        door(0,cy,w*.93,type === 'wine' ? .65 : .31,glass,d/2+.023);
+        if (type === 'wine') {
+          for (let i=-2;i<=2;i++) box(cabinet,0,cy+i*.11,d/2+.034,w*.82,.014,.01,steel);
+        } else {
+          door(w*.34,cy,w*.15,.29,steel,d/2+.035);
+        }
+      } else if (type === 'oven') {
         door(0,y+.06,w-.015,.108,face);
         door(0,y+.42,w-.035,.59,dark);
         door(0,y+.38,w-.088,.395,glass,d/2+.023);
@@ -319,14 +411,19 @@ window.createKitchenScene = function (host, onLost) {
       }
       if (upper) {
         box(cabinet,0,y-.012,-.032,w-.022,.018,d-.07,type==='hood' ? steel : pale);
-        box(cabinet,0,y-.024,d*.26,w*.73,.007,.018,glow,false);
+        if (s.finish.lighting === 'led') box(cabinet,0,y-.024,d*.26,w*.73,.007,.018,glow,false);
+        if (s.finish.cornice === 'trim') box(cabinet,0,y+h+.028,.012,w,.056,d+.032,face);
         if (type==='hood') box(cabinet,0,y-.022,0,w*.71,.006,.15,frameMat,false);
       }
       if (selected===m.id) {
         const bounds = new T.BoxGeometry(w+.008,h+.018,d+.07);
-        const outline=new T.LineSegments(new T.EdgesGeometry(bounds),new T.LineBasicMaterial({color:0xe7b765,transparent:true,opacity:.88}));
+        outline=new T.LineSegments(new T.EdgesGeometry(bounds),new T.LineBasicMaterial({color:0xe7b765,transparent:true,opacity:.88}));
         bounds.dispose();
-        geometry.push(outline.geometry); materials.push(outline.material);outline.position.set(0,y+h/2,.02);cabinet.add(outline);
+        geometry.push(outline.geometry); materials.push(outline.material);
+        outlineOrigin = new T.Vector3(0,y+h/2,.02).applyAxisAngle(new T.Vector3(0,1,0),cabinet.rotation.y).add(cabinet.position);
+        outline.rotation.y = cabinet.rotation.y;
+        room.add(outline);
+        positionOutline();
       }
       if (type==='base' && row==='back' && !panels.length) panels.push(cabinet);
     }

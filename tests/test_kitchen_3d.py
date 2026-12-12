@@ -37,7 +37,7 @@ class KitchenPlannerTests(unittest.TestCase):
 
     def save_screenshot(self, page, name):
         if directory := os.getenv('PLANNER_SCREENSHOTS'):
-            page.screenshot(path=Path(directory) / name, animations='disabled')
+            page.screenshot(path=Path(directory) / name, animations='disabled', timeout=60000)
 
     def test_corner_units_match_scene_plan_and_estimate(self):
         context = self.browser.new_context()
@@ -101,7 +101,8 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#estimate-body .spec')).to_contain_text('4200')
         self.assertEqual(page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).finish', key),
                          {'color': 'sage', 'facade': 'enamel', 'upper-facade': 'same',
-                          'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak'})
+                          'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak',
+                          'wall': 'linen', 'backsplash': 'stone', 'lighting': 'led', 'cornice': 'none'})
         saved = page.evaluate('(key) => localStorage.getItem(key)', key)
         project['layout'] = ['line']
         page.goto(share())
@@ -176,6 +177,10 @@ class KitchenPlannerTests(unittest.TestCase):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         context.grant_permissions(['clipboard-read', 'clipboard-write'])
         page = self.open_planner(context)
+        expect(page.locator('#onboarding')).to_be_visible()
+        page.locator('#dismiss-hint').click()
+        page.reload()
+        expect(page.locator('#onboarding')).to_be_hidden()
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.locator('#view3d').click()
@@ -246,10 +251,80 @@ class KitchenPlannerTests(unittest.TestCase):
         fresh.close()
         context.close()
 
+    def test_direct_3d_editing_and_new_finishes(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        page = self.open_planner(context)
+        page.locator('#dismiss-hint').click()
+        page.locator('#next-modules').click()
+        page.locator('#add-wall').select_option('left')
+        page.locator('[data-add=bottle]').click()
+        page.locator('[data-tab=finish]').click()
+        for key, value in {'wall':'mist', 'backsplash':'glass', 'lighting':'none', 'cornice':'trim',
+                           'handles':'push', 'worktop':'wood'}.items():
+            page.locator('#'+key).select_option(value)
+        page.evaluate("""() => {
+            const Renderer = THREE.WebGLRenderer;
+            THREE.WebGLRenderer = function (...args) {
+                const renderer = new Renderer(...args);
+                const render = renderer.render;
+                renderer.render = function(scene, camera) {
+                    if (camera.isPerspectiveCamera && scene.environment) {
+                        window.point = (z) => {
+                            const b = renderer.domElement.getBoundingClientRect();
+                            const p = new THREE.Vector3(.58,.48,z).project(camera);
+                            return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
+                        };
+                    }
+                    return render.call(renderer,scene,camera);
+                };
+                return renderer;
+            };
+        }""")
+        page.locator('#view3d').click()
+        page.wait_for_function('window.point')
+        page.locator('[data-camera=aerial]').click()
+        page.locator('#scene canvas').scroll_into_view_if_needed()
+        start, blocked, end = page.evaluate('[point(1.9),point(1.3),point(2.3)]')
+        page.mouse.click(*start)
+        expect(page.locator('#quick-name')).to_contain_text('Бутылочница')
+        expect(page.locator('#module-list button[aria-pressed=true]')).to_contain_text('₽')
+        stored = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules.at(-1).start'
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*blocked, steps=5)
+        page.mouse.up()
+        self.assertEqual(page.evaluate(stored), 1800)
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*end, steps=5)
+        page.mouse.up()
+        expect(page.locator('#quick-name')).to_contain_text('Бутылочница')
+        self.assertGreater(page.evaluate(stored), 1800)
+        page.wait_for_function("""() => document.querySelector('#scene canvas') &&
+            !document.querySelector('#scene').hidden""")
+        self.save_screenshot(page, 'kitchen-desktop-selection.png')
+        page.locator('#undo').click()
+        self.assertEqual(page.evaluate(stored), 1800)
+        page.locator('#redo').click()
+        self.assertGreater(page.evaluate(stored), 1800)
+        page.locator('#quick-more').click()
+        expect(page.locator('#quick-name')).to_contain_text('300 мм')
+        page.locator('#quick-copy').click()
+        expect(page.locator('#plan [data-module]')).to_have_count(14)
+        page.locator('#quick-type').select_option('base')
+        expect(page.locator('#quick-name')).to_have_text('Тумба · 300 мм')
+        page.locator('#quick-remove').click()
+        expect(page.locator('#plan [data-module]')).to_have_count(13)
+        page.evaluate('window.print = () => {}')
+        page.locator('#print').click()
+        expect(page.locator('#print-plan')).to_contain_text('Фартук: Стекло')
+        context.close()
+
     def test_iphone_bottom_sheet_and_consent_submission(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         context = engine.new_context(**self.playwright.devices['iPhone 13'])
         page = self.open_planner(context)
+        page.locator('#dismiss-hint').tap()
         expect(page.locator('#editor')).to_be_hidden()
         page.locator('#open-editor').tap()
         expect(page.locator('#editor')).to_be_visible()
@@ -269,6 +344,7 @@ class KitchenPlannerTests(unittest.TestCase):
         self.save_screenshot(page, 'kitchen-iphone-plan.png')
         page.locator('#view3d').tap()
         expect(page.locator('#scene canvas')).to_be_visible()
+        expect(page.locator('#quick-edit')).to_be_visible()
         self.save_screenshot(page, 'kitchen-iphone-3d.png')
         page.reload()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
