@@ -210,11 +210,10 @@ window.createKitchenScene = function (host, onLost, edit) {
     schedule();
   }
   new ResizeObserver(resize).observe(host);
-  function setCamera(next) {
+  function setCamera(next, aspect = host.parentElement.clientWidth/Math.max(1,host.parentElement.clientHeight)) {
     preset = next;
     const [w,d,layout] = dims;
-    const aspect = Math.max(.65,host.clientWidth/Math.max(1,host.clientHeight));
-    const zoom = aspect < 1.15 ? 1.15/aspect : 1;
+    const zoom = Math.max(1,1.15/Math.max(.65,aspect));
     const island = layout === 'island';
     const focus = next === 'studio' ? [w*.51,island ? .85 : 1.03,d*(island ? .35 : .30)] : next === 'front' ? [w*.5,1.13,.36] : [w*.5,.35,d*.45];
     const positions = {
@@ -470,5 +469,30 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (size !== nextSize) {size=nextSize;setCamera(preset);}
     else invalidate();
   }
-  return {build,setCamera};
+  function snapshot() {
+    if (!dims.length || renderer.getContext().isContextLost()) return '';
+    const size = renderer.getSize(new T.Vector2());
+    const aspect = camera.aspect;
+    const hidden = !host.clientWidth;
+    if (hidden) {
+      const w = host.parentElement.clientWidth, h = host.parentElement.clientHeight;
+      if (!w || !h) return '';
+      renderer.setSize(w,h,false);
+      camera.aspect = w/h;
+      camera.updateProjectionMatrix();
+    }
+    try {
+      if (door) door.visible = camera.position.x < dims[0]-.15 && camera.position.z < dims[1]-.32;
+      if (rightWall) rightWall.visible = camera.position.x < dims[0]-.15;
+      renderer.render(scene,camera);
+      return canvas.toDataURL('image/png');
+    } finally {
+      if (hidden) {
+        renderer.setSize(size.x,size.y,false);
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+      }
+    }
+  }
+  return {build,setCamera,snapshot};
 };
