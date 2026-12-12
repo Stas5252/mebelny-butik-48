@@ -520,13 +520,19 @@ class KitchenPlannerTests(unittest.TestCase):
         page = self.open_planner(context)
         project = {'layout': 'line', 'width': 3600, 'depth': 3000, 'height': 2700,
                    'modules': [{'id': i, 'type': kind, 'row': 'back', 'start': start, 'width': 600}
-                               for i, kind, start in [(1, 'shelves', 0), (2, 'bar', 600), (3, 'drawers', 1200)]]}
+                               for i, kind, start in [(1, 'shelves', 0), (2, 'bar', 600), (3, 'drawers', 1200),
+                                                      (4, 'hood', 1800)]],
+                   'finish': {'extractor': 'chimney'}}
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url}?project={code}')
         values = page.locator('#estimate-body dl')
-        for label, amount in [('Ручки', 1650), ('Цоколь', 390)]:
+        for label, amount in [('Ручки', 1650), ('Цоколь', 390), ('Доплата за фасады', 5100)]:
             value = values.locator('div').filter(has=page.get_by_text(label, exact=True)).locator('dd')
             self.assertEqual(int(''.join(filter(str.isdecimal, value.inner_text()))), amount)
+        page.locator('[data-tab=finish]').click()
+        page.locator('#extractor').select_option('builtIn')
+        facade = values.locator('div').filter(has=page.get_by_text('Доплата за фасады', exact=True)).locator('dd')
+        self.assertEqual(int(''.join(filter(str.isdecimal, facade.inner_text()))), 10200)
         context.close()
 
     def test_room_features_save_share_and_block_cabinets(self):

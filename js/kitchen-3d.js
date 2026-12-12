@@ -845,7 +845,9 @@
   function price(corners = cornerUnits(state)) {
     const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
     function addFinishes(width,kind,type) {
-      p.facades += Math.round(width*finishes.facade[state.finish.facade][1]);
+      const hasFront = !['shelves','drying','bar','radius'].includes(type) &&
+        !(type === 'hood' && state.finish.extractor === 'chimney');
+      if (hasFront) p.facades += Math.round(width*finishes.facade[state.finish.facade][1]);
       if (kind === 'lower') p.worktop += Math.round(width*finishes.worktop[state.finish.worktop][1]);
       if (kind !== 'upper' && type !== 'bar') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
     }
