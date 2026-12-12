@@ -406,6 +406,21 @@ class KitchenPlannerTests(unittest.TestCase):
                          (hob['row'], hob['start'] + hob['width'] / 2))
         context.close()
 
+    def test_island_worktop_estimate_uses_full_span(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = {'layout': 'island', 'width': 3600, 'depth': 3000, 'height': 2700, 'features': [],
+                   'finish': {'worktop': 'stone'},
+                   'modules': [{'id': i, 'type': 'base', 'row': row, 'start': start, 'width': 600}
+                               for i, row, start in [(1, 'island', 100), (2, 'island', 1000), (3, 'back', 0)]]}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        expect(page.locator('#plan [data-island-worktop]')).to_have_attribute('width', '1540')
+        value = page.locator('#estimate-body dl div').filter(
+            has=page.get_by_text('Столешница', exact=True)).locator('dd')
+        self.assertEqual(int(''.join(filter(str.isdecimal, value.inner_text()))), 34882)
+        context.close()
+
     def test_odd_width_island_keeps_dining_positions_integer_on_restore(self):
         context = self.browser.new_context()
         context.grant_permissions(['clipboard-read', 'clipboard-write'])

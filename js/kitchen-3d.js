@@ -899,11 +899,13 @@
   const modulePrice = (m) => Math.round(catalog[m.type][4]*m.width/600);
   function price(corners = cornerUnits(state)) {
     const p = {modules:0,facades:0,worktop:0,handles:0,plinth:0};
-    function addFinishes(width,kind,type) {
+    const top = islandTop(state);
+    const worktopRate = finishes.worktop[state.finish.worktop][1];
+    function addFinishes(width,kind,type,sharedTop = false) {
       const hasFront = !['shelves','drying','bar','radius'].includes(type) &&
         !(type === 'hood' && state.finish.extractor === 'chimney');
       if (hasFront) p.facades += Math.round(width*finishes.facade[state.finish.facade][1]);
-      if (kind === 'lower') p.worktop += Math.round(width*finishes.worktop[state.finish.worktop][1]);
+      if (kind === 'lower' && !sharedTop) p.worktop += Math.round(width*worktopRate);
       if (kind !== 'upper' && type !== 'bar') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
     }
     for (const corner of corners) {
@@ -914,13 +916,14 @@
       const width = m.width/1000;
       p.modules += modulePrice(m);
       if (category(m) === 'furniture') continue;
-      addFinishes(width,category(m),m.type);
+      addFinishes(width,category(m),m.type,top && m.row === 'island');
       const count = ['shelves','drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ||
         (m.type === 'hood' && state.finish.extractor === 'chimney') ? 0 :
         m.type === 'drawers2' || m.type === 'niche' ? 2 : m.type === 'cornerUpper' ? 1 :
         m.type === 'drawers' ? 3 : m.type === 'fridge' || (m.width >= 600 && !['dishwasher','hood'].includes(m.type)) ? 2 : 1;
       p.handles += finishes.handles[state.finish.handles][1]*count;
     }
+    if (top) p.worktop += Math.round(top.w*worktopRate/1000);
     p.total = Object.values(p).reduce((a,b) => a+b,0);
     return p;
   }
