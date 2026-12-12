@@ -20,6 +20,7 @@ class KitchenPlannerTests(unittest.TestCase):
         cls.playwright.stop()
 
     def open_planner(self, context, first_visit=False):
+        context.route('**/*', lambda route: route.abort() if route.request.method == 'POST' else route.continue_())
         page = context.new_page()
         if not first_visit:
             page.add_init_script("sessionStorage.setItem('mb48-kitchen-project-v1-opened','1')")
@@ -37,6 +38,195 @@ class KitchenPlannerTests(unittest.TestCase):
         page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
         expect(page.locator('#plan [data-module]')).to_have_count(12)
         return page
+
+    def load_project(self, page, modules, layout='line', width=3600, features=None):
+        project = dict(layout=layout, width=width, depth=3000, height=2700, modules=modules, features=features or [])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url.split("?")[0]}?project={code}')
+
+    def test_no_added_bases_on_island_without_sink(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        self.load_project(page, [dict(id=i+1, type='base', width=600, row='back', start=i*600) for i in range(2)])
+        total = page.locator('#top-total').inner_text()
+        for _ in range(3):
+            page.locator('[data-layout=island]').click()
+            expect(page.locator('#plan [data-island-worktop]')).to_have_count(1)
+            expect(page.locator('#plan [data-module]')).to_have_count(2)
+            page.locator('[data-layout=line]').click()
+            expect(page.locator('#top-total')).to_have_text(total)
+        context.close()
+
+    def test_compact_two_cabinets_on_line(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        self.load_project(page, [dict(id=i+1, type='base', width=900, row=row, start=600)
+                                 for i,row in enumerate(['back','left'])], 'corner', 1800)
+        page.locator('[data-layout=line]').click()
+        saved = page.evaluate('JSON.parse(localStorage.getItem("mb48-kitchen-project-v1"))')
+        self.assertEqual(saved['layout'], 'line')
+        self.assertEqual([m['start'] for m in saved['modules']], [0,900])
+        context.close()
+
+    def test_save_retry_and_manual_link_follow_edits(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        page.add_init_script("""(() => {
+            const set = Storage.prototype.setItem;
+            Storage.prototype.setItem = function(k,v) {
+                if (k === 'mb48-kitchen-project-v1') {
+                    Storage.prototype.setItem = set;
+                    throw new Error('Temporary storage failure');
+                }
+                set.call(this,k,v);
+            };
+            Object.defineProperty(navigator, 'clipboard', {value:undefined});
+        })()""")
+        self.load_project(page, [dict(id=1,type='base',row='back',start=0,width=600)])
+        self.assertIn('project=', page.url)
+        page.locator('#share').click()
+        field = page.locator('#share-url')
+        expect(field).to_be_visible()
+        original = field.input_value()
+        page.locator('#next-modules').click()
+        page.locator('[data-add=base]').click()
+        self.assertNotIn('project=', page.url)
+        updated = field.input_value()
+        self.assertNotEqual(updated,original)
+        page.locator('#undo').click()
+        expect(field).to_have_value(original)
+        page.locator('#redo').click()
+        expect(field).to_have_value(updated)
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(2)
+        context.close()
+
+    def test_mobile_catalog_leaves_scene_visible(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        context = engine.new_context(viewport={'width':390,'height':674},has_touch=True,is_mobile=True)
+        page = self.open_planner(context, first_visit=True)
+        page.locator('#dismiss-hint').tap()
+        page.locator('#estimate').scroll_into_view_if_needed()
+        page.locator('#open-modules').tap()
+        expect(page.locator('#editor')).to_be_visible()
+        for width,height in [(390,674),(664,390),(320,568)]:
+            page.set_viewport_size(dict(width=width,height=height))
+            page.wait_for_function("""() => {
+                const a = document.querySelector('#viewport').getBoundingClientRect();
+                const b = document.querySelector('#editor').getBoundingClientRect();
+                const card = document.querySelector('#catalog button').getBoundingClientRect();
+                return a.top >= 0 && b.bottom <= innerHeight-59 && a.height >= 135
+                    && card.height > 0 && card.bottom <= b.bottom+1
+                    && (a.bottom <= b.top+1 || a.right <= b.left+1)
+                    && document.documentElement.scrollWidth <= innerWidth;
+            }""",timeout=5000)
+            self.save_screenshot(page, f'catalog-{width}.png')
+        context.close()
+        if engine != self.browser:
+            engine.close()
+
+    def test_hood_and_hob_move_together_around_window(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        self.load_project(page, [dict(id=1,type='hood',width=900,row='left',start=600),
+                                 dict(id=2,type='hob',width=600,row='left',start=750)], 'corner',
+                          features=[dict(type='window',wall='back',start=600,width=900,
+                                         height=800,depth=0,sill=1050)])
+        page.locator('[data-layout=line]').click()
+        project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(project['layout'], 'line')
+        hood,hob = project['modules']
+        self.assertGreaterEqual(hood['start'],1500)
+        self.assertEqual(hob['start'],hood['start']+150)
+        context.close()
+
+    def test_duct_above_sink_and_clear_of_tap(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        self.load_project(page,[dict(id=1,type='sink',row='back',start=0,width=600)],
+                          features=[dict(type='duct',wall='back',start=50,width=400,height=400,depth=300,sill=1300)])
+        page.locator('.room-details summary').click()
+        page.locator('#feature-0-sill').fill('900')
+        page.locator('#feature-0-sill').press('Tab')
+        saved = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(saved['features'][0]['sill'],900)
+        self.assertGreaterEqual(saved['modules'][0]['start']+300-55,450)
+        context.close()
+
+    def watch_scene(self,page):
+        page.evaluate("""() => {
+            const Renderer = THREE.WebGLRenderer;
+            THREE.WebGLRenderer = class extends Renderer {
+                constructor(...args) {
+                    super(...args);
+                    const render = this.render;
+                    this.render = function(scene,camera) {
+                        const result = render.call(this,scene,camera);
+                        if (scene.environment && camera.isPerspectiveCamera) {
+                            window.kitchenCamera=camera;
+                            window.blocks=[];
+                            scene.traverse(o=>{
+                                if(!o.isInstancedMesh) return;
+                                const mat=new THREE.Matrix4();
+                                for(let i=0;i<o.count;i++){
+                                    o.getMatrixAt(i,mat);
+                                    const b=new THREE.Box3().setFromCenterAndSize(
+                                        new THREE.Vector3(),new THREE.Vector3(1,1,1));
+                                    blocks.push(b.applyMatrix4(mat.premultiply(o.matrixWorld)));
+                                }
+                            });
+                        }
+                        return result;
+                    };
+                }
+            }
+        }""")
+        page.locator('#dismiss-hint').click()
+        page.locator('#view3d').click()
+        page.wait_for_function('window.blocks?.length>0')
+
+    def test_corner_fronts_and_worktops_stay_in_bounds(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        self.watch_scene(page)
+        self.assertTrue(page.evaluate("""() => [.5,.87].every(y=>
+            blocks.filter(b=>b.containsPoint(new THREE.Vector3(.61,y,.61))).length<=1)"""))
+        context.close()
+
+    def test_window_above_counter_is_not_painted_over(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        self.load_project(page,[dict(id=1,type='base',row='back',start=1500,width=600)],
+                          features=[dict(type='window',wall='back',start=1500,width=600,height=400,depth=0,sill=950)])
+        self.watch_scene(page)
+        self.assertTrue(page.evaluate("""() => {
+            const splashAt = y => blocks.some(b=>b.containsPoint(new THREE.Vector3(1.7,y,.022)));
+            return splashAt(.9) && !splashAt(1.15) && splashAt(1.4);
+        }"""))
+        self.save_screenshot(page,'window-above.png')
+        context.close()
+
+    def test_aerial_camera_resize_and_wall_focus_with_island(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':900})
+        page = self.open_planner(context)
+        self.watch_scene(page)
+        page.locator('[data-camera=aerial]').click()
+        page.set_viewport_size({'width':390,'height':844})
+        page.wait_for_function('kitchenCamera.aspect < .65')
+        self.assertTrue(page.evaluate("""() => {
+            kitchenCamera.updateMatrixWorld();
+            return [3,3.6].every(x=>[1.455,2.175].every(y=>
+                Math.abs(new THREE.Vector3(x,y,0).project(kitchenCamera).x)<.98));
+        }"""))
+        self.save_screenshot(page, 'aerial-resize.png')
+        page.set_viewport_size({'width':1440,'height':900})
+        page.locator('[data-layout=island]').click()
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').nth(2).click()
+        page.locator('#focus-module').click()
+        self.assertTrue(page.evaluate('kitchenCamera.position.z > .6 && kitchenCamera.position.z < 1.33'))
+        self.save_screenshot(page,'island-wall-focus.png')
+        context.close()
 
     def save_screenshot(self, page, name):
         if directory := os.getenv('PLANNER_SCREENSHOTS'):
@@ -322,8 +512,11 @@ class KitchenPlannerTests(unittest.TestCase):
         width = page.locator('#measures [data-id="1"][data-measure=width]')
         expect(width).to_be_visible()
         # The SVG nodes are replaced on render, so find and measure in the same frame.
-        label = width.evaluate_all('([el]) => el.getBoundingClientRect().toJSON()')
-        self.assertGreater(label['width'], 0)
+        label = page.wait_for_function("""() => {
+            const measure = document.querySelector('#measures [data-id="1"][data-measure=width]');
+            const rect = measure?.getBoundingClientRect();
+            return rect?.width > 0 && rect.toJSON();
+        }""").json_value()
         page.touchscreen.tap(label['x']+label['width']/2, label['y']+48)
         expect(page.locator('#quick-name')).to_contain_text('ящиками')
         expect(page.locator('#measures .active[data-measure=depth]')).to_have_text('Г 600')
@@ -527,6 +720,8 @@ class KitchenPlannerTests(unittest.TestCase):
         comment = sent[0]['comment']
         self.assertLessEqual(len(comment), 4000)
         self.assertTrue(comment.endswith('а' * 900))
+        self.assertIn('Ориентир: ',comment)
+        self.assertIn('по ссылке',comment)
         link = comment.split('Ссылка на проект: ', 1)[1].splitlines()[0]
         other = self.browser.new_context()
         shared = other.new_page()
@@ -847,6 +1042,11 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertNotEqual(hob['start'], 2400)
         self.assertEqual((hood['row'], hood['start'] + hood['width'] / 2),
                          (hob['row'], hob['start'] + hob['width'] / 2))
+        page.locator('[data-layout=corner]').click()
+        saved = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(saved['layout'], 'corner')
+        hob, hood = (next(m for m in saved['modules'] if m['type']==t) for t in ['oven','hood'])
+        self.assertEqual((hood['row'], hood['start']), (hob['row'], hob['start']))
         context.close()
 
     def test_island_worktop_estimate_uses_full_span(self):

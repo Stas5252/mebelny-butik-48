@@ -19,12 +19,13 @@ window.createKitchenScene = function (host, onLost, edit) {
   const camera = new T.PerspectiveCamera(36,1,.08,80);
   const controls = new T.OrbitControls(camera,renderer.domElement);
   Object.assign(controls,{minDistance:1.6,maxDistance:28,minPolarAngle:.08,maxPolarAngle:Math.PI*.485,enablePan:false,enableDamping:true,dampingFactor:.13});
-  function setLens(aisleWidth=0) {
-    const aisle = aisleWidth > 0;
+  let aisleFocus;
+  function setLens(aisle = null) {
+    aisleFocus = aisle;
     Object.assign(controls,{minDistance:aisle ? .55 : 1.6,minAzimuthAngle:aisle ? -Infinity : -1.33,maxAzimuthAngle:aisle ? Infinity : 1.33});
     // The near worktop edge is about 0.5 m from the lens. Fit it without backing into cabinets.
-    const fit = 2*T.MathUtils.radToDeg(Math.atan(aisleWidth*.56/(.5*camera.aspect)));
-    camera.fov = aisle ? Math.max(86,fit) : 36;
+    const fit = aisle && Math.max(aisle.width*.56/(.5*camera.aspect),aisle.height*.56/.6);
+    camera.fov = aisle ? Math.max(86,2*T.MathUtils.radToDeg(Math.atan(fit))) : 36;
     camera.updateProjectionMatrix();
   }
   setLens();
@@ -411,11 +412,8 @@ window.createKitchenScene = function (host, onLost, edit) {
     viewportWidth = w;viewportHeight = h;
     pendingSize = true;
     camera.aspect = w/h;
-    if (camera.fov !== 36) {
-      // Deselecting a cabinet doesn't move the camera away from the island.
-      const target = measuredParts.find(m => m.row === 'island' && Math.abs(m.x-controls.target.x) <= m.width/2);
-      setLens(target?.width ?? .9);
-    } else camera.updateProjectionMatrix();
+    if (aisleFocus) setLens(aisleFocus);
+    else camera.updateProjectionMatrix();
     schedule();
   }
   new ResizeObserver(() => {
@@ -427,8 +425,9 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (direction === 'focus') {
       const m = measuredParts.find(p => p.id === focusId);
       if (!m) return;
-      const aisle = m.row === 'island';
-      setLens(aisle ? m.width : 0);
+      const island = m.row === 'island';
+      const aisle = island || (m.row === 'back' && measuredParts.some(p => p.row === 'island'));
+      setLens(aisle ? m : null);
       const side = m.row === 'left' || m.row === 'right';
       const y = (m.kind === 'upper' ? 1.455 : 0)+m.height*(m.type === 'sink' || m.type === 'hob' ? .95 : .5);
       controls.target.set(m.x,y,m.z);
@@ -436,9 +435,9 @@ window.createKitchenScene = function (host, onLost, edit) {
         m.type === 'sink' ? .76 : ['hob','oven'].includes(m.type) ? .52 : .12,side ? .34 : 1);
       const distance = Math.max(1.85,m.height*2.25+m.depth/2,m.width*2.1/camera.aspect+m.depth/2);
       if (aisle) {
-        // Stay between the two runs so the wall cabinets don't obscure the island.
-        controls.target.z -= m.depth/2;
-        camera.position.copy(controls.target).add(new T.Vector3(0,m.type === 'oven' ? .28 : direction.y,-.65));
+        const sign = island ? -1 : 1;
+        controls.target.z += sign*m.depth/2;
+        camera.position.copy(controls.target).add(new T.Vector3(0,m.type === 'oven' ? .28 : direction.y,sign*.65));
       } else camera.position.copy(controls.target).add(direction.setLength(distance));
       controls.update();
       invalidate();
@@ -476,8 +475,8 @@ window.createKitchenScene = function (host, onLost, edit) {
     };
     controls.target.set(...focus);
     camera.position.set(...focus.map((v,i) => v+positions[next][i]));
-    autoFrame = next === 'studio' || next === 'front';
-    if (autoFrame && hits.length) {
+    autoFrame = true;
+    if (hits.length) {
       camera.lookAt(controls.target);
       const local = camera.quaternion.clone().invert();
       const halfHeight = Math.tan(T.MathUtils.degToRad(camera.fov/2));
@@ -492,6 +491,7 @@ window.createKitchenScene = function (host, onLost, edit) {
             p.z+Math.abs(p.y)/((p.y < 0 ? .78 : .91)*halfHeight));
         }
       }
+      controls.maxDistance = Math.max(28,radius);
       camera.position.sub(controls.target).setLength(radius).add(controls.target);
     }
     controls.update();
@@ -584,15 +584,25 @@ window.createKitchenScene = function (host, onLost, edit) {
       const items = s.features.filter(f => f.wall === wall).map(f =>
         ({...f,x:f.start/1000,w:f.width/1000,y:f.sill/1000,h:f.height/1000,d:f.depth/1000}));
       const openings = items.filter(f => !f.d);
+      function wallSection(x,y,w,h) {
+        panel(x,y,w,h,-.05,.10,paint);
+        if (s.finish.backsplash === 'none' || y >= 1.43) return;
+        for (const m of parts) {
+          if (m.row !== wall || m.kind !== 'lower') continue;
+          const start = m.start/1000;
+          const left = Math.max(x,start), bottom = Math.max(y,m.height);
+          panel(left,bottom,Math.min(x+w,start+m.width)-left,Math.min(1.43,y+h)-bottom,.014,.025,splash,room);
+        }
+      }
       const cuts = [...new Set([0,length,...openings.flatMap(f => [f.x,f.x+f.w])])].sort((a,b) => a-b);
       for (let i=1;i<cuts.length;i++) {
         const x = cuts[i-1], w = cuts[i]-x;
         let y = 0;
         for (const f of openings.filter(f => f.x <= x && f.x+f.w >= cuts[i]).sort((a,b) => a.y-b.y)) {
-          panel(x,y,w,f.y-y,-.05,.10,paint);
+          wallSection(x,y,w,f.y-y);
           y = f.y+f.h;
         }
-        panel(x,y,w,H-y,-.05,.10,paint);
+        wallSection(x,y,w,H-y);
         if (!openings.some(f => f.y === 0 && f.x <= x && f.x+f.w >= cuts[i])) panel(x,.01,w,.09,.018,.026,pale);
       }
       for (const {type,x,y,w,h,d} of items) {
@@ -678,18 +688,22 @@ window.createKitchenScene = function (host, onLost, edit) {
       slab(x,.85,z,size,.038,size,countertop);
     }
     for (const m of parts) {
-      const {row,width:w,depth:d,kind,type,x,z} = m;
+      const {row,width:w,depth,kind,type,x,z} = m;
+      // The nominal depth includes the front and worktop lip.
+      const inset = row !== 'island' && (kind === 'lower' || kind === 'tall') ? .022 : 0;
+      const d = depth-inset;
       const upper=kind==='upper', tall=kind==='tall';
       const furniture = kind === 'furniture';
       const y=furniture ? 0 : upper ? 1.455 : .103;
       const h=m.height-(upper ? 0 : y)-(kind === 'lower' ? .038 : 0);
       const side = row === 'left' || row === 'right';
-      const halfX = (side ? d : w)/2, halfZ = (side ? w : d)/2;
+      const halfX = (side ? depth : w)/2, halfZ = (side ? w : depth)/2;
       hits.push({id:m.id,axis:new T.Vector3(side ? 0 : 1,0,side ? 1 : 0),
         bounds:new T.Box3(new T.Vector3(x-halfX,y,z-halfZ),new T.Vector3(x+halfX,y+h+.045,z+halfZ))});
       const cabinet = new T.Group();
       cabinet.position.set(x,0,z);
       cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : row==='island' ? Math.PI : 0;
+      cabinet.translateZ(-inset/2);
       room.add(cabinet);
       const face = upper ? upperFace : facade;
       if (selected===m.id) {
@@ -792,7 +806,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
       if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
       if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,face);
-      if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-.019,.007,w+.003,d+.030);
+      if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-.019,.011,w,d+.022);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         box(cabinet,cx,cy,zpos,fw,fh,.020,material);
       }
@@ -808,9 +822,6 @@ window.createKitchenScene = function (host, onLost, edit) {
         const [a,b]=points.map(([x,y])=>[x,y,f+ext]);
         tube(cabinet,a,b,.008,m);
         for (const [x,y] of points) tube(cabinet,[x,y,f],[x,y,f+ext],.006,m);
-      }
-      if (!upper && !tall && row !== 'island' && s.finish.backsplash !== 'none') {
-        box(cabinet,0,(1.43+m.height)/2,-d/2+.014,w,1.43-m.height,.025,splash,false);
       }
       if (glazed && !cutaway) {
         const split = w >= .6;
@@ -908,26 +919,30 @@ window.createKitchenScene = function (host, onLost, edit) {
         const sw=Math.min(w*.75,.48), sd=.40;
         for (const sign of [-1,1]) {
           if (row !== 'island' || !s.islandWorktop) {
-            horizontal(cabinet,sign*(w+sw)/4,.869,.007,(w-sw)/2+.004,d+.03);
-            horizontal(cabinet,0,.869,sign*(d+sd)/4+.007,sw,(d-sd)/2+.019);
+            horizontal(cabinet,sign*(w+sw)/4,.869,.011,(w-sw)/2,d+.022);
+            const edge = d/2+(sign > 0 ? .022 : 0);
+            horizontal(cabinet,0,.869,sign*(edge+sd/2)/2,sw,edge-sd/2);
           }
         }
         bowl(cabinet,sw,sd,basin);
         const tap = s.finish.tap === 'black' ? dark : steel;
-        tube(cabinet,[0,.888,-.251],[0,.899,-.251],.031,tap);
-        tube(cabinet,[0,.898,-.251],[0,.99,-.251],.022,tap);
-        tube(cabinet,[0,.948,-.251],[.042,.948,-.251],.014,tap);
-        tube(cabinet,[.042,.948,-.251],[.049,1.024,-.24],.006,tap);
+        const faucet = new T.Group();
+        faucet.position.z = inset;
+        cabinet.add(faucet);
+        tube(faucet,[0,.888,-.251],[0,.899,-.251],.027,tap);
+        tube(faucet,[0,.898,-.251],[0,.99,-.251],.022,tap);
+        tube(faucet,[0,.948,-.251],[.042,.948,-.251],.014,tap);
+        tube(faucet,[.042,.948,-.251],[.049,1.024,-.24],.006,tap);
         if (s.finish.tap === 'black') {
-          tube(cabinet,[0,.88,-.251],[0,1.14,-.251],.015,dark);
-          tube(cabinet,[0,1.14,-.251],[0,1.14,-.07],.014,dark);
-          tube(cabinet,[0,1.14,-.07],[0,1.103,-.07],.013,dark);
+          tube(faucet,[0,.88,-.251],[0,1.14,-.251],.015,dark);
+          tube(faucet,[0,1.14,-.251],[0,1.14,-.07],.014,dark);
+          tube(faucet,[0,1.14,-.07],[0,1.103,-.07],.013,dark);
         } else {
           const arc = new T.CatmullRomCurve3([[0,.88,-.251],[0,1.09,-.25],[0,1.16,-.18],[0,1.15,-.09],[0,1.10,-.06]].map((p)=>new T.Vector3(...p)));
-          part(cabinet,new T.TubeGeometry(arc,16,.013,8,false),steel,0,0,0);
+          part(faucet,new T.TubeGeometry(arc,16,.013,8,false),steel,0,0,0);
         }
-        tube(cabinet,[0,1.104,-.065],[0,1.079,-.065],.016,tap);
-        tube(cabinet,[0,1.079,-.065],[0,1.075,-.065],.012,dark);
+        tube(faucet,[0,1.104,-.065],[0,1.079,-.065],.016,tap);
+        tube(faucet,[0,1.079,-.065],[0,1.075,-.065],.012,dark);
       }
       if (upper) {
         box(cabinet,0,y-.012,-.032,w-.022,.018,d-.07,type==='hood' ? steel : pale);

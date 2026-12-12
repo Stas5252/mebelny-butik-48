@@ -253,7 +253,7 @@
         .map(start => [start,start]);
     }
     occupied.sort((a,b) => a.start-b.start);
-    const ranges = [];
+    let ranges = [];
     let pos = row.start;
     for (const m of occupied) {
       const end = Math.min(row.end,m.start);
@@ -261,6 +261,23 @@
       pos = Math.max(pos,m.start+m.width);
     }
     if (row.end-pos >= module.width) ranges.push([pos,row.end-module.width]);
+    if (module.type === 'sink') {
+      // The tap and lever occupy only the middle 110 mm, above the counter.
+      const side = row.axis === 'z';
+      const reverse = module.row === 'right' || module.row === 'island';
+      const origin = side ? row.x : row.z+(module.row === 'island' ? baseDepth : 0);
+      const near = origin+(reverse ? -260 : 15);
+      const far = origin+(reverse ? -15 : 260);
+      for (const f of features(s)) {
+        if (!f.depth || f.sill >= 1180 || f.sill+f.height <= worktopHeight) continue;
+        const b = featureBox(s,f);
+        if (side ? b.x >= far || b.x+b.w <= near : b.z >= far || b.z+b.d <= near) continue;
+        const center = (side ? b.z-row.z : b.x-row.x)-module.width/2;
+        const left = Math.floor(center-55), right = Math.ceil(center+(side ? b.d : b.w)+55);
+        ranges = ranges.flatMap(([a,b]) => [[a,Math.min(b,left)],[Math.max(a,right),b]])
+          .filter(([a,b]) => a <= b);
+      }
+    }
     return ranges;
   }
   function snapInGap(row, [a,b], desired) {
@@ -272,15 +289,22 @@
     }
     return best;
   }
-  function locate(s, module, desired) {
+  function locate(s, module, desired, hood) {
     let best = null;
     const row = rows(s)[module.row];
-    if (row && category(module) === 'lower' && desired === module.start && features(s).some(f => f.legacyLow)) {
+    if (!hood && row && category(module) === 'lower' && desired === module.start && features(s).some(f => f.legacyLow)) {
       const previous = state.modules.find(m => m.id === module.id);
       if (previous && ['type','row','width','start'].every(k => previous[k] === module[k]) &&
           gaps(s,module,true).some(([a,b]) => desired >= a && desired <= b)) return desired;
     }
-    for (const range of gaps(s,module)) {
+    let ranges = gaps(s,module);
+    if (hood) {
+      const offset = (module.width-hood.width)/2;
+      const upper = gaps(s,{...hood,row:module.row});
+      ranges = ranges.flatMap(([a,b]) => upper.map(([x,y]) => [Math.max(a,x-offset),Math.min(b,y-offset)]))
+        .filter(([a,b]) => a <= b);
+    }
+    for (const range of ranges) {
       if (desired === module.start && desired >= range[0] && desired <= range[1]) return desired;
       const n = snapInGap(row,range,desired);
       if (best === null || Math.abs(n-desired) < Math.abs(best-desired)) best = n;
@@ -407,6 +431,7 @@
     }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth,shelves,divider]) =>
       ({id,type,row,start,width,height,depth,shelves,divider:divider === 1}))});
   }
+  let pendingImport = false;
   function renderInitialProject() {
     const url = new URL(location.href);
     const fragment = new URLSearchParams(url.hash.slice(1));
@@ -417,14 +442,8 @@
         if (imported) {
           state = imported;
           render();
-          if (save()) {
-            if (fragment.has('project')) {
-              fragment.delete('project');
-              url.hash = fragment.toString();
-            }
-            url.searchParams.delete('project');
-            try { history.replaceState(history.state,'',url); } catch (_) {}
-          }
+          pendingImport = true;
+          save();
           return;
         }
       } catch (_) {}
@@ -466,6 +485,18 @@
   function save() {
     try {
       localStorage.setItem(key,JSON.stringify({...state,features:features(state)}));
+      if (pendingImport) {
+        const url = new URL(location.href);
+        const fragment = new URLSearchParams(url.hash.slice(1));
+        if (fragment.has('project')) {
+          fragment.delete('project');
+          url.hash = fragment.toString();
+        }
+        url.searchParams.delete('project');
+        history.replaceState(history.state,'',url);
+        pendingImport = false;
+        $('project-status').textContent = '';
+      }
       return true;
     } catch (_) {
       $('project-status').textContent = 'Не удалось сохранить проект в браузере. Скопируйте ссылку, чтобы сохранить проект.';
@@ -493,40 +524,38 @@
     render();
     save();
   }
-  function reflow(next, packBack = false) {
+  function reflow(next, packBack = false, compact = false) {
     const list = next.modules;
-    const hoodHobs = new Map();
-    if (packBack) for (const hood of list.filter(m => m.type === 'hood')) {
+    const pairedHoods = new Map();
+    for (const hood of list.filter(m => m.type === 'hood')) {
       const hob = list.find(m => ['oven','hob'].includes(m.type) && m.row === hood.row &&
         2*m.start+m.width === 2*hood.start+hood.width);
-      if (hob) hoodHobs.set(hood.id,hob.id);
+      if (hob) pairedHoods.set(hob.id,hood);
     }
     next.modules = [];
-    const ordered = packBack ? [
-      ...list.filter(m => category(m) !== 'upper'),
-      ...list.filter(m => hoodHobs.has(m.id)),
-      ...list.filter(m => category(m) === 'upper' && !hoodHobs.has(m.id))
-    ] : list;
+    const paired = new Set(pairedHoods.values());
+    const ordered = [...list.filter(m => category(m) !== 'upper'),
+      ...list.filter(m => category(m) === 'upper' && !paired.has(m))];
     for (const m of ordered) {
-      if (hoodHobs.has(m.id)) {
-        const hob = next.modules.find(part => part.id === hoodHobs.get(m.id));
-        if (!hob) return false;
-        const hood = {...m,row:hob.row,start:hob.start+(hob.width-m.width)/2};
-        if (!gaps(next,hood).some(([a,b]) => hood.start >= a && hood.start <= b)) return false;
-        next.modules.push(hood);
-        continue;
-      }
+      const hood = pairedHoods.get(m.id);
       const candidates = [m.row,...Object.keys(rows(next)).filter((row) => row !== m.row)];
       for (const row of candidates) {
         const shifted = {...m,row};
-        const desired = packBack && row === 'back' && category(m) !== 'upper' ? 0 : m.start;
-        const pos = locate(next,shifted,desired);
+        const desired = (compact && row !== 'island') || (packBack && row === 'back' && category(m) !== 'upper') ? 0 : m.start;
+        const pos = locate(next,shifted,desired,hood);
         if (pos === null) continue;
         next.modules.push({...shifted,start:pos});
+        if (hood) next.modules.push({...hood,row,start:pos+(m.width-hood.width)/2});
         break;
       }
     }
-    return list.length === next.modules.length;
+    if (list.length !== next.modules.length) {
+      next.modules = list;
+      return !compact && reflow(next,packBack,true);
+    }
+    const byId = new Map(next.modules.map(m => [m.id,m]));
+    next.modules = list.map(m => byId.get(m.id));
+    return true;
   }
   function seedIsland(next) {
     const draft = {...next,modules:next.modules.map(m => ({...m}))};
@@ -534,16 +563,8 @@
     const sink = draft.modules.find(m => m.type === 'sink');
     const bases = draft.modules.filter(m => m.type === 'base' && !m.height && !m.depth)
       .sort((a,b) => Number(a.row === 'back')-Number(b.row === 'back'));
-    const [base] = bases;
-    const run = [base,sink].filter(Boolean);
+    const run = sink ? [bases[0],sink].filter(Boolean) : bases.slice(0,2);
     if (!run.length) return next;
-    let id = Math.max(0,...draft.modules.map(m => m.id));
-    while (run.length < 2 && draft.modules.length < 48) {
-      const cabinet = {id:++id,type:'base',width:row.end >= 1200 ? 600 : 400};
-      draft.modules.push(cabinet);
-      run.push(cabinet);
-    }
-    if (run.length !== 2) return next;
     const fit = () => {
       const free = row.end-run.reduce((sum,m) => sum+m.width,0);
       const starts = Array.from({length:Math.max(0,Math.floor(free/50)+1)},(_,i) => i*50);
@@ -558,7 +579,7 @@
         return run.every(m => gaps(draft,m).some(([a,b]) => m.start >= a && m.start <= b));
       });
     };
-    const extra = bases.find(m => m !== base && row.end >= run.reduce((sum,part) => sum+part.width,m.width));
+    const extra = bases.find(m => !run.includes(m) && row.end >= run.reduce((sum,part) => sum+part.width,m.width));
     if (sink && extra) {
       const original = {...extra};
       run.push(extra);
@@ -977,7 +998,9 @@
       $(b.dataset.tab).hidden = b.dataset.tab !== tab;
     }
     announce('');
-    if (open && matchMedia('(max-width:820px)').matches && !$('editor').classList.contains('open')) {
+    if (open && matchMedia('(max-width:820px)').matches) {
+      $('studio').scrollIntoView({block:'start'});
+      if ($('editor').classList.contains('open')) return;
       lastFocus = document.activeElement;
       $('editor').classList.add('open');
       $('open-editor').setAttribute('aria-expanded','true');
@@ -1328,15 +1351,17 @@
     return p;
   }
   const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',basin:'Мойка',tap:'Смеситель',extractor:'Вытяжка',rail:'Рейлинг',total:'Ориентир'};
-  function summary() {
+  function summary(separateModules = false) {
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
       ...['worktop','handles','plinth','floor','wall','backsplash','lighting','cornice','basin','tap','extractor','rail'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
-      return parts.length ? [rowNames[row]+': '+parts.map(m =>
+      const descriptions = parts.map(m =>
         `${catalog[m.type][0]} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`+
-        (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) : '')).join(', ')] : [];
+        (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) : ''));
+      if (!parts.length) return [];
+      return (separateModules ? descriptions : [descriptions.join(', ')]).map(text => rowNames[row]+': '+text);
     });
     const corners = cornerUnits(state);
     if (corners.length) modules.push(cornerName+' 600 × 600 мм: '+corners.length+' шт.');
@@ -1383,7 +1408,7 @@
         $('share-fallback').hidden = true;
         $('project-status').textContent = 'Ссылка на проект скопирована. Личные данные в ссылку не входят.';
       } catch (_) {
-        $('share-url').value = url;
+        $('share-url').value = projectURL();
         $('share-fallback').hidden = false;
         $('share-url').focus();
         $('share-url').select();
@@ -1487,16 +1512,27 @@
       const title = 'Кухня из 3D-конструктора\n';
       const project = '\n\nСсылка на проект: '+link;
       const budget = 4000-title.length-project.length;
-      if (budget < 0) {
+      const lines = summary(true).split('\n');
+      const ending = ['Полная спецификация — по ссылке.',lines.pop()].join('\n');
+      if (budget < ending.length) {
         status.textContent = 'Ссылка слишком длинная для заявки. Скопируйте ссылку на проект и свяжитесь с салоном.';
         return;
       }
       const noteLabel = '\n\nКомментарий: ';
       const noteCharacters = Array.from(note);
-      const noteLimit = Math.max(0,budget-noteLabel.length);
+      const noteLimit = Math.max(0,budget-ending.length-noteLabel.length);
       const shortened = noteCharacters.length > noteLimit;
       const userNote = note && noteLimit ? noteLabel+noteCharacters.slice(0,noteLimit).join('') : '';
-      const roomSummary = Array.from(summary()).slice(0,budget-Array.from(userNote).length).join('').trimEnd();
+      const available = budget-Array.from(userNote).length;
+      let roomSummary = summary();
+      if (roomSummary.length > available) {
+        roomSummary = '';
+        for (const line of lines) {
+          if (roomSummary.length+line.length+1+ending.length > available) break;
+          roomSummary += line+'\n';
+        }
+        roomSummary += ending;
+      }
       const comment = title+roomSummary+project+userNote;
       const body = {name, phone, comment, consent:fields.consent.checked,consentVersion:settings.consentVersion,website:fields.website.value};
       const bodyString = JSON.stringify(body);
@@ -1541,6 +1577,7 @@
     drawPlan($('plan'),true);
     renderEditor();
     renderEstimate();
+    if (!$('share-fallback').hidden) $('share-url').value = projectURL();
     $('undo').disabled = !undo.length;
     $('redo').disabled = !redo.length;
     if (mode === '3d') setView('3d');
