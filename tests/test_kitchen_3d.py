@@ -19,9 +19,12 @@ class KitchenPlannerTests(unittest.TestCase):
         cls.browser.close()
         cls.playwright.stop()
 
-    def open_planner(self, context, first_visit=False):
+    def guarded_page(self, context):
         context.route('**/*', lambda route: route.abort() if route.request.method == 'POST' else route.continue_())
-        page = context.new_page()
+        return context.new_page()
+
+    def open_planner(self, context, first_visit=False):
+        page = self.guarded_page(context)
         if not first_visit:
             page.add_init_script("sessionStorage.setItem('mb48-kitchen-project-v1-opened','1')")
         # Only the local development configuration needs requests enabled.
@@ -445,7 +448,8 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#redo').click()
         page.locator('#share').click()
         expect(page.locator('#project-status')).to_contain_text('скопирована')
-        shared = self.browser.new_page()
+        shared = self.guarded_page(self.browser.new_context())
+        self.addCleanup(shared.context.close)
         shared.goto(page.evaluate('navigator.clipboard.readText()'))
         self.assertEqual(shared.evaluate(saved), modules)
         shared.reload()
@@ -829,7 +833,7 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertIn('по ссылке',comment)
         link = comment.split('Ссылка на проект: ', 1)[1].splitlines()[0]
         other = self.browser.new_context()
-        shared = other.new_page()
+        shared = self.guarded_page(other)
         shared.goto(link)
         expect(shared.locator('#plan [data-module]')).to_have_count(48)
         expect(shared.locator('#room-width')).to_have_value('8900')
@@ -911,7 +915,7 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#project-status')).to_contain_text('скопирована')
         url = page.evaluate('navigator.clipboard.readText()')
         fresh = self.browser.new_context()
-        shared = fresh.new_page()
+        shared = self.guarded_page(fresh)
         shared.goto(url)
         expect(shared.locator('[data-layout=u]')).to_have_attribute('aria-pressed', 'true')
         expect(shared.locator('#upper-facade')).to_have_value('blue')
@@ -1001,7 +1005,8 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#inside')).to_have_attribute('aria-pressed', 'false')
         page.locator('#share').click()
         expect(page.locator('#project-status')).to_contain_text('скопирована')
-        shared = self.browser.new_page()
+        shared = self.guarded_page(self.browser.new_context())
+        self.addCleanup(shared.context.close)
         shared.goto(page.evaluate('navigator.clipboard.readText()'))
         shared.reload()
         expect(shared.locator('#top-total')).to_have_text(total)
