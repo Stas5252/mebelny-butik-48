@@ -1244,22 +1244,46 @@
     });
     svg.addEventListener('lostpointercapture',e => {if (wallDrag?.id === e.pointerId) stopWall();});
   }
+  function installStudioGestures() {
+    const studio = $('studio');
+    // WebKit can emit a native gesture even when the canvas owns the touches.
+    const guard = e => {
+      if (e.cancelable && (!e.touches || e.touches.length > 1)) e.preventDefault();
+    };
+    for (const name of ['touchstart','touchmove','gesturestart','gesturechange']) {
+      studio.addEventListener(name,guard,{capture:true,passive:false});
+    }
+    studio.addEventListener('pointerdown',e => {
+      if (e.pointerType !== 'touch' || e.isPrimary) return;
+      if (wallDrag) stopWall();
+      if (drag) cancelDrag();
+    },true);
+  }
+  function cancelDrag() {
+    const old = drag;
+    drag = null;
+    if (!old.moved || old.module == null) return;
+    state = old.snapshot;
+    drawPlan($('plan'),true);
+  }
   function installDrag() {
     const svg = $('plan');
     svg.addEventListener('pointerdown',(e) => {
       if (!$('wall-guide').hidden || !e.isPrimary || e.button !== 0 || drag) return;
       const target = e.target.closest('[data-module]');
-      if (!target) {deselect();return;}
-      const id = Number(target.dataset.module);
+      if (!target && e.pointerType !== 'touch') {deselect();return;}
+      const id = Number(target?.dataset.module);
       const m = state.modules.find((item) => item.id === id);
-      drag = {id:e.pointerId,start:planPoint(e),clientX:e.clientX,clientY:e.clientY,module:m.id,from:m.start,snapshot:copy(state),moved:false};
+      drag = {id:e.pointerId,clientX:e.clientX,clientY:e.clientY,moved:false};
+      if (m) Object.assign(drag,{start:planPoint(e),module:m.id,from:m.start,snapshot:copy(state)});
       svg.setPointerCapture(e.pointerId);
-      select(id,false);
+      if (e.pointerType !== 'touch') select(id,false);
     });
     svg.addEventListener('pointermove',(e) => {
       if (!drag || e.pointerId !== drag.id) return;
       if (!drag.moved && Math.hypot(e.clientX-drag.clientX,e.clientY-drag.clientY) < 7) return;
       drag.moved = true;
+      if (drag.module == null) return;
       const m = state.modules.find((item) => item.id === drag.module);
       const p = planPoint(e);
       const delta = rows(state)[m.row].axis === 'x' ? p.x-drag.start.x : p.y-drag.start.y;
@@ -1271,11 +1295,16 @@
     });
     const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
+      if (e.type !== 'pointerup') return cancelDrag();
       const old = drag;
       drag = null;
-      if (e.type !== 'pointerup') { state = old.snapshot; render(); }
-      else if (!old.moved) select(old.module,true);
-      else commit(state,old.snapshot);
+      if (old.module == null) {
+        if (!old.moved) deselect();
+      } else if (!old.moved) select(old.module,true);
+      else {
+        if (e.pointerType === 'touch') select(old.module,false);
+        commit(state,old.snapshot);
+      }
     };
     for (const name of ['pointerup','pointercancel','lostpointercapture']) svg.addEventListener(name,end);
     svg.addEventListener('keydown',(e) => {
@@ -1340,11 +1369,12 @@
         tools.querySelector('[data-camera][aria-pressed="true"]')?.setAttribute('aria-pressed','false');
         if (preset) tools.querySelector(`[data-camera="${preset}"]`).setAttribute('aria-pressed','true');
       },
-      start(id) {
+      start(id,preview = false) {
         const m = state.modules.find((item) => item.id === id);
         if (!m) return;
-        move = {id,from:m.start,pos:m.start};
-        select(id,false);
+        move = {id,from:m.start,pos:m.start,preview};
+        if (preview) setView('3d');
+        else select(id,false);
       },
       move(delta) {
         if (!move) return 0;
@@ -1354,8 +1384,12 @@
       },
       end(accept) {
         if (!move) return;
-        const {id,from,pos} = move;
+        const {id,from,pos,preview} = move;
         move = null;
+        if (preview && mode === '3d') {
+          if (accept) select(id,false);
+          else setView('3d');
+        }
         if (accept && pos !== from && selected === id && current()?.start === from) edit({},pos);
       }
     });
@@ -1381,7 +1415,7 @@
           front,upper:colors[upper][1],upperColor:upper,wall:finishes.wall[s.finish.wall][1],
           top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
           plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'
-        },selected,cornerUnits(s).map(({x,z}) => ({x:x/1000,z:z/1000,size:cornerSize/1000})));
+        },move?.id ?? selected,cornerUnits(s).map(({x,z}) => ({x:x/1000,z:z/1000,size:cornerSize/1000})));
       }
     };
   }
@@ -1930,6 +1964,7 @@
       render();
       save();
     });
+    installStudioGestures();
     installWalls();
     installDrag();
     renderInitialProject();

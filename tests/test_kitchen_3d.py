@@ -1475,6 +1475,134 @@ class KitchenPlannerTests(unittest.TestCase):
             expect(studio).to_have_attribute('aria-pressed', 'true')
         context.close()
 
+    def test_pinch_only_zooms_the_kitchen(self):
+        context = self.browser.new_context(viewport={'width':390,'height':844}, is_mobile=True, has_touch=True)
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.evaluate("""() => {
+            const Controls = THREE.OrbitControls;
+            THREE.OrbitControls = class extends Controls {
+                constructor(...args) { super(...args); window.distance = () => this.object.position.distanceTo(this.target); }
+            };
+        }""")
+        page.locator('#view3d').tap()
+        page.locator('#dismiss-hint').tap()
+        canvas = page.locator('#scene canvas')
+        expect(canvas).to_be_visible()
+        page.wait_for_function('window.distance && distance() > 1.6')
+        cdp = context.new_cdp_session(page)
+        def gesture(points):
+            for step in range(9):
+                touches = [dict(id=i,x=x+dx*step/8,y=y+dy*step/8) for i,(x,y,dx,dy) in enumerate(points)]
+                cdp.send('Input.dispatchTouchEvent',dict(type='touchMove' if step else 'touchStart',touchPoints=touches))
+            cdp.send('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
+            self.assertAlmostEqual(page.evaluate('visualViewport.scale'),1,places=2)
+
+        initial = canvas.bounding_box()
+        distance = page.evaluate('distance()')
+        gesture([(145,340,-80,0),(245,340,80,0)])
+        self.assertLess(page.evaluate('distance()'),distance)
+        expect(page.locator('#quick-edit')).to_be_hidden()
+        self.assertEqual(canvas.bounding_box(),initial)
+        gesture([(145,20,-80,0),(245,20,80,0)])
+        gesture([(145,806,-80,0),(245,806,80,0)])
+        page.locator('#open-modules').tap()
+        panel = page.locator('#inspector')
+        y = panel.bounding_box()['y'] + 80
+        gesture([(145,y,-80,0),(245,y,80,0)])
+        gesture([(145,y,-80,0),(245,200,80,0)])
+        gesture([(140,y+90,0,-140)])
+        page.wait_for_function("document.getElementById('inspector').scrollTop > 0",timeout=4000)
+        page.set_viewport_size(dict(width=844,height=390))
+        page.wait_for_function("document.querySelector('#editor').getBoundingClientRect().left > 400")
+        gesture([(610,190,-80,0),(716,190,80,0)])
+        gesture([(165,115,-80,0),(265,115,80,0)])
+        self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        page.set_viewport_size(dict(width=390,height=844))
+        page.locator('#close-editor').tap()
+        page.locator('#view2d').tap()
+        item = page.locator('#plan [data-module]').first.bounding_box()
+        gesture([(item['x']+item['width']/2,item['y']+item['height']/2,-50,0),(280,380,80,0)])
+        expect(page.locator('#quick-edit')).to_be_hidden()
+        expect(page.locator('#undo')).to_be_disabled()
+        page.locator('#open-editor').tap()
+        page.locator('[data-tab=room]').tap()
+        page.locator('#draw-wall').tap()
+        x,y,end_x = page.locator('#plan').evaluate("""el => {
+            const m = el.getScreenCTM();
+            const a = new DOMPoint(3590,1550).matrixTransform(m);
+            return [a.x,a.y,new DOMPoint(2700,1550).matrixTransform(m).x];
+        }""")
+        gesture([(x,y,end_x-x,0),(180,y,-70,0)])
+        expect(page.locator('[data-room-feature=partition]')).to_have_count(0)
+        page.locator('#open-editor').tap()
+        page.locator('[data-tab=room]').tap()
+        page.locator('#draw-wall').tap()
+        gesture([(x,y,end_x-x,0)])
+        expect(page.locator('[data-room-feature=partition] rect')).to_have_attribute('width','900')
+
+    def test_phone_3d_drag_yields_to_second_touch(self):
+        context = self.browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page,[dict(id=1,type='cabinet',row='back',start=1200,width=600)])
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
+        page.locator('#dismiss-hint').tap()
+        page.evaluate("""() => {
+            const Controls = THREE.OrbitControls;
+            THREE.OrbitControls = class extends Controls {
+                constructor(...args) { super(...args); window.camera = this.object; }
+            };
+        }""")
+        page.locator('#view3d').tap()
+        canvas = page.locator('#scene canvas')
+        expect(canvas).to_be_visible()
+        cdp = context.new_cdp_session(page)
+        def touch(kind,*points):
+            cdp.send('Input.dispatchTouchEvent',dict(type=kind,touchPoints=[
+                dict(id=i,x=x,y=y) for i,(x,y) in enumerate(points)]))
+        for pinch in (True,False):
+            page.locator('[data-camera=front]').tap()
+            start,end = canvas.evaluate("""el => {
+                const b = el.getBoundingClientRect();
+                camera.updateMatrixWorld();
+                return [1.5,2.1].map(x => {
+                    const p = new THREE.Vector3(x,camera.position.y,.34).project(camera);
+                    return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
+                });
+            }""")
+            bounds = canvas.bounding_box()
+            touch('touchStart',start)
+            touch('touchMove',end)
+            expect(page.locator('#quick-edit')).to_be_hidden()
+            if pinch:
+                touch('touchStart',end,(300,end[1]))
+                touch('touchMove',start,(345,end[1]))
+            touch('touchEnd')
+            if pinch:
+                expect(page.locator('#undo')).to_be_disabled()
+                expect(page.locator('#quick-edit')).to_be_hidden()
+                self.assertEqual(canvas.bounding_box(),bounds)
+                self.assertEqual(page.evaluate('visualViewport.scale'),1)
+        expect(page.locator('#quick-edit')).to_be_visible()
+        page.wait_for_function("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
+            .modules[0].start === 1800""",timeout=5000)
+
+    def test_mobile_zoom_guard_is_scoped_to_studio(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine != self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context,first_visit=True)
+        page.locator('#dismiss-hint').tap()
+        self.assertEqual(page.locator('#quick-type').evaluate('e => getComputedStyle(e).fontSize'),'16px')
+        for selector, guarded in [('#scene canvas',True),('#open-editor',True),('#estimate',False)]:
+            result = page.locator(selector).evaluate("""el => ['gesturestart','gesturechange'].map(type =>
+                !el.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})))""")
+            self.assertEqual(result,[guarded,guarded])
+        self.assertNotIn('maximum-scale',page.locator('meta[name=viewport]').get_attribute('content'))
+
     def test_short_phone_touch_drag_and_odd_wall_grid(self):
         context = self.browser.new_context(viewport={'width': 375, 'height': 560},
                                            is_mobile=True, has_touch=True)

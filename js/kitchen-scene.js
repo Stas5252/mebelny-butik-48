@@ -36,7 +36,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   const canvas = renderer.domElement;
   const measures = host.querySelector('#measures');
   let measuredParts = [], focusId;
-  let pointer, outline, outlineOrigin;
+  let pointer, emptyTap, outline, outlineOrigin;
   function pointerRay(event) {
     const rect = canvas.getBoundingClientRect();
     camera.updateMatrixWorld();
@@ -54,42 +54,60 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     return nearest?.axis ? nearest : null;
   }
-  canvas.addEventListener('pointerdown',(event) => {
-    if (pointer && !event.isPrimary && event.pointerType === 'touch') {
+  host.closest('.studio').addEventListener('pointerdown',(event) => {
+    if (event.isPrimary || event.pointerType !== 'touch') return;
+    emptyTap = null;
+    if (pointer) {
       pointer = null;
       controls.enabled = true;
       edit.end(false);
       positionOutline();
-      return;
     }
+  },true);
+  canvas.addEventListener('pointerdown',(event) => {
     if (!event.isPrimary || event.button !== 0 || pointer) return;
     const hit = pick(event);
-    if (!hit) {edit.deselect();return;}
+    const touch = event.pointerType === 'touch';
+    if (!hit) {
+      if (touch) emptyTap = {id:event.pointerId,x:event.clientX,y:event.clientY};
+      else edit.deselect();
+      return;
+    }
     const direction = ray.ray.direction;
     const normal = direction.clone().addScaledVector(hit.axis,-direction.dot(hit.axis));
     if (normal.lengthSq() < .015**2) return;
     const plane = new T.Plane().setFromNormalAndCoplanarPoint(normal.normalize(),hit.point);
-    pointer = {id:event.pointerId,x:event.clientX,y:event.clientY,plane,origin:hit.point,direction:hit.axis,offset:0};
+    pointer = {id:event.pointerId,module:hit.id,x:event.clientX,y:event.clientY,plane,origin:hit.point,direction:hit.axis,offset:0};
     controls.enabled = false;
     canvas.setPointerCapture(event.pointerId);
     event.stopImmediatePropagation();
-    edit.start(hit.id);
+    // A first finger on a door may be the start of a pinch, not a selection.
+    if (!touch) edit.start(hit.id);
   },true);
   function movePointer(event) {
+    if (emptyTap?.id === event.pointerId && Math.hypot(event.clientX-emptyTap.x,event.clientY-emptyTap.y) >= 6) emptyTap = null;
     if (pointer?.id !== event.pointerId) return;
     if (!pointer.moved && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y) < 6) return;
     const line = pointerRay(event);
     if (Math.abs(line.direction.dot(pointer.plane.normal)) < .015) return;
     const point = line.intersectPlane(pointer.plane,new T.Vector3());
     if (!point) return;
+    if (!pointer.moved && event.pointerType === 'touch') edit.start(pointer.module,true);
     pointer.moved = true;
     pointer.offset = edit.move(point.sub(pointer.origin).dot(pointer.direction)*1000);
     positionOutline();
   }
   canvas.addEventListener('pointermove',movePointer);
   for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,(event) => {
+    if (emptyTap?.id === event.pointerId) {
+      if (name === 'pointerup' && Math.hypot(event.clientX-emptyTap.x,event.clientY-emptyTap.y) < 6) edit.deselect();
+      emptyTap = null;
+    }
     if (pointer?.id !== event.pointerId) return;
-    if (name === 'pointerup') movePointer(event);
+    if (name === 'pointerup') {
+      movePointer(event);
+      if (!pointer.moved && event.pointerType === 'touch') edit.start(pointer.module);
+    }
     pointer = null;
     controls.enabled = true;
     edit.end(name === 'pointerup');
