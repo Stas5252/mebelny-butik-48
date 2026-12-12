@@ -46,11 +46,18 @@ class KitchenPlannerTests(unittest.TestCase):
     def test_keyboard_partition_creation(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
+        project = dict(layout='corner', width=3600, depth=3000, height=2700, features=[],
+                       modules=[dict(id=1, type='base', row='left', start=2400, width=600)])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
         page.locator('#draw-wall').press('Enter')
         expect(page.locator('#auto-wall')).to_be_focused()
         page.keyboard.press('Enter')
-        expect(page.locator('#feature-2-wall')).to_be_focused()
-        expect(page.locator('#feature-2-depth')).to_have_value('900')
+        expect(page.locator('#feature-0-wall')).to_be_focused()
+        expect(page.locator('#feature-0-depth')).to_have_value('900')
+        saved = page.evaluate('JSON.parse(localStorage.getItem("mb48-kitchen-project-v1"))')
+        self.assertEqual(saved['modules'], project['modules'])
+        self.assertEqual(saved['features'][0]['start'], 600)
         expect(page.locator('#wall-guide')).to_be_hidden()
         context.close()
 

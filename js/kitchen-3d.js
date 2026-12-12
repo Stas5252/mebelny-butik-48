@@ -659,6 +659,10 @@
     }
     changeRoom({features:list});
   }
+  function fitsWithoutMovingModules(next) {
+    return validFeatures(next) && next.modules.every(m =>
+      gaps(next,m,true).some(([a,z]) => m.start >= a && m.start <= z));
+  }
   function addFeature(type = $('feature-type').value) {
     const list = features(state);
     if (list.length >= 12) return announce('В комнате уже 12 элементов. Сначала удалите один.');
@@ -667,7 +671,7 @@
       for (let start=0;start+width<=wallLength(state,wall);start+=100) {
         const next = {...state,features:[...list,{type,wall,start,width,height,sill,depth}]};
         if (list.some(f => f.wall === wall && start < f.start+f.width && f.start < start+width)) continue;
-        if (validFeatures(next) && reflow(next)) {
+        if (fitsWithoutMovingModules(next)) {
           commit(next);
           if (type === 'partition') {
             const field = $('feature-'+list.length+'-wall');
@@ -974,8 +978,7 @@
       part.depth = clamp(snap(length),0,max);
       const b = featureBox(state,part,part.depth);
       const next = {...state,features:[...features(state),part]};
-      const fits = validFeatures(next) && next.modules.every(m =>
-        gaps(next,m,true).some(([a,z]) => m.start >= a && m.start <= z));
+      const fits = fitsWithoutMovingModules(next);
       const color = fits ? '#387346' : '#ac3329';
       preview.replaceChildren(shape('rect',{x:b.x,y:b.z,width:b.w,height:b.d,fill:color,opacity:.8}),
         shape('text',{x:b.x+b.w/2,y:b.z+b.d/2,fill:color,'text-anchor':'middle','font-size':120,
