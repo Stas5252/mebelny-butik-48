@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import unittest
@@ -37,6 +38,53 @@ class KitchenPlannerTests(unittest.TestCase):
     def save_screenshot(self, page, name):
         if directory := os.getenv('PLANNER_SCREENSHOTS'):
             page.screenshot(path=Path(directory) / name, animations='disabled')
+
+    def test_imported_draft_and_large_lead_keep_project(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        modules = [
+            {'id': 999900 + i, 'type': 'cabinet' if i >= 24 else 'base',
+             'width': 300, 'row': 'back', 'start': (i % 24) * 300}
+            for i in range(48)
+        ]
+        project = {
+            'layout': 'line', 'width': 9000, 'depth': 3000, 'height': 2700,
+            'finish': {'color': 'sage', 'facade': 'film', 'worktop': 'stone', 'handles': 'bar', 'plinth': 'color'},
+            'modules': modules,
+        }
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}#project={code}')
+        expect(page.locator('#plan [data-module]')).to_have_count(48)
+        self.assertNotIn('project=', page.url)
+        page.locator('#room-width').fill('8900')
+        page.locator('#room-width').press('Tab')
+        page.reload()
+        expect(page.locator('#room-width')).to_have_value('8900')
+        sent = []
+
+        def submit(route):
+            payload = route.request.post_data_json
+            sent.append(payload)
+            route.fulfill(status=200, json={'ok': True, 'requestId': payload['requestId']})
+
+        page.route('**/api/request.php', submit)
+        page.locator('[name=name]').fill('Анна')
+        page.locator('[name=phone]').fill('+7 900 123 45 67')
+        page.locator('[name=comment]').fill('а' * 900)
+        page.locator('[name=consent]').check()
+        page.locator('#lead-submit').click()
+        expect(page.locator('#lead-status')).to_contain_text('Проект отправлен')
+        comment = sent[0]['comment']
+        self.assertLessEqual(len(comment), 4000)
+        self.assertTrue(comment.endswith('а' * 900))
+        link = comment.split('Ссылка на проект: ', 1)[1].splitlines()[0]
+        other = self.browser.new_context()
+        shared = other.new_page()
+        shared.goto(link)
+        expect(shared.locator('#plan [data-module]')).to_have_count(48)
+        expect(shared.locator('#room-width')).to_have_value('8900')
+        other.close()
+        context.close()
 
     def test_desktop_layout_drag_resize_3d_and_share(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})

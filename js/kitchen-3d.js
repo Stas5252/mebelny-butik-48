@@ -98,12 +98,32 @@
   function shareCode(value) {
     return btoa(JSON.stringify(value)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   }
+  function decodeProject(code) {
+    const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
+    if (!Array.isArray(value)) return restore(value);
+    const [layout,width,depth,height,finish,modules] = value;
+    return restore({layout,width,depth,height,finish,modules:modules.map(([id,type,row,start,width]) =>
+      ({id,type,row,start,width}))});
+  }
   function load() {
-    const hash = new URLSearchParams(location.hash.slice(1)).get('project');
-    if (hash) {
+    const url = new URL(location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    const code = fragment.get('project') || url.searchParams.get('project');
+    if (code) {
       try {
-        const imported = hash.length < 10000 && restore(JSON.parse(atob(hash.replace(/-/g,'+').replace(/_/g,'/'))));
-        if (imported) return imported;
+        const imported = code.length < 10000 && decodeProject(code);
+        if (imported) {
+          try {
+            localStorage.setItem(key,JSON.stringify(imported));
+            if (fragment.has('project')) {
+              fragment.delete('project');
+              url.hash = fragment.toString();
+            }
+            url.searchParams.delete('project');
+            history.replaceState(history.state,'',url);
+          } catch (_) {}
+          return imported;
+        }
       } catch (_) {}
       $('project-status').textContent = 'Не удалось открыть проект по этой ссылке. Показан сохранённый проект или пример.';
     }
@@ -512,7 +532,9 @@
   function projectURL() {
     const url = new URL(location.href);
     url.search = '';
-    url.hash = 'project='+shareCode(state);
+    const {layout,width,depth,height,finish,modules} = state;
+    url.hash = 'project='+shareCode([layout,width,depth,height,finish,modules.map(
+      ({id,type,row,start,width}) => [id,type,row,start,width])]);
     return url.href;
   }
   function installProjectActions() {
@@ -604,8 +626,11 @@
       }
       const note = fields.comment.value.trim();
       const link = projectURL();
-      const full = 'Кухня из 3D-конструктора\n'+summary()+'\n\nСсылка на проект: '+link+(note ? '\n\nКомментарий: '+note : '');
-      const comment = full.length <= 4000 ? full : ('Кухня из 3D-конструктора\n'+summary().slice(0,2900)+(note ? '\n\nКомментарий: '+note : ''));
+      const title = 'Кухня из 3D-конструктора\n';
+      const project = '\n\nСсылка на проект: '+link;
+      const userNote = note ? '\n\nКомментарий: '+note : '';
+      const roomSummary = Array.from(summary()).slice(0,Math.max(0,4000-title.length-project.length-userNote.length)).join('').trimEnd();
+      const comment = title+roomSummary+project+userNote;
       const body = {name, phone, comment, consent:fields.consent.checked,consentVersion:settings.consentVersion,website:fields.website.value};
       const bodyString = JSON.stringify(body);
       if (bodyString !== lastBody || !requestId) {
