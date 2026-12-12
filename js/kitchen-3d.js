@@ -6,7 +6,7 @@
   const money = new Intl.NumberFormat('ru-RU', {style:'currency', currency:'RUB', maximumFractionDigits:0});
   const mm = new Intl.NumberFormat('ru-RU');
   const layouts = {line:'Прямая', corner:'Угловая', u:'П-образная', island:'С островом'};
-  const rowNames = {back:'Основная стена', left:'Левая стена', right:'Правая стена', island:'Остров'};
+  const rowNames = {back:'Основная стена', left:'Левая стена', right:'Правая стена', island:'Остров', furniture:'Обеденная зона'};
   const wallNames = {back:rowNames.back,left:rowNames.left,right:rowNames.right,front:'Передняя стена'};
   const featureNames = {window:'Окно',door:'Дверь',column:'Колонна',duct:'Короб'};
   const sideLength = (s,wall) => s.walls?.[wall] ?? s.depth;
@@ -53,7 +53,7 @@
   }
   function blockingFeatures(s,kind) {
     const [bottom,top] = kind === 'upper' ? [1455,2175] : kind === 'tall' ? [0,2176] : [0,888];
-    return features(s).filter(f => (f.type !== 'window' || kind !== 'lower') && f.sill < top && f.sill+f.height > bottom)
+    return features(s).filter(f => (f.type !== 'window' || kind === 'upper' || kind === 'tall') && f.sill < top && f.sill+f.height > bottom)
       .map(f => featureBox(s,f,f.type === 'window' ? 1 : undefined));
   }
   const catalog = {
@@ -72,9 +72,17 @@
     bar: ['Барная стойка','lower',[600,800,900,1200],900,18200,'БР'],
     appliance: ['Пенал под технику','tall',[600,800],600,32100,'ПТ'],
     microwave: ['Шкаф под СВЧ','upper',[500,600,800],600,14600,'СВЧ'],
-    wine: ['Винный шкаф','lower',[300,450,600],450,20400,'ВШ']
+    wine: ['Винный шкаф','lower',[300,450,600],450,20400,'ВШ'],
+    drawers2: ['Тумба с двумя ящиками','lower',[400,450,500,600,800,900],600,17500,'2Я'],
+    hob: ['Тумба под варочную панель','lower',[450,600,800,900],600,13800,'ВП'],
+    ovenOnly: ['Тумба с духовкой','lower',[600,900],600,14800,'Д'],
+    niche: ['Пенал с открытой нишей','tall',[450,600,800],600,29600,'ПН'],
+    radius: ['Радиусные торцевые полки','upper',[300,450],300,9100,'РП'],
+    cornerUpper: ['Навесной угловой шкаф','upper',[600],600,16800,'УН'],
+    stool: ['Барный стул','furniture',[450],450,5900,'БС'],
+    table: ['Обеденный стол','furniture',[800,1000,1200],1000,18900,'ОС']
   };
-  const colors = {linen:['Лён','#eadbba'], oak:['Дуб','#ae8056'], sage:['Шалфей','#82927c'], graphite:['Графит','#4b4a47'], ivory:['Молочный','#f2eee3'], blue:['Синий','#536d81']};
+  const colors = {linen:['Лён','#eadbba'], oak:['Дуб','#ae8056'], sage:['Шалфей','#82927c'], graphite:['Графит','#4b4a47'], ivory:['Молочный','#f2eee3'], blue:['Синий','#536d81'], walnut:['Орех','#866045'], ash:['Светлый ясень','#c5ae88'], concrete:['Бетон','#a8a5a0'], marble:['Белый мрамор','#ece9e4']};
   const finishes = {
     facade:{laminate:['ЛДСП', 0], film:['МДФ плёнка', 4600], enamel:['МДФ эмаль', 8500]},
     'upper-facade':{same:['Как нижние'],...colors},
@@ -85,13 +93,17 @@
     wall:{linen:['Тёплый белый','#ffffff'],sand:['Песочный','#e4c8a7'],mist:['Серо-голубой','#bfcfda']},
     backsplash:{tile:['Плитка'],glass:['Стекло'],stone:['Камень'],none:['Без фартука']},
     lighting:{led:['LED под шкафами'],none:['Без подсветки']},
-    cornice:{none:['Без карниза'],trim:['В цвет фасадов']}
+    cornice:{none:['Без карниза'],trim:['В цвет фасадов']},
+    basin:{steel:['Стальная'],black:['Чёрная композитная']},
+    tap:{steel:['Хром, дуга'],black:['Чёрный, Г-образный']},
+    extractor:{builtIn:['Встроенная'],chimney:['Каминная']},
+    rail:{none:['Без рейлинга'],steel:['Рейлинг под шкафами']}
   };
   const key = 'mb48-kitchen-project-v1';
   const constraints = {width:[1800,9000], depth:[1800,9000], height:[2200,4000]};
   const initial = {
     layout:'corner', width:3600, depth:3000, height:2700,
-    finish:{color:'sage', facade:'enamel', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none'},
+    finish:{color:'sage', facade:'enamel', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none'},
     modules:[
       {id:1,type:'drawers',row:'back',start:600,width:600},
       {id:2,type:'sink',row:'back',start:1200,width:600},
@@ -116,10 +128,13 @@
       const length = Math.min(2400,s.width - 1400);
       result.island = {x:(s.width-length)/2,z:Math.max(1350,(s.depth-600)/2),axis:'x',start:0,end:length};
     }
+    result.furniture = {x:0,z:s.depth-800,axis:'x',start:600,end:s.width-600};
     return result;
   }
   const canIsland = (s) => s.width >= 2400 && s.depth >= 2700;
   const category = (module) => catalog[module.type][1];
+  const moduleDepth = (module) => module.type === 'table' ? 750 : module.type === 'stool' ? 475 :
+    module.type === 'cornerUpper' ? 600 : category(module) === 'upper' ? 340 : 600;
   const overlap = (a,b) => a === b || a === 'tall' || b === 'tall';
   const upperColor = (finish) => finish['upper-facade'] === 'same' ? finish.color : finish['upper-facade'];
   const cornerSize = 600;
@@ -138,13 +153,24 @@
   }
   function gaps(s, module) {
     const row = rows(s)[module.row];
-    if (!row || (module.row === 'island' && category(module) !== 'lower')) return [];
     const kind = category(module);
+    if (!row || (module.row === 'island' && kind !== 'lower') || ((module.row === 'furniture') !== (kind === 'furniture'))) return [];
     const occupied = s.modules.filter((m) => m.id !== module.id && m.row === module.row && overlap(category(m),kind));
-    const footprint = box(s,module,kind === 'upper' ? 340 : 600);
-    for (const b of blockingFeatures(s,kind)) {
+    if (module.type === 'cornerUpper' && (s.layout === 'line' || s.layout === 'island' || module.row !== 'back')) return [];
+    const footprint = box(s,module,moduleDepth(module));
+    const crossRow = s.modules.filter(m => m.id !== module.id && m.row !== module.row &&
+      ((kind === 'furniture' && category(m) !== 'upper') ||
+       (category(m) === 'furniture' && kind !== 'upper') ||
+       (module.type === 'cornerUpper' && ['upper','tall'].includes(category(m))) ||
+       (m.type === 'cornerUpper' && ['upper','tall'].includes(kind))));
+    for (const b of [...blockingFeatures(s,kind),...crossRow.map(m => box(s,m,moduleDepth(m)))]) {
       if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z) occupied.push({start:b.x-row.x,width:b.w});
       if (row.axis === 'z' && b.x < footprint.x+footprint.w && b.x+b.w > footprint.x) occupied.push({start:b.z-row.z,width:b.d});
+    }
+    if (module.type === 'cornerUpper') {
+      return [0,...(s.layout === 'u' ? [s.width-module.width] : [])]
+        .filter(start => !occupied.some(m => start < m.start+m.width && m.start < start+module.width))
+        .map(start => [start,start]);
     }
     occupied.sort((a,b) => a.start-b.start);
     const ranges = [];
@@ -343,7 +369,7 @@
     if (next.modules.length >= 48) return announce('В проект можно добавить до 48 модулей.');
     const id = Math.max(0,...next.modules.map((m) => m.id)) + 1;
     const [name,,widths,standard] = catalog[type];
-    const row = source?.row ?? addWall;
+    const row = source?.row ?? (category({type}) === 'furniture' ? 'furniture' : addWall);
     for (const width of source ? [source.width] : [standard,...widths.filter((w) => w !== standard)]) {
       const module = {id,type,row,start:0,width};
       const pos = locate(next,module,source ? source.start+source.width : rows(next)[row].start);
@@ -460,7 +486,7 @@
   function renderEditor() {
     for (const k of Object.keys(constraints)) $('room-'+k).value = state[k];
     $('layouts').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed',String(b.dataset.layout === state.layout)));
-    const allowed = Object.keys(rows(state));
+    const allowed = Object.keys(rows(state)).filter(row => row !== 'furniture');
     for (const wall of ['left','right']) {
       $('length-'+wall).value = sideLength(state,wall);
       $('length-'+wall).max = state.depth;
@@ -480,7 +506,9 @@
       options($('quick-type'),Object.entries(catalog).filter(([,entry]) => entry[1] === item[1]).map(([id,entry]) => [id,entry[0]]),m.type);
       $('selected-name').textContent = catalog[m.type][0]+' · '+(m.start-rows(state)[m.row].start)+' мм от начала ряда';
       options($('module-width'),catalog[m.type][2].map((n) => [n,n+' мм']),m.width);
-      options($('module-wall'),allowed.filter((r) => r !== 'island' || category(m) === 'lower').map((r) => [r,rowNames[r]]),m.row);
+      const moduleRows = category(m) === 'furniture' ? ['furniture'] : m.type === 'cornerUpper' ? ['back'] :
+        allowed.filter(r => r !== 'island' || category(m) === 'lower');
+      options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
     }
     $('module-list').replaceChildren(...state.modules.map((item) => button(catalog[item.type][0]+' · '+item.width+' мм · '+money.format(modulePrice(item)),
       {'aria-pressed':String(item.id === selected)},() => select(item.id,false))));
@@ -489,26 +517,28 @@
   }
   function renderCatalog() {
     const filter = $('category').value;
+    $('add-wall').disabled = filter === 'furniture';
     $('catalog').replaceChildren(...Object.entries(catalog).filter(([,item]) => item[1] === filter).map(([type,item]) => {
       const b = button(item[0],{'data-add':type},() => add(type));
       b.prepend(moduleIcon(type,item[1]));
       b.append(element('small',item[2].join(' / ')+' мм'));
-      b.disabled = addWall === 'island' && filter !== 'lower';
+      b.disabled = (addWall === 'island' && !['lower','furniture'].includes(filter)) ||
+        (type === 'cornerUpper' && (addWall !== 'back' || !['corner','u'].includes(state.layout)));
       return b;
     }));
   }
   function moduleIcon(type,kind) {
     const svg = shape('svg',{viewBox:'0 0 52 37',width:52,height:37,'aria-hidden':'true'});
     const tall = kind === 'tall', y = tall ? 4 : 12, h = tall ? 30 : 22;
-    const dark = type === 'oven' || type === 'dishwasher';
+    const dark = ['oven','ovenOnly','dishwasher'].includes(type);
     svg.append(shape('path',{d:'M9 '+y+'l8 -4h25l-7 4z',fill:'#e2d7c0'}),
       shape('path',{d:'M35 '+y+'l7 -4v'+h+'l-7 4z',fill:'#586253'}),
       shape('rect',{x:9,y,width:26,height:h,rx:1,fill:dark?'#424642':'#8e9a80'}));
-    if (type === 'drawers' || tall) {
-      const lines = type === 'drawers' ? [y+7,y+14] : [y+19];
+    if (['drawers','drawers2'].includes(type) || tall) {
+      const lines = type === 'drawers' ? [y+7,y+14] : type === 'drawers2' ? [y+11] : [y+19];
       for (const line of lines) svg.append(shape('path',{d:'M10 '+line+'h24',stroke:'#525950'}));
     }
-    if (type === 'oven') svg.append(shape('rect',{x:13,y:y+8,width:18,height:9,rx:1,fill:'#1f2525'}));
+    if (type === 'oven' || type === 'ovenOnly') svg.append(shape('rect',{x:13,y:y+8,width:18,height:9,rx:1,fill:'#1f2525'}));
     if (type === 'sink') svg.append(shape('ellipse',{cx:25,cy:y-2,rx:6,ry:1.8,fill:'#788278'}));
     svg.append(shape('path',{d:'M19 '+(y+4)+'h7',stroke:'#f5e4ae','stroke-width':1.6,'stroke-linecap':'round'}));
     return svg;
@@ -598,7 +628,7 @@
     const list = [...state.modules].sort((a,b) => Number(category(a) === 'upper')-Number(category(b) === 'upper'));
     for (const m of list) {
       const [name,kind,,,,symbol] = catalog[m.type];
-      const b = box(state,m,kind === 'upper' ? 340 : 600);
+      const b = box(state,m,moduleDepth(m));
       const active = interactive && m.id === selected;
       const g = shape('g',interactive ? {'data-module':m.id,role:'button',tabindex:0,'aria-pressed':String(active),'aria-label':name+', '+m.width+' мм, '+rowNames[m.row]} : {});
       g.append(shape('title',{},name+' · '+m.width+' мм'));
@@ -693,7 +723,7 @@
       draw() {
         const s = state;
         const parts = s.modules.map((m) => {
-          const kind = category(m), depth = kind === 'upper' ? 340 : 600;
+          const kind = category(m), depth = moduleDepth(m);
           const b = box(s,m,depth);
           return {...m,kind,x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000};
         });
@@ -743,19 +773,22 @@
     for (const m of state.modules) {
       const width = m.width/1000;
       p.modules += modulePrice(m);
+      if (category(m) === 'furniture') continue;
       addFinishes(width,category(m),m.type);
-      const count = ['shelves','drying','bar','microwave','appliance','wine','oven'].includes(m.type) ? 0 :
+      const count = ['shelves','drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ||
+        (m.type === 'hood' && state.finish.extractor === 'chimney') ? 0 :
+        m.type === 'drawers2' || m.type === 'niche' ? 2 : m.type === 'cornerUpper' ? 1 :
         m.type === 'drawers' ? 3 : m.type === 'fridge' || (m.width >= 600 && !['dishwasher','hood'].includes(m.type)) ? 2 : 1;
       p.handles += finishes.handles[state.finish.handles][1]*count;
     }
     p.total = Object.values(p).reduce((a,b) => a+b,0);
     return p;
   }
-  const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',total:'Ориентир'};
+  const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',basin:'Мойка',tap:'Смеситель',extractor:'Вытяжка',rail:'Рейлинг',total:'Ориентир'};
   function summary() {
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
-      ...['worktop','handles','plinth','floor','wall','backsplash','lighting','cornice'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
+      ...['worktop','handles','plinth','floor','wall','backsplash','lighting','cornice','basin','tap','extractor','rail'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       return parts.length ? [rowNames[row]+': '+parts.map((m) => catalog[m.type][0]+' '+m.width+' мм (позиция '+m.start+' мм)').join(', ')] : [];

@@ -138,11 +138,12 @@ window.createKitchenScene = function (host, onLost, edit) {
           c.bezierCurveTo(px+rand()*3-1,y+h*.29,px+rand()*4-2,y+h*.68,px,y+h-1);c.stroke();
         }
       }
-    } else if (type === 'stone') {
-      c.fillStyle='#eae3d6';c.fillRect(0,0,512,512);
+    } else if (type === 'stone' || type === 'marble') {
+      c.fillStyle=type === 'marble' ? '#f7f4ef' : '#eae3d6';c.fillRect(0,0,512,512);
       for (let i=0;i<24;i++) {
         const y = rand()*680-85;
-        c.strokeStyle = i%3 ? 'rgba(91,82,75,.06)' : 'rgba(128,101,77,.17)';
+        c.strokeStyle = type === 'marble' ? (i%3 ? 'rgba(75,80,91,.13)' : 'rgba(75,80,91,.29)') :
+          (i%3 ? 'rgba(91,82,75,.06)' : 'rgba(128,101,77,.17)');
         c.lineWidth = .4+rand()*5;
         c.beginPath();c.moveTo(-10,y);c.bezierCurveTo(128,y+95,261,y-118,522,y+54);c.stroke();
       }
@@ -152,7 +153,13 @@ window.createKitchenScene = function (host, onLost, edit) {
         c.fillRect(x+2,y+2,252,252);
       }
     } else {
-      c.fillStyle='#ede8db';c.fillRect(0,0,512,512);
+      c.fillStyle=type === 'concrete' ? '#c2bfba' : '#ede8db';c.fillRect(0,0,512,512);
+      if (type === 'concrete') for (let i=0;i<240;i++) {
+        const x=rand()*512,y=rand()*512,r=8+rand()*48;
+        const grain=c.createRadialGradient(x,y,0,x,y,r);
+        grain.addColorStop(0,i%2 ? 'rgba(55,53,51,.10)' : 'rgba(255,253,249,.17)');
+        grain.addColorStop(1,'transparent');c.fillStyle=grain;c.fillRect(x-r,y-r,r*2,r*2);
+      }
     }
     for (let i=0;i<3200;i++) {
       c.fillStyle = rand()>.5 ? 'rgba(22,17,14,.055)' : 'rgba(255,255,242,.075)';
@@ -252,8 +259,13 @@ window.createKitchenScene = function (host, onLost, edit) {
     const paint = mat(palette.wall,.95,{map:textures.paint,bumpMap:textures.paint,bumpScale:.011});
     const pale = mat('#e4dbcb',.83), walnut = mat('#bd946b',.65,{map:textures.wood});
     const panels = [];
-    const facadeMaterial = (color,tint) => mat(color === 'oak' ? '#e5c998' : tint,s.finish.facade === 'enamel' ? .29 : .58,
-      color === 'oak' ? {map:textures.wood,bumpMap:textures.wood,bumpScale:.008} : {});
+    const facadeMaterial = (color,tint) => {
+      const woodTint = {oak:'#e5c998',ash:'#fff4d4',walnut:'#b58b74'}[color];
+      const pattern = woodTint ? 'wood' : ['concrete','marble'].includes(color) ? color : null;
+      const map = pattern && (textures[pattern] ||= texture(pattern));
+      return mat(woodTint || (map ? '#ffffff' : tint),color === 'concrete' ? .86 : s.finish.facade === 'enamel' ? .29 : .58,
+        map ? {map,bumpMap:map,bumpScale:color === 'marble' ? .002 : .008} : {});
+    };
     const facade = facadeMaterial(s.finish.color,palette.front);
     const upperFace = palette.upperColor === s.finish.color ? facade : facadeMaterial(palette.upperColor,palette.upper);
     const plinth = mat(palette.plinth,.66);
@@ -340,7 +352,8 @@ window.createKitchenScene = function (host, onLost, edit) {
     for (const m of parts) {
       const {row,width:w,depth:d,kind,type,x,z} = m;
       const upper=kind==='upper', tall=kind==='tall';
-      const y=upper ? 1.455 : .103, h=upper ? .72 : tall ? 2.073 : .747;
+      const furniture = kind === 'furniture';
+      const y=furniture ? 0 : upper ? 1.455 : .103, h=furniture ? .75 : upper ? .72 : tall ? 2.073 : .747;
       const side = row === 'left' || row === 'right';
       const halfX = (side ? d : w)/2, halfZ = (side ? w : d)/2;
       hits.push({id:m.id,axis:new T.Vector3(side ? 0 : 1,0,side ? 1 : 0),
@@ -350,7 +363,34 @@ window.createKitchenScene = function (host, onLost, edit) {
       cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : 0;
       room.add(cabinet);
       const face = upper ? upperFace : facade;
-      if (type === 'shelves' || type === 'bar' || type === 'drying') {
+      if (selected===m.id) {
+        const bounds = new T.BoxGeometry(w+.008,h+.018,d+.07);
+        outline=new T.LineSegments(new T.EdgesGeometry(bounds),new T.LineBasicMaterial({color:0xe7b765,transparent:true,opacity:.88}));
+        bounds.dispose();
+        geometry.push(outline.geometry); materials.push(outline.material);
+        outlineOrigin = new T.Vector3(0,y+h/2,.02).applyAxisAngle(new T.Vector3(0,1,0),cabinet.rotation.y).add(cabinet.position);
+        outline.rotation.y = cabinet.rotation.y;
+        room.add(outline);
+        positionOutline();
+      }
+      if (furniture) {
+        if (type === 'table') {
+          box(cabinet,0,.725,0,w,.05,d,countertop);
+          for (const xx of [-1,1]) for (const zz of [-1,1]) box(cabinet,xx*(w/2-.08),.35,zz*(d/2-.08),.055,.70,.055,walnut);
+        } else {
+          part(cabinet,new T.CylinderGeometry(.21,.21,.045,24),walnut,0,.727,0);
+          part(cabinet,new T.CylinderGeometry(.03,.038,.69,12),frameMat,0,.355,0);
+          part(cabinet,new T.CylinderGeometry(.18,.195,.026,24),steel,0,.013,0);
+          part(cabinet,new T.CylinderGeometry(.14,.14,.018,20),steel,0,.28,0);
+        }
+        continue;
+      }
+      if (type === 'hood' && s.finish.extractor === 'chimney') {
+        box(cabinet,0,y+.07,-.026,w,.14,d,steel);
+        box(cabinet,0,y+.41,-d*.23,w*.43,.57,d*.52,steel);
+        continue;
+      }
+      if (['shelves','bar','drying','radius','niche'].includes(type)) {
         box(cabinet,0,y+h/2,-d/2+.012,w-.012,h,.024,face);
       } else if (type === 'sink') {
         box(cabinet,0,y+.30,0,w-.005,.60,d-.011,frameMat);
@@ -358,7 +398,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         box(cabinet,0,y+h/2,0,w-.005,h,d-.011,frameMat);
       }
       box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,face);
-      box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
+      if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
       if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
       if (!upper && !tall && type!=='sink') horizontal(cabinet,0,.869,.007,w+.003,d+.030);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
@@ -380,7 +420,21 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (!upper && !tall && row !== 'island' && s.finish.backsplash !== 'none') {
         box(cabinet,0,1.17,-d/2+.014,w,.52,.025,splash,false);
       }
-      if (type === 'shelves') {
+      if (type === 'radius') {
+        for (const fraction of [.03,.36,.68,.98]) {
+          const shelf = part(cabinet,new T.CylinderGeometry(.5,.5,.022,20,1,false,0,Math.PI/2),face,-w/2,y+h*fraction,-d/2);
+          shelf.scale.set(w*2,1,d*2);
+        }
+      } else if (type === 'cornerUpper') {
+        door(0,y+h/2,w-.018,h-.018);
+        handle(0,y+.065,w*.35);
+      } else if (type === 'niche') {
+        box(cabinet,0,y+.82,0,w-.032,.035,d,face);
+        box(cabinet,0,y+1.41,0,w-.032,.035,d,face);
+        door(0,y+.41,w-.020,.80);
+        door(0,y+1.74,w-.020,.64);
+        handle(w*.34,y+.66,.18,true);handle(w*.34,y+1.58,.18,true);
+      } else if (type === 'shelves') {
         for (const fraction of [.03,.36,.68,.98]) box(cabinet,0,y+h*fraction,0,w-.032,.023,d-.018,face);
       } else if (type === 'drying') {
         for (const height of [y+.16,y+.42]) {
@@ -399,25 +453,20 @@ window.createKitchenScene = function (host, onLost, edit) {
         } else {
           door(w*.34,cy,w*.15,.29,steel,d/2+.035);
         }
-      } else if (type === 'oven') {
+      } else if (type === 'oven' || type === 'ovenOnly') {
         door(0,y+.06,w-.015,.108,face);
         door(0,y+.42,w-.035,.59,dark);
         door(0,y+.38,w-.088,.395,glass,d/2+.023);
         door(0,y+.65,w-.045,.09,steel,d/2+.022);
         handle(0,y+.603,w*.69,false,steel);
         for (const x of [-w*.27,w*.27]) tube(cabinet,[x,y+.65,d/2+.031],[x,y+.65,d/2+.052],.016,frameMat);
-        box(cabinet,0,.896,.022,w*.84,.014,.43,glass);
-        for (const x of [-w*.22,w*.22]) for (const z of [-.087,.11]) {
-          const ring=part(cabinet,new T.RingGeometry(.056,.058,20),steel,x,.905,z,false);
-          ring.rotation.x=-Math.PI/2;
-        }
       } else if (type === 'fridge') {
         door(0,y+.66,w-.012,1.31,face);
         door(0,y+1.7,w-.012,.73,face);
         handle(w*.31,y+.96,.27,true);
         handle(w*.31,y+1.55,.21,true);
-      } else if (type === 'drawers') {
-        for (const [cy,fh] of [[.233,.249],[.490,.254],[.732,.22]]) {
+      } else if (type === 'drawers' || type === 'drawers2') {
+        for (const [cy,fh] of type === 'drawers' ? [[.233,.249],[.490,.254],[.732,.22]] : [[.292,.365],[.663,.365]]) {
           door(0,cy,w-.012,fh,face);handle(0,cy+.052,w*.45);
         }
       } else {
@@ -427,33 +476,41 @@ window.createKitchenScene = function (host, onLost, edit) {
           handle(cx,y+(upper ? .065 : h-.067),split ? w*.22 : w*.40,tall);
         }
       }
+      if (type === 'oven' || type === 'hob') {
+        box(cabinet,0,.896,.022,w*.84,.014,.43,glass);
+        for (const x of [-w*.22,w*.22]) for (const z of [-.087,.11]) {
+          const ring=part(cabinet,new T.RingGeometry(.056,.058,20),steel,x,.905,z,false);
+          ring.rotation.x=-Math.PI/2;
+        }
+      }
       if (type === 'sink') {
+        const basin = s.finish.basin === 'black' ? dark : steel;
         const sw=Math.min(w*.75,.48), sd=.40;
         for (const sign of [-1,1]) {
           horizontal(cabinet,sign*(w+sw)/4,.869,.007,(w-sw)/2+.004,d+.03);
           horizontal(cabinet,0,.869,sign*(d+sd)/4+.007,sw,(d-sd)/2+.019);
-          box(cabinet,sign*(sw/2-.012),.807,0,.022,.122,sd,steel);
-          box(cabinet,0,.807,sign*(sd/2-.01),sw,.122,.020,steel);
+          box(cabinet,sign*(sw/2-.012),.807,0,.022,.122,sd,basin);
+          box(cabinet,0,.807,sign*(sd/2-.01),sw,.122,.020,basin);
         }
-        box(cabinet,0,.748,0,sw,.018,sd,steel);
-        const arc = new T.CatmullRomCurve3([[0,.88,-.251],[0,1.09,-.25],[0,1.16,-.18],[0,1.15,-.09],[0,1.10,-.06]].map((p)=>new T.Vector3(...p)));
-        part(cabinet,new T.TubeGeometry(arc,16,.013,8,false),steel,0,0,0);
+        box(cabinet,0,.748,0,sw,.018,sd,basin);
+        if (s.finish.tap === 'black') {
+          tube(cabinet,[0,.88,-.251],[0,1.14,-.251],.015,dark);
+          tube(cabinet,[0,1.14,-.251],[0,1.14,-.07],.014,dark);
+        } else {
+          const arc = new T.CatmullRomCurve3([[0,.88,-.251],[0,1.09,-.25],[0,1.16,-.18],[0,1.15,-.09],[0,1.10,-.06]].map((p)=>new T.Vector3(...p)));
+          part(cabinet,new T.TubeGeometry(arc,16,.013,8,false),steel,0,0,0);
+        }
       }
       if (upper) {
         box(cabinet,0,y-.012,-.032,w-.022,.018,d-.07,type==='hood' ? steel : pale);
         if (s.finish.lighting === 'led') box(cabinet,0,y-.024,d*.26,w*.73,.007,.018,glow,false);
         if (s.finish.cornice === 'trim') box(cabinet,0,y+h+.028,.012,w,.056,d+.032,face);
         if (type==='hood') box(cabinet,0,y-.022,0,w*.71,.006,.15,frameMat,false);
-      }
-      if (selected===m.id) {
-        const bounds = new T.BoxGeometry(w+.008,h+.018,d+.07);
-        outline=new T.LineSegments(new T.EdgesGeometry(bounds),new T.LineBasicMaterial({color:0xe7b765,transparent:true,opacity:.88}));
-        bounds.dispose();
-        geometry.push(outline.geometry); materials.push(outline.material);
-        outlineOrigin = new T.Vector3(0,y+h/2,.02).applyAxisAngle(new T.Vector3(0,1,0),cabinet.rotation.y).add(cabinet.position);
-        outline.rotation.y = cabinet.rotation.y;
-        room.add(outline);
-        positionOutline();
+        if (s.finish.rail === 'steel' && type !== 'hood') {
+          const z=-d/2+.045;
+          box(cabinet,0,1.22,z,w*.84,.015,.015,steel);
+          for (const x of [-w*.34,w*.34]) box(cabinet,x,1.22,z-.023,.019,.019,.046,steel);
+        }
       }
       if (type==='base' && row==='back' && !panels.length) panels.push(cabinet);
     }

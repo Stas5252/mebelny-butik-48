@@ -130,7 +130,8 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).finish', key),
                          {'color': 'sage', 'facade': 'enamel', 'upper-facade': 'same',
                           'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak',
-                          'wall': 'linen', 'backsplash': 'stone', 'lighting': 'led', 'cornice': 'none'})
+                          'wall': 'linen', 'backsplash': 'stone', 'lighting': 'led', 'cornice': 'none',
+                          'basin': 'steel', 'tap': 'steel', 'extractor': 'builtIn', 'rail': 'none'})
         saved = page.evaluate('(key) => localStorage.getItem(key)', key)
         project['layout'] = ['line']
         page.goto(share())
@@ -295,6 +296,56 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#print-plan')).to_contain_text('Пол: Светлая плитка')
         self.assertEqual(errors, [])
         fresh.close()
+        context.close()
+
+    def test_catalog_furniture_and_accessories_survive_share(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        page = self.open_planner(context)
+        project = {'layout': 'corner', 'width': 4200, 'depth': 3300, 'height': 2700, 'features': [],
+                   'modules': [{'id': 1, 'type': 'sink', 'row': 'back', 'start': 1800, 'width': 600},
+                               {'id': 2, 'type': 'hood', 'row': 'back', 'start': 2400, 'width': 600}]}
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.locator('#dismiss-hint').click()
+        page.locator('#next-modules').click()
+        page.locator('#category').select_option('upper')
+        page.locator('[data-add=cornerUpper]').click()
+        expect(page.locator('#plan [data-module="3"] rect').first).to_have_attribute('x', '8')
+        page.locator('[data-add=radius]').click()
+        page.locator('#category').select_option('lower')
+        for module in ('drawers2', 'hob', 'ovenOnly'):
+            page.locator(f'[data-add={module}]').click()
+        page.locator('#category').select_option('tall')
+        page.locator('#add-wall').select_option('left')
+        page.locator('[data-add=niche]').click()
+        page.locator('#category').select_option('furniture')
+        expect(page.locator('#add-wall')).to_be_disabled()
+        for module in ('table', 'stool'):
+            page.locator(f'[data-add={module}]').click()
+        expect(page.locator('#plan [data-module]')).to_have_count(10)
+        page.locator('[data-tab=finish]').click()
+        page.locator('[data-color=walnut]').click()
+        page.locator('#upper-facade').select_option('marble')
+        options = {'basin': 'black', 'tap': 'black', 'extractor': 'chimney', 'rail': 'steel'}
+        for field, value in options.items():
+            page.locator(f'#{field}').select_option(value)
+        self.save_screenshot(page, 'stage2-plan.png')
+        page.locator('#view3d').click(timeout=75000)
+        expect(page.locator('#scene canvas')).to_be_visible(timeout=75000)
+        self.save_screenshot(page, 'stage2-desktop.png')
+        page.locator('#share').click(timeout=75000)
+        expect(page.locator('#project-status')).to_contain_text('скопирована')
+        shared = context.new_page()
+        shared.add_init_script("sessionStorage.setItem('mb48-kitchen-project-v1-opened','1')")
+        shared.goto(page.evaluate('navigator.clipboard.readText()'))
+        expect(shared.locator('#plan [data-module]')).to_have_count(10)
+        for field, value in options.items():
+            expect(shared.locator(f'#{field}')).to_have_value(value)
+        saved = shared.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual([m['type'] for m in saved['modules'][-8:]],
+                         ['cornerUpper', 'radius', 'drawers2', 'hob', 'ovenOnly', 'niche', 'table', 'stool'])
+        self.assertEqual([m['row'] for m in saved['modules'][-2:]], ['furniture', 'furniture'])
         context.close()
 
     def test_direct_3d_editing_and_new_finishes(self):
