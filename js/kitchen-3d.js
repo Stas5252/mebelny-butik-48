@@ -390,8 +390,27 @@
   }
   function reflow(next, packBack = false) {
     const list = next.modules;
+    const hoodHobs = new Map();
+    if (packBack) for (const hood of list.filter(m => m.type === 'hood')) {
+      const hob = list.find(m => ['oven','hob'].includes(m.type) && m.row === hood.row &&
+        2*m.start+m.width === 2*hood.start+hood.width);
+      if (hob) hoodHobs.set(hood.id,hob.id);
+    }
     next.modules = [];
-    for (const m of list) {
+    const ordered = packBack ? [
+      ...list.filter(m => category(m) !== 'upper'),
+      ...list.filter(m => hoodHobs.has(m.id)),
+      ...list.filter(m => category(m) === 'upper' && !hoodHobs.has(m.id))
+    ] : list;
+    for (const m of ordered) {
+      if (hoodHobs.has(m.id)) {
+        const hob = next.modules.find(part => part.id === hoodHobs.get(m.id));
+        if (!hob) return false;
+        const hood = {...m,row:hob.row,start:hob.start+(hob.width-m.width)/2};
+        if (!gaps(next,hood).some(([a,b]) => hood.start >= a && hood.start <= b)) return false;
+        next.modules.push(hood);
+        continue;
+      }
       const candidates = [m.row,...Object.keys(rows(next)).filter((row) => row !== m.row)];
       for (const row of candidates) {
         const shifted = {...m,row};

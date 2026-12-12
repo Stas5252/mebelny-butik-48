@@ -394,6 +394,18 @@ class KitchenPlannerTests(unittest.TestCase):
             self.assertEqual(page.locator('#dock-total').text_content(), original_total)
         context.close()
 
+    def test_island_packing_keeps_hood_over_hob(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        page.locator('[data-layout=island]').click()
+        modules = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules")
+        hob = next(m for m in modules if m['type'] == 'oven')
+        hood = next(m for m in modules if m['type'] == 'hood')
+        self.assertNotEqual(hob['start'], 2400)
+        self.assertEqual((hood['row'], hood['start'] + hood['width'] / 2),
+                         (hob['row'], hob['start'] + hob['width'] / 2))
+        context.close()
+
     def test_odd_width_island_keeps_dining_positions_integer_on_restore(self):
         context = self.browser.new_context()
         context.grant_permissions(['clipboard-read', 'clipboard-write'])
