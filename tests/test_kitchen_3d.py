@@ -617,6 +617,27 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(page.locator('#plan').evaluate('el => getComputedStyle(el).touchAction'), 'none')
         context.close()
 
+    def test_partition_blocks_selection_of_hidden_cabinet(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        project = dict(layout='line', width=3600, depth=3000, height=2700,
+                       modules=[dict(id=1, type='tall', row='back', start=1500, width=600)],
+                       features=[dict(type='partition', wall='right', start=1500,
+                                      width=100, height=2700, depth=2200, sill=0)])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        page.locator('#dismiss-hint').click()
+        page.locator('#view3d').click()
+        expect(page.locator('#scene canvas')).to_be_visible()
+        page.locator('[data-camera=front]').click()
+        page.locator('#scene canvas').click()
+        expect(page.locator('#quick-edit')).to_be_hidden()
+        page.locator('.room-details summary').click()
+        page.locator('#room-features button').click()
+        page.locator('#scene canvas').click()
+        expect(page.locator('#quick-edit')).to_be_visible()
+        context.close()
+
     def test_front_view_drags_upper_cabinet_at_camera_height(self):
         context = self.browser.new_context(viewport={'width': 1200, 'height': 900})
         page = self.open_planner(context)

@@ -39,7 +39,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       const d = point.distanceToSquared(ray.ray.origin);
       if (d < distance) {nearest = {...hit,point};distance = d;}
     }
-    return nearest;
+    return nearest?.axis ? nearest : null;
   }
   canvas.addEventListener('pointerdown',(event) => {
     if (pointer && !event.isPrimary && event.pointerType === 'touch') {
@@ -279,7 +279,8 @@ window.createKitchenScene = function (host, onLost, edit) {
       const halfWidth = halfHeight*aspect;
       let radius = camera.position.distanceTo(controls.target);
       // Fit each cabinet corner inside the perspective frustum, above the camera toolbar.
-      for (const {bounds:{min,max}} of hits) {
+      for (const {axis,bounds:{min,max}} of hits) {
+        if (!axis) continue;
         for (const x of [min.x,max.x]) for (const y of [min.y,max.y]) for (const z of [min.z,max.z]) {
           const p = new T.Vector3(x,y,z).sub(controls.target).applyQuaternion(local);
           radius = Math.max(radius,p.z+Math.abs(p.x)/(.91*halfWidth),
@@ -335,6 +336,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       const item = new T.Object3D();
       item.position.set(x,y,z);item.scale.set(w,h,d);p.add(item);
       boxes.push({item,m,cast,root:Object.values(wallGroups).includes(p) ? p : room});
+      return item;
     };
     const slab = (x,y,z,w,h,d,m,cast) => box(room,x+w/2,y+h/2,z+d/2,w,h,d,m,cast);
     function tube(parent,a,b,r,m) {
@@ -356,7 +358,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       function panel(x,y,w,h,inset,thickness,material,root = group) {
         if (w <= 0 || h <= 0) return;
         const perpendicular = inset*sign, along = x+w/2;
-        box(root,(wall === 'right' && root === room ? W : 0)+(side ? perpendicular : along),y+h/2,
+        return box(root,(wall === 'right' && root === room ? W : 0)+(side ? perpendicular : along),y+h/2,
           (wall === 'front' && root === room ? D : 0)+(side ? along : perpendicular),
           side ? thickness : w,h,side ? w : thickness,material,false);
       }
@@ -375,8 +377,10 @@ window.createKitchenScene = function (host, onLost, edit) {
         if (!openings.some(f => f.y === 0 && f.x <= x && f.x+f.w >= cuts[i])) panel(x,.01,w,.09,.018,.026,pale);
       }
       for (const {type,x,y,w,h,d} of items) {
-        if (d) panel(x,y,w,h,d/2,d,type === 'duct' ? pale : paint,room);
-        else if (type === 'window') {
+        if (d) {
+          const obstacle = panel(x,y,w,h,d/2,d,type === 'duct' ? pale : paint,room);
+          hits.push({bounds:new T.Box3().setFromCenterAndSize(obstacle.position,obstacle.scale)});
+        } else if (type === 'window') {
           panel(x,y,w,h,-.045,.024,windowLight);
           for (const edge of [0,(w-.028)/2,w-.028]) panel(x+edge,y,.028,h,-.024,.045,pale);
           for (const edge of [0,h-.028]) panel(x,y+edge,w,.028,-.024,.045,pale);
