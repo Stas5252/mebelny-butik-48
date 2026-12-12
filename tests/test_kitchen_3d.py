@@ -153,6 +153,32 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertGreaterEqual(saved['modules'][0]['start']+300-55,450)
         context.close()
 
+    def test_restore_duct_over_tap_preserves_both_and_warns_until_moved(self):
+        context = self.browser.new_context()
+        page = self.open_planner(context)
+        sink = dict(id=1,type='sink',row='back',start=0,width=600)
+        duct = dict(type='duct',wall='back',start=50,width=400,height=400,depth=300,sill=900)
+        self.load_project(page,[sink],features=[duct])
+        warning = page.locator('#clearance-warning')
+        for _ in range(2):
+            saved = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+            self.assertEqual(saved['features'],[duct])
+            self.assertEqual(saved['modules'],[sink])
+            expect(warning).to_be_visible()
+            page.reload()
+        page.locator('#next-modules').click()
+        page.locator('#module-list button').first.click()
+        page.locator('#quick-size').click()
+        page.locator('#exact-start').fill('205')
+        page.locator('#size-form button').click()
+        expect(warning).to_be_hidden()
+        saved = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(saved['features'],[duct])
+        self.assertGreaterEqual(saved['modules'][0]['start'],205)
+        page.locator('#undo').click()
+        expect(warning).to_be_visible()
+        context.close()
+
     def watch_scene(self,page):
         page.evaluate("""() => {
             const Renderer = THREE.WebGLRenderer;

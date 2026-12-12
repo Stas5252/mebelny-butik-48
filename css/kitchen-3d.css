@@ -75,6 +75,7 @@ button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:
 #plan [data-module]:active{cursor:grabbing}
 .viewport,#plan,#scene,#scene canvas{touch-action:none}
 .onboarding,#wall-guide,#notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 12px;background:#27292df2;color:white;font-size:13px}
+#clearance-warning{padding:6px 12px;color:#522e00;background:#ffe3ad;font-size:13px}
 .onboarding button,#wall-guide button{flex:none;color:var(--accent);background:none;border:0;padding:4px}
 #notice{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;border-radius:6px;pointer-events:none;z-index:2}
 #wall-guide{order:-1;flex-wrap:wrap;gap:4px}

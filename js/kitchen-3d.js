@@ -218,7 +218,7 @@
       return adjacent && !blockingFeatures(s,'lower').some(b => b.x < x+cornerSize && b.x+b.w > x && b.z < cornerSize) ? [{x,z:0}] : [];
     });
   }
-  function gaps(s, module, keepLegacy = false) {
+  function gaps(s, module, {keepLegacy = false, allowOldTap = false} = {}) {
     const row = rows(s)[module.row];
     const kind = category(module);
     if (!row || !validSize(s,module) || (module.row === 'island' && kind !== 'lower') || ((module.row === 'furniture') !== (kind === 'furniture'))) return [];
@@ -261,7 +261,7 @@
       pos = Math.max(pos,m.start+m.width);
     }
     if (row.end-pos >= module.width) ranges.push([pos,row.end-module.width]);
-    if (module.type === 'sink') {
+    if (module.type === 'sink' && !allowOldTap) {
       // The tap and lever occupy only the middle 110 mm, above the counter.
       const side = row.axis === 'z';
       const reverse = module.row === 'right' || module.row === 'island';
@@ -295,7 +295,7 @@
     if (!hood && row && category(module) === 'lower' && desired === module.start && features(s).some(f => f.legacyLow)) {
       const previous = state.modules.find(m => m.id === module.id);
       if (previous && ['type','row','width','start'].every(k => previous[k] === module[k]) &&
-          gaps(s,module,true).some(([a,b]) => desired >= a && desired <= b)) return desired;
+          gaps(s,module,{keepLegacy:true}).some(([a,b]) => desired >= a && desired <= b)) return desired;
     }
     let ranges = gaps(s,module);
     if (hood) {
@@ -379,7 +379,7 @@
           const next = {...s,features:[...s.features,candidate]};
           if (!validFeatures(next)) continue;
           const blocked = (project) => s.modules.filter(m =>
-            !gaps(project,m,true).some(([a,b]) => m.start >= a && m.start <= b));
+            !gaps(project,m,{keepLegacy:true,allowOldTap:true}).some(([a,b]) => m.start >= a && m.start <= b));
           const conflicts = blocked(next);
           if (!conflicts.length) {f = candidate; break;}
           if (candidate.type === 'window' && candidate.sill < worktopHeight &&
@@ -474,8 +474,8 @@
     const desired = from+delta;
     const position = bounds => snap ? snapInGap(rows(state)[m.row],bounds,desired) : clamp(desired,...bounds);
     if (range) return position(range);
-    // Only allow escape from a saved low window, never through another cabinet.
-    const available = gaps(state,m,true).find(containsStart);
+    // Allow escape from a saved conflict, never through another cabinet.
+    const available = gaps(state,m,{keepLegacy:true,allowOldTap:true}).find(containsStart);
     if (!available) return from;
     const clear = ranges.filter(([a,b]) => a >= available[0] && b <= available[1]);
     const exit = delta > 0 ? clear.find(([a]) => a > from) : clear.reverse().find(([,b]) => b < from);
@@ -742,7 +742,7 @@
       edited.sill >= previous.sill && edited.sill+edited.height <= previous.sill+previous.height;
     const list = features(state).map((f,i) => i === index ? edited : f);
     if (list[index]?.type === 'window' && state.modules.some(m =>
-      category(m) === 'lower' && list[index].sill < moduleHeight(m) && !gaps({...state,features:list},m,true).some(([a,b]) => m.start >= a && m.start <= b))) {
+      category(m) === 'lower' && list[index].sill < moduleHeight(m) && !gaps({...state,features:list},m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b))) {
       renderEditor();
       announce('Окно перекрывает нижний модуль.');
       return;
@@ -751,7 +751,7 @@
   }
   function fitsWithoutMovingModules(next) {
     return validFeatures(next) && next.modules.every(m =>
-      gaps(next,m,true).some(([a,z]) => m.start >= a && m.start <= z));
+      gaps(next,m,{keepLegacy:true}).some(([a,z]) => m.start >= a && m.start <= z));
   }
   function addFeature(type = $('feature-type').value) {
     const list = features(state);
@@ -1351,6 +1351,10 @@
     return p;
   }
   const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',basin:'Мойка',tap:'Смеситель',extractor:'Вытяжка',rail:'Рейлинг',total:'Ориентир'};
+  function tapConflict() {
+    return state.modules.some(m => m.type === 'sink' &&
+      !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b));
+  }
   function summary(separateModules = false) {
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
@@ -1367,6 +1371,7 @@
     if (corners.length) modules.push(cornerName+' 600 × 600 мм: '+corners.length+' шт.');
     const wallSpecs = ['left','right'].filter(wall => sideLength(state,wall) !== state.depth)
       .map(wall => wallNames[wall]+': '+sideLength(state,wall)+' мм');
+    if (tapConflict()) wallSpecs.push($('clearance-warning').textContent);
     return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...wallSpecs,...features(state).map(featureDescription),...fit,...modules,'Ориентир: '+money.format(price(corners).total)].join('\n');
   }
   function renderEstimate() {
@@ -1574,6 +1579,7 @@
   }
   function render() {
     stopWall();
+    $('clearance-warning').hidden = !tapConflict();
     drawPlan($('plan'),true);
     renderEditor();
     renderEstimate();
