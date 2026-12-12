@@ -122,6 +122,7 @@
   const own = (obj, name) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(obj, name);
   const baseDepth = 600;
   const islandOverhang = 250;
+  const islandLip = 20;
   function rows(s) {
     const result = {back:{x:0,z:0,axis:'x',start:s.layout === 'corner' || s.layout === 'u' ? 600 : 0,end:s.width - (s.layout === 'u' ? 600 : 0)}};
     if (s.layout === 'corner' || s.layout === 'u') result.left = {x:0,z:0,axis:'z',start:600,end:sideLength(s,'left')};
@@ -143,7 +144,7 @@
     const row = rows(s).island;
     const start = Math.min(...modules.map(m => m.start));
     const end = Math.max(...modules.map(m => m.start+m.width));
-    return {x:row.x+start-20,z:row.z-20,w:end-start+40,d:baseDepth+islandOverhang+20};
+    return {x:row.x+start-islandLip,z:row.z-islandLip,w:end-start+2*islandLip,d:baseDepth+islandOverhang+islandLip};
   }
   const overlap = (a,b) => a === b || a === 'tall' || b === 'tall';
   const upperColor = (finish) => finish['upper-facade'] === 'same' ? finish.color : finish['upper-facade'];
@@ -173,9 +174,21 @@
        (category(m) === 'furniture' && kind !== 'upper') ||
        (module.type === 'cornerUpper' && ['upper','tall'].includes(category(m))) ||
        (m.type === 'cornerUpper' && ['upper','tall'].includes(kind))));
-    for (const b of [...blockingFeatures(s,kind),...crossRow.map(m => box(s,m,moduleDepth(m)+(m.row === 'island' ? islandOverhang : 0)))]) {
-      if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z) occupied.push({start:b.x-row.x,width:b.w});
-      if (row.axis === 'z' && b.x < footprint.x+footprint.w && b.x+b.w > footprint.x) occupied.push({start:b.z-row.z,width:b.d});
+    const obstacles = [...blockingFeatures(s,kind),...crossRow.filter(m => m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
+    const top = islandTop(s);
+    if (kind === 'furniture' && top) obstacles.push(top);
+    const occupy = (start,end) => occupied.push({start:Math.floor(start),width:Math.ceil(end)-Math.floor(start)});
+    for (const b of obstacles) {
+      if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z && module.row !== 'island') occupy(b.x-row.x,b.x+b.w-row.x);
+      if (row.axis === 'z' && b.x < footprint.x+footprint.w && b.x+b.w > footprint.x) occupy(b.z-row.z,b.z+b.d-row.z);
+    }
+    if (module.row === 'island') {
+      const other = islandTop({...s,modules:s.modules.filter(m => m.id !== module.id)});
+      for (const b of obstacles) {
+        if (b.z >= footprint.z+footprint.d || b.z+b.d <= footprint.z-islandLip) continue;
+        occupy(other && other.x >= b.x+b.w ? 0 : b.x-row.x-islandLip,
+          other && other.x+other.w <= b.x ? row.end : b.x+b.w-row.x+islandLip);
+      }
     }
     if (module.type === 'cornerUpper') {
       return [0,...(s.layout === 'u' ? [s.width-module.width] : [])]
@@ -228,11 +241,17 @@
       const value = raw.finish?.[k];
       s.finish[k] = own(options,value) ? value : k === 'upper-facade' ? 'same' : initial.finish[k];
     }
+    const ids = new Set(), furniture = [];
     for (const m of raw.modules) {
-      if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || s.modules.some((item) => item.id === m.id) ||
-          !own(catalog,m.type) || !own(rows(s),m.row) || !catalog[m.type][2].includes(m.width) ||
-          !Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
-      s.modules.push({id:m.id,type:m.type,row:m.row,start:m.start,width:m.width});
+      if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || ids.has(m.id) ||
+          !own(catalog,m.type) || !own(rows(s),m.row) || !catalog[m.type][2].includes(m.width)) return null;
+      ids.add(m.id);
+      const item = {id:m.id,type:m.type,row:m.row,start:m.start,width:m.width};
+      if (m.row === 'furniture' && category(m) === 'furniture' && Number.isFinite(m.start)) furniture.push(item);
+      else {
+        if (!Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
+        s.modules.push(item);
+      }
     }
     const defaults = automaticFeatures(s);
     const legacy = legacyFeatures(s);
@@ -255,6 +274,13 @@
         s.features.push({type,wall,start,width,height,sill,depth,...(automatic || f.automatic !== undefined ? {automatic} : {})});
       }
     }
+    for (const item of furniture) {
+      const start = Number.isInteger(item.start) && gaps(s,item).some(([a,b]) => item.start >= a && item.start <= b)
+        ? item.start : locate(s,item,item.start);
+      if (start !== null) s.modules.push({...item,start});
+    }
+    const restored = new Map(s.modules.map(m => [m.id,m]));
+    s.modules = raw.modules.flatMap(m => restored.has(m.id) ? [restored.get(m.id)] : []);
     return s;
   }
   function shareCode(value) {
