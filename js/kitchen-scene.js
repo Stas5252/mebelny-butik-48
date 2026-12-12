@@ -27,13 +27,17 @@ window.createKitchenScene = function (host, onLost, edit) {
   canvas.addEventListener('click',(event) => {
     if (!pick(event)) edit.deselect();
   });
-  function pick(event) {
+  function pointerRay(event) {
     const rect = canvas.getBoundingClientRect();
     camera.updateMatrixWorld();
     ray.setFromCamera(new T.Vector2((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2),camera);
+    return ray.ray;
+  }
+  function pick(event) {
+    const line = pointerRay(event);
     let nearest, distance = Infinity;
     for (const hit of hits) {
-      const point = ray.ray.intersectBox(hit.bounds,new T.Vector3());
+      const point = line.intersectBox(hit.bounds,new T.Vector3());
       if (!point) continue;
       const d = point.distanceToSquared(ray.ray.origin);
       if (d < distance) {nearest = {...hit,point};distance = d;}
@@ -51,27 +55,28 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (!event.isPrimary || event.button !== 0 || pointer) return;
     const hit = pick(event);
     if (!hit) return;
-    const rect = canvas.getBoundingClientRect();
-    const project = (p) => p.project(camera).multiply(new T.Vector3(rect.width/2,-rect.height/2,0));
-    const axis = project(hit.point.clone().add(hit.axis)).sub(project(hit.point.clone()));
-    pointer = {id:event.pointerId,x:event.clientX,y:event.clientY,axis,direction:hit.axis,offset:0};
+    const plane = new T.Plane(new T.Vector3(0,1,0),-hit.point.y);
+    pointer = {id:event.pointerId,x:event.clientX,y:event.clientY,plane,origin:hit.point,direction:hit.axis,offset:0};
     controls.enabled = false;
     canvas.setPointerCapture(event.pointerId);
     event.stopImmediatePropagation();
     edit.start(hit.id);
   },true);
-  canvas.addEventListener('pointermove',(event) => {
+  function movePointer(event) {
     if (pointer?.id !== event.pointerId) return;
-    const delta = new T.Vector3(event.clientX-pointer.x,event.clientY-pointer.y,0);
-    if (delta.length() < 6 && !pointer.moved) return;
-    const length = pointer.axis.lengthSq();
-    if (length < 64) return;
+    if (!pointer.moved && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y) < 6) return;
+    const line = pointerRay(event);
+    if (Math.abs(line.direction.y) < .015) return;
+    const point = line.intersectPlane(pointer.plane,new T.Vector3());
+    if (!point) return;
     pointer.moved = true;
-    pointer.offset = edit.move(delta.dot(pointer.axis)/length*1000);
+    pointer.offset = edit.move(point.sub(pointer.origin).dot(pointer.direction)*1000);
     positionOutline();
-  });
+  }
+  canvas.addEventListener('pointermove',movePointer);
   for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,(event) => {
     if (pointer?.id !== event.pointerId) return;
+    if (name === 'pointerup') movePointer(event);
     pointer = null;
     controls.enabled = true;
     edit.end(name === 'pointerup');
