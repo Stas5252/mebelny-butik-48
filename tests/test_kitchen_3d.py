@@ -104,6 +104,35 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#plan')).to_be_visible()
         expect(page.locator('#plan-tip')).to_contain_text('3D готово')
 
+    def test_slow_explicit_3d_retry_respects_subsequent_plan_edits(self):
+        for edit in (False,True):
+            with self.subTest(edit=edit):
+                context = self.browser.new_context()
+                self.addCleanup(context.close)
+                page = self.guarded_page(context)
+                page.clock.install()
+                engine = '**/js/three.min.js'
+                page.route(engine,lambda route: route.abort())
+                page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
+                expect(page.locator('#retry-scene')).to_be_visible()
+                page.unroute(engine)
+                pending = []
+                page.route(engine,pending.append)
+                with page.expect_request(engine):
+                    page.locator('#retry-scene').click()
+                page.clock.fast_forward(8100)
+                if edit:
+                    page.locator('[data-tab=room]').click()
+                    page.locator('[data-layout=island]').click()
+                for route in pending:
+                    route.continue_()
+                expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
+                if edit:
+                    expect(page.locator('#plan')).to_be_visible()
+                    expect(page.locator('#plan [data-island-worktop]')).to_have_count(1)
+                else:
+                    expect(page.locator('#scene canvas')).to_be_visible()
+
     def test_failed_engine_keeps_plan_and_print_available(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)

@@ -1604,19 +1604,21 @@
     scripts.set(id,loading);
     return loading;
   }
-  async function start3d(firstVisit) {
-    let open = firstVisit;
+  async function start3d({open,retry = false}) {
     const stayOnPlan = () => { open = false; };
     $('retry-scene').hidden = true;
     $('scene-loading').hidden = false;
     $('scene-loading').textContent = 'Загружаем 3D. План уже можно редактировать.';
     $('view3d').title = 'Загружаем 3D';
     const slow = setTimeout(() => {
-      stayOnPlan();
-      $('scene-loading').textContent = '3D ещё загружается. Продолжайте на плане и включите 3D, когда кнопка станет доступна.';
+      if (!retry) stayOnPlan();
+      $('scene-loading').textContent = open ?
+        '3D ещё загружается. Если продолжите работу на плане, он останется открытым.' :
+        '3D ещё загружается. Продолжайте на плане и включите 3D, когда кнопка станет доступна.';
     },8000);
     document.addEventListener('pointerdown',stayOnPlan,true);
     document.addEventListener('keydown',stayOnPlan,true);
+    window.addEventListener('hashchange',stayOnPlan);
     try {
       await Promise.all([
         loadScript('three-script',() => window.THREE?.WebGLRenderer)
@@ -1635,6 +1637,7 @@
       $('scene-loading').hidden = true;
       document.removeEventListener('pointerdown',stayOnPlan,true);
       document.removeEventListener('keydown',stayOnPlan,true);
+      window.removeEventListener('hashchange',stayOnPlan);
     }
   }
   function make3d() {
@@ -2249,7 +2252,7 @@
     $('view3d').addEventListener('click',() => setView('3d'));
     $('retry-scene').addEventListener('click',() => {
       $('onboarding').hidden = false;
-      start3d(true);
+      start3d({open:true,retry:true});
     });
     for (const b of $('zoom').children) b.onclick = () => view?.moveCamera(b.dataset.zoom);
     $('fullscreen').addEventListener('click',async () => {
@@ -2313,7 +2316,7 @@
         image.src = image.dataset.src || $(image.id.replace('material-','photo-')).href;
       }
     });
-    start3d(firstVisit);
+    start3d({open:firstVisit});
     $('lead-form').addEventListener('submit',event => event.preventDefault());
     $('retry-settings').onclick = loadSettings;
     loadSettings();
