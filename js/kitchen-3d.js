@@ -1879,12 +1879,17 @@
     return state.modules.some(m => m.type === 'sink' &&
       !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b));
   }
+  function sampleCode(project) {
+    const modules = project.modules.map(m => m.shelves != null && m.shelves === standardShelves(m)
+      ? {...m,shelves:undefined} : m);
+    return projectCode({...project,modules});
+  }
   function sampleReference() {
     const sample = samples[state.sample];
     if (!sample) return null;
     const original = sampleProject(state.sample);
     return {
-      unchanged:projectCode() === projectCode(original),
+      unchanged:sampleCode(state) === sampleCode(original),
       name:`${sampleGroups[sample.group]} · ${tiers[sample.tier]} · ${mm.format(original.width)} мм`,
       spec:sample.spec,
       price:'от '+money.format(sample.from)
