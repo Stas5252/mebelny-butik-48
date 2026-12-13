@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio16">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio18">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio17"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio18"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio15">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio18">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -137,6 +137,7 @@
       <aside class="editor" id="editor" aria-label="Параметры кухни">
         <div class="editor-head"><p class="eyebrow">Настройки проекта</p><button type="button" id="close-editor" aria-label="Закрыть настройки">✕</button></div>
         <div id="editor-tabs" class="segmented" role="group" aria-label="Шаги конструктора">
+          <button type="button" data-icon="folder" data-samples aria-haspopup="dialog">Кухни с ценами</button>
           <button type="button" data-icon="room" data-tab="room" aria-pressed="true">Помещение</button>
           <div data-menu="room">
             <button data-target="room-width">Размеры</button>
@@ -175,6 +176,7 @@
         <div class="inspector" id="inspector">
         <button type="button" id="fold" title="Свернуть панель" aria-label="Свернуть панель">×</button>
         <section id="room" class="panel" aria-labelledby="room-title">
+          <button type="button" class="wide primary" data-samples aria-haspopup="dialog">Кухни с ценами</button>
           <h2 id="room-title">Размеры кухни, мм</h2>
           <div class="fields room-fields">
             <label>Ширина<input id="room-width" type="number" inputmode="numeric" min="1800" max="9000" step="50"></label>
@@ -280,6 +282,15 @@
         <p class="editor-message" id="editor-message" role="status"></p>
         </div>
       </aside>
+      <dialog id="samples" aria-labelledby="samples-title" aria-describedby="samples-note">
+        <header>
+          <h2 id="samples-title">Кухни с ценами</h2>
+          <button id="close-samples" type="button" aria-label="Закрыть выбор кухни">×</button>
+        </header>
+        <p id="samples-note">Выберите образец салона. Размеры взяты с чертежей, 3D-модели упрощены. После правок стоимость рассчитывается отдельно.</p>
+        <div id="sample-list"></div>
+        <p>Цены за мебель без техники, мойки, доставки и монтажа. <a href="./#calc" target="_blank" rel="noopener">Фото и чертежи на сайте ↗</a></p>
+      </dialog>
       <dialog id="opening-check" aria-labelledby="check-title" aria-describedby="check-note">
         <div class="check-header">
           <h2 id="check-title">Открывание фасадов</h2>
@@ -305,9 +316,10 @@
       <div class="receipt">
         <a href="#studio" class="back-to-studio">↑ К конструктору</a>
         <p class="eyebrow">Ваш проект</p><h2 id="estimate-title">Предварительный расчёт</h2>
+        <button type="button" data-samples aria-haspopup="dialog">Кухни с ценами</button>
         <div id="estimate-body"></div>
         <button type="button" class="wide" data-openings>Проверить открывание</button>
-        <p class="note">Это ориентир за мебель. Техника, доставка и монтаж не включены. Точную смету подготовим после замера и согласования материалов.</p>
+        <p class="note">Это ориентир за мебель. Техника, мойка, доставка и монтаж не включены. Точную смету подготовим после замера и согласования материалов.</p>
         <div class="actions" aria-label="Сохранение проекта">
           <button type="button" data-action="empty">Новая кухня</button>
           <button type="button" data-action="demo">Открыть пример</button>

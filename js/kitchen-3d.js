@@ -69,8 +69,9 @@
     oven: ['Тумба под плиту / духовку', 'lower', [450,600,900], 600, 14800, 'Д'],
     dishwasher: ['Ниша под посудомойку', 'lower', [450,600], 600, 8200, 'П'],
     cabinet: ['Навесной шкаф', 'upper', [300,400,450,500,600,800,900], 600, 11900, 'Н'],
-    hood: ['Шкаф под вытяжку', 'upper', [500,600,900], 600, 11000, 'В'],
+    hood: ['Шкаф под вытяжку', 'upper', [500,600,700,800,900], 600, 11000, 'В'],
     fridge: ['Пенал под холодильник', 'tall', [600,700,900], 600, 26400, 'Х'],
+    freeFridge: ['Отдельный холодильник', 'tall', [600], 600, 0, 'ХО'],
     tall: ['Высокий пенал', 'tall', [300,400,450,500,600,800], 600, 28400, 'ПН'],
     bottle: ['Бутылочница','lower',[150,200,300],200,9500,'Б'],
     drying: ['Шкаф с сушкой','upper',[450,500,600,800],600,14800,'С'],
@@ -102,7 +103,7 @@
   const colors = {linen:['Лён','#eadbba'], oak:['Дуб','#ae8056'], sage:['Шалфей','#82927c'], graphite:['Графит','#4b4a47'], ivory:['Молочный','#f2eee3'], blue:['Синий','#536d81'], walnut:['Орех','#866045'], ash:['Светлый ясень','#c5ae88'], concrete:['Бетон','#a8a5a0'], marble:['Белый мрамор','#ece9e4']};
   const finishes = {
     profile:{plain:['Гладкие',0],frame:['Рамочные',3200],reed:['Рейка',4100]},
-    facade:{laminate:['ЛДСП', 0], film:['МДФ плёнка', 4600], enamel:['МДФ эмаль', 8500]},
+    facade:{laminate:['ЛДСП', 0], film:['МДФ плёнка', 4600], enamel:['МДФ эмаль', 8500], plastic:['Пластик',4600]},
     'upper-facade':{same:['Как нижние'],...colors},
     worktop:{laminate:['Пластик HPL', 4300, '#5d4f42'], compact:['Компакт-плита', 9600, '#343436'], stone:['Искусственный камень', 16300, '#ddd7c9'], wood:['Дуб',9600,'#e5c998']},
     handles:{bar:['Накладные', 550, '#9e7542'], black:['Чёрные', 760, '#272322'], gola:['Профиль Gola', 1280, '#756e65'], push:['Push-to-open',0,'#272322']},
@@ -114,7 +115,7 @@
     cornice:{none:['Без карниза'],trim:['В цвет фасадов']},
     basin:{steel:['Стальная'],black:['Чёрная композитная']},
     tap:{steel:['Хром, дуга'],black:['Чёрный, Г-образный']},
-    extractor:{builtIn:['Встроенная'],chimney:['Каминная']},
+    extractor:{builtIn:['Встроенная'],chimney:['Каминная'],angled:['Наклонная']},
     rail:{none:['Без рейлинга'],steel:['Рейлинг под шкафами']}
   };
   const key = 'mb48-kitchen-project-v1';
@@ -154,9 +155,12 @@
   }
   const canIsland = (s) => s.width >= 2400 && s.depth >= 2700;
   const category = (module) => catalog[module.type][1];
+  const standalone = (m,finish) => m.type === 'freeFridge' || (m.type === 'hood' && finish.extractor !== 'builtIn');
+  const moduleName = (m,finish) => m.type === 'hood' && standalone(m,finish)
+    ? finishes.extractor[finish.extractor][0]+' вытяжка' : catalog[m.type][0];
   const standardDepth = (module) => module.type === 'table' ? 750 : module.type === 'stool' ? 475 :
     module.type === 'cornerUpper' ? 600 : category(module) === 'upper' ? 340 : baseDepth;
-  const standardHeight = m => ({lower:worktopHeight,upper:720,tall:2176,furniture:750})[category(m)];
+  const standardHeight = m => m.type === 'freeFridge' ? 2000 : ({lower:worktopHeight,upper:720,tall:2176,furniture:750})[category(m)];
   const moduleDepth = m => m.depth ?? standardDepth(m);
   const moduleHeight = m => m.height ?? standardHeight(m);
   const shelfDefaults = {base:1,cabinet:2,shelves:2,tall:5,openBase:1,openTall:5,glassUpper:2,glassTall:5,glassBase:1};
@@ -165,8 +169,7 @@
   function solidFrontArea(m,finish) {
     const kind = category(m);
     if (kind === 'furniture' || openTypes.has(m.type) || m.type.startsWith('glass') ||
-        ['drying','bar','radius','wine'].includes(m.type) ||
-        (m.type === 'hood' && finish.extractor === 'chimney')) return 0;
+        ['drying','bar','radius','wine'].includes(m.type) || standalone(m,finish)) return 0;
     const height = moduleHeight(m)-({lower:141,upper:0,tall:103})[kind];
     const cut = {oven:619,ovenOnly:619,ovenTower:610,duoTower:1000,niche:633,microwave:404,appliance:404}[m.type] || 0;
     return m.width*(height-cut)/1e6;
@@ -194,6 +197,7 @@
     const fixed = n => [n,n];
     const limits = {width:custom ? [widths[0],widths.at(-1)] : fixed(m.width),
       height:fixed(standardHeight(m)),depth:fixed(standardDepth(m))};
+    if (m.type === 'hood') limits.height = [720,Math.min(1080,s.height-1455)];
     if (!custom || m.row === 'island') return limits;
     if (kind === 'upper') {
       limits.height = [300,Math.min(1200,s.height-1455)];
@@ -328,6 +332,100 @@
     }
     return best;
   }
+  const sampleGroups = ['Отдельный холодильник и наклонная вытяжка','Встроенный холодильник и вытяжка'];
+  const tiers = ['Стандарт','Комфорт','Премиум'];
+  const samples = {
+    soloStandard:{
+      group:0,tier:0,from:98000,spec:'ЛДСП Egger · постформинг 38 мм',
+      finish:{color:'ivory','upper-facade':'oak',facade:'laminate',lighting:'none'},
+      base:[['freeFridge',600],['base',600],['oven',600],['dishwasher',450],['sink',600]],
+      upper:[['cabinet',600],['hood',600],['cabinet',525],['cabinet',525]]
+    },
+    soloComfort:{
+      group:0,tier:1,from:138000,spec:'МДФ софт-тач · доводчики',
+      finish:{color:'graphite',facade:'film',handles:'black',basin:'black',tap:'black'},
+      base:[['freeFridge',600],['oven',600],['drawers',600],['dishwasher',450],['sink',450]],
+      upper:[['hood',600],['cabinet',750],['cabinet',750]]
+    },
+    soloPremium:{
+      group:0,tier:2,from:177000,spec:'Пластик Eterno · компакт 12 мм',
+      finish:{color:'graphite',facade:'plastic',worktop:'compact',handles:'gola',plinth:'black'},
+      base:[['freeFridge',600],['duoTower',600],['hob',900],['dishwasher',600],['sink',600],['bottle',300]],
+      upper:[['hood',900],['cabinet',750,1080],['cabinet',750,1080]]
+    },
+    builtStandard:{
+      group:1,tier:0,from:120000,spec:'ЛДСП Egger · пеналы',
+      finish:{color:'ivory','upper-facade':'oak',facade:'laminate',lighting:'none'},
+      base:[['duoTower',600],['fridge',600],['dishwasher',600],['sink',600],['hob',800]],
+      upper:[['cabinet',600],['cabinet',600],['hood',800]]
+    },
+    builtComfort:{
+      group:1,tier:1,from:223000,spec:'МДФ софт-тач · пенал',
+      finish:{color:'graphite',facade:'film',handles:'gola',plinth:'black',basin:'black',tap:'black'},
+      base:[['fridge',600],['oven',600],['drawers',600],['dishwasher',450],['sink',450]],
+      upper:[['hood',600],['cabinet',750],['cabinet',750]]
+    },
+    builtPremium:{
+      group:1,tier:2,from:284000,spec:'Эмаль RAL · фурнитура Blum',
+      finish:{color:'graphite','upper-facade':'oak',facade:'enamel',worktop:'compact',handles:'gola',plinth:'black'},
+      base:[['fridge',600],['duoTower',600],['sink',800],['hob',800],['drawers',800]],
+      upper:[['cabinet',800,1080],['hood',800,1080],['cabinet',800,1080]]
+    }
+  };
+  const sampleProjects = new Map();
+  function sampleProject(id) {
+    if (sampleProjects.has(id)) return sampleProjects.get(id);
+    const sample = samples[id];
+    const modules = [];
+    function addRun(run,start) {
+      for (const [type,width,height] of run) {
+        modules.push({id:modules.length+1,type,width,start,row:'back',height});
+        start += width;
+      }
+      return start;
+    }
+    const width = addRun(sample.base,0);
+    addRun(sample.upper,modules.find(m => category(m) === 'lower').start);
+    const finish = {...initial.finish,'upper-facade':'same',worktop:'laminate',
+      extractor:sample.group ? 'builtIn' : 'angled',...sample.finish};
+    const project = restore({...initial,layout:'line',sample:id,width,modules,finish,features:[]});
+    sampleProjects.set(id,project);
+    return project;
+  }
+  function installSamples() {
+    const dialog = $('samples');
+    $('close-samples').onclick = () => dialog.close();
+    for (const trigger of document.querySelectorAll('[data-samples]')) trigger.onclick = () => {
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    };
+    for (const [group,title] of sampleGroups.entries()) {
+      const section = element('section');
+      section.append(element('h3',title));
+      for (const [id,sample] of Object.entries(samples)) {
+        if (sample.group !== group) continue;
+        const project = sampleProject(id);
+        const card = button('',{'data-sample':id},() => {
+          if (!confirm('Заменить текущую кухню образцом «'+tiers[sample.tier]+'»? Действие можно отменить.')) return;
+          dialog.close();
+          selected = null;
+          addWall = 'back';
+          closeEditor(true);
+          setTab('room');
+          commit(copy(project),state,true);
+          $('studio').scrollIntoView();
+        });
+        const photo = element('span','',{class:'sample-photo'});
+        photo.style.backgroundPosition = `${sample.tier*50}% ${group*100}%`;
+        const info = element('span','',{class:'sample-info'});
+        info.append(element('b',tiers[sample.tier]+' · '+mm.format(project.width)+' мм'),
+          element('small',sample.spec),element('strong','от '+money.format(sample.from)));
+        card.append(photo,info);
+        section.append(card);
+      }
+      $('sample-list').append(section);
+    }
+  }
   function restore(raw) {
     const legacy = raw?.layout === 'island' && raw.legacyIslandTop === true;
     const restored = restoreProject(raw,legacy);
@@ -349,6 +447,7 @@
   function restoreProject(raw,legacyIslandTop) {
     if (!raw || !own(layouts,raw.layout) || !Array.isArray(raw.modules) || raw.modules.length > 48) return null;
     const s = {layout:raw.layout,finish:{},modules:[],features:[]};
+    if (own(samples,raw.sample)) s.sample = raw.sample;
     if (legacyIslandTop) s.legacyIslandTop = true;
     for (const [k,[min,max]] of Object.entries(constraints)) {
       if (!Number.isInteger(raw[k]) || raw[k] < min || raw[k] > max) return null;
@@ -436,12 +535,12 @@
   function decodeProject(code) {
     const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
     if (!Array.isArray(value)) return restore(value);
-    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop] = value;
+    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample] = value;
     const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
     }) : []) : modules;
-    return restore({layout,width,depth,height,finish,legacyIslandTop,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
+    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
@@ -465,6 +564,7 @@
       const imported = code.length < projectCodeLimit && decodeProject(code);
       if (imported) {
         if (previous) {
+          $('samples').close();
           $('opening-check').close();
           closeEditor(true);
           selected = drag = null;
@@ -531,7 +631,8 @@
     list.replaceChildren();
     for (const {code,time,project} of recentProjects()) {
       if (code === currentCode) continue;
-      const title = `${layouts[project.layout]} · ${project.width} × ${project.depth} мм · модулей: ${project.modules.length}`;
+      const tier = project.sample ? tiers[samples[project.sample].tier]+' · ' : '';
+      const title = `${tier}${layouts[project.layout]} · ${project.width} × ${project.depth} мм · модулей: ${project.modules.length}`;
       const item = button(title,{},() => {
         selected = null;
         closeEditor(true);
@@ -936,7 +1037,7 @@
       input.nextElementSibling.textContent = (min === max ? min : `${min}–${max}`)+' мм';
     }
     $('size-form').querySelector('button').disabled = Object.values(limits).every(([a,b]) => a === b);
-    $('size-note').textContent = !customTypes.has(m.type) ? 'Для этой модели доступны только типовые размеры.' :
+    $('size-note').textContent = !customTypes.has(m.type) && m.type !== 'hood' ? 'Для этой модели доступны только типовые размеры.' :
       m.row === 'island' ? 'Высота и глубина заданы общей столешницей острова.' :
       category(m) === 'lower' ? 'Высота со столешницей. Соседние тумбы не изменятся.' :
       category(m) === 'upper' ? 'Нижний край шкафа — 1455 мм от пола.' : 'Высота с цоколем.';
@@ -965,7 +1066,7 @@
     commit(next);
     notify('Размеры применены');
   }
-  function renderEditor() {
+  function renderEditor(ref = sampleReference()) {
     for (const k of Object.keys(constraints)) $('room-'+k).value = state[k];
     $('layouts').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed',String(b.dataset.layout === state.layout)));
     const allowed = Object.keys(rows(state)).filter(row => row !== 'furniture');
@@ -983,12 +1084,12 @@
     $('focus-module').hidden = !m;
     if (m) {
       const item = catalog[m.type];
-      $('quick-name').textContent = item[0]+' · '+m.width+' мм';
+      $('quick-name').textContent = moduleName(m,state.finish)+' · '+m.width+' мм';
       $('quick-dimensions').textContent = `${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм`;
       $('quick-less').disabled = m.width === item[2][0];
       $('quick-more').disabled = m.width === item[2].at(-1);
-      options($('quick-type'),Object.entries(catalog).filter(([,entry]) => entry[1] === item[1]).map(([id,entry]) => [id,entry[0]]),m.type);
-      $('selected-name').textContent = catalog[m.type][0]+' · '+(m.start-rows(state)[m.row].start)+' мм от начала ряда';
+      options($('quick-type'),Object.entries(catalog).filter(([,entry]) => entry[1] === item[1]).map(([id]) => [id,moduleName({type:id},state.finish)]),m.type);
+      $('selected-name').textContent = moduleName(m,state.finish)+' · '+(m.start-rows(state)[m.row].start)+' мм от начала ряда';
       const widths = [...new Set([...item[2],m.width])].sort((a,b) => a-b);
       options($('module-width'),widths.map((n) => [n,n+' мм']),m.width);
       renderSizes(m);
@@ -1000,7 +1101,7 @@
         $('storage-grid').style.gridTemplateColumns = `repeat(${m.divider ? 2 : 1},1fr)`;
         $('storage-grid').replaceChildren(...Array.from({length:(shelfCount(m)+1)*(m.divider ? 2 : 1)},() => element('span')));
         const delta = storagePrice(m);
-        $('storage-cost').textContent = 'Модуль: '+money.format(modulePrice(m))+
+        $('storage-cost').textContent = ref?.unchanged ? 'Входит в цену образца' : 'Модуль: '+money.format(modulePrice(m))+
           (delta ? ` (${delta>0 ? '+' : ''}${money.format(delta)} к стандарту)` : '');
         $('reset-storage').hidden = m.shelves == null && !m.divider;
       }
@@ -1008,8 +1109,12 @@
         allowed.filter(r => r !== 'island' || category(m) === 'lower');
       options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
     }
-    $('module-list').replaceChildren(...state.modules.map((item) => button(catalog[item.type][0]+' · '+item.width+' мм · '+money.format(modulePrice(item)),
-      {'aria-pressed':String(item.id === selected)},() => select(item.id,false))));
+    $('module-list').replaceChildren(...state.modules.map(item => {
+      const cost = standalone(item,state.finish) ? ' · техника не учтена' :
+        ref?.unchanged ? '' : ' · '+money.format(modulePrice(item));
+      return button(moduleName(item,state.finish)+' · '+item.width+' мм'+cost,
+        {'aria-pressed':String(item.id === selected)},() => select(item.id,false));
+    }));
     for (const k of Object.keys(finishes)) if (k !== 'profile') $(k).value = state.finish[k];
     for (const b of $('profile').children) b.setAttribute('aria-pressed',String(b.dataset.profile === state.finish.profile));
     $('colors').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed',String(b.dataset.color === state.finish.color)));
@@ -1017,15 +1122,15 @@
   function renderCatalog() {
     const filter = $('category').value;
     const query = $('search').value.trim().toLowerCase();
-    const groups = {shelves:[...openTypes,'radius','wine','glassUpper','glassTall','glassBase'],equipment:['oven','dishwasher','hood','fridge','appliance','microwave','hob','ovenOnly','ovenTower','duoTower']};
+    const groups = {shelves:[...openTypes,'radius','wine','glassUpper','glassTall','glassBase'],equipment:['oven','dishwasher','hood','fridge','freeFridge','appliance','microwave','hob','ovenOnly','ovenTower','duoTower']};
     const matches = Object.entries(catalog).filter(([type,item]) => query ?
-      item[0].toLowerCase().includes(query) : filter === 'all' || item[1] === filter || groups[filter]?.includes(type));
+      moduleName({type},state.finish).toLowerCase().includes(query) : filter === 'all' || item[1] === filter || groups[filter]?.includes(type));
     for (const b of $('editor-tabs').querySelectorAll('[data-kind]')) {
       b.setAttribute('aria-pressed',String(!query && b.dataset.kind === filter));
     }
     $('add-wall').disabled = filter === 'furniture' && !query;
     $('catalog').replaceChildren(...matches.map(([type,item]) => {
-      const b = button(item[0],{'data-add':type},() => add(type));
+      const b = button(moduleName({type},state.finish),{'data-add':type},() => add(type));
       b.prepend(moduleIcon(type,item[1]));
       b.title = item[2].join(' / ')+' мм';
       b.append(element('small',item[3]+' мм'));
@@ -1095,6 +1200,10 @@
         rect(left,top,11,6,'#251f1c');
         if ((i+j)%3) ellipse(left+5.5,top+3,2.5,2.5,'#ac7655');
       }
+    } else if (type === 'freeFridge') {
+      rect(x,y,w,h,metal);
+      rect(x,y+h*.67,w,2,ink);
+      rect(x+4,y+18,2,21,ink);
     } else if (type === 'ovenTower' || type === 'duoTower') {
       rect(x+1,39,w-2,21,ink);
       rect(x+1,39,w-2,4,metal);
@@ -1221,11 +1330,11 @@
     );
     const checks = [];
     for (const m of s.modules) {
-      const kind = category(m), w = m.width, name = catalog[m.type][0];
+      const kind = category(m), w = m.width, name = moduleName(m,s.finish);
       const low = kind === 'upper' ? 1455 : kind === 'furniture' ? 0 : 103;
       const high = (kind === 'upper' ? low : 0)+moduleHeight(m);
       bodies.push({...box(s,m,moduleDepth(m)),id:m.id,name,low,high});
-      if (kind === 'furniture') continue;
+      if (kind === 'furniture' || standalone(m,s.finish)) continue;
       const frame = frontFrame(s,m);
       const drawer = sliding.has(m.type);
       const split = hinged.has(m.type) && w >= 600 && !['cornerUpper','niche'].includes(m.type);
@@ -1739,8 +1848,7 @@
     const top = islandTop(state);
     const worktopRate = finishes.worktop[state.finish.worktop][1];
     function addFinishes(width,kind,type,sharedTop = false,m) {
-      const hasFront = !openTypes.has(type) && !['drying','bar','radius'].includes(type) &&
-        !(type === 'hood' && state.finish.extractor === 'chimney');
+      const hasFront = !openTypes.has(type) && !['drying','bar','radius'].includes(type);
       if (hasFront) p.facades += Math.round(width*finishes.facade[state.finish.facade][1]*(m ? moduleHeight(m)/standardHeight(m) : 1));
       if (kind === 'lower' && !sharedTop) p.worktop += Math.round(width*worktopRate*(m ? moduleDepth(m)/baseDepth : 1));
       if (kind !== 'upper' && type !== 'bar') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
@@ -1751,12 +1859,12 @@
     }
     for (const m of state.modules) {
       const width = m.width/1000;
+      if (standalone(m,state.finish)) continue;
       p.modules += modulePrice(m);
       p.profile += Math.round(solidFrontArea(m,state.finish)*finishes.profile[state.finish.profile][1]);
       if (category(m) === 'furniture') continue;
       addFinishes(width,category(m),m.type,top && m.row === 'island',m);
-      const count = openTypes.has(m.type) || ['drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ||
-        (m.type === 'hood' && state.finish.extractor === 'chimney') ? 0 :
+      const count = openTypes.has(m.type) || ['drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ? 0 :
         m.type === 'drawers4' ? 4 : ['drawers2','niche','lift'].includes(m.type) ? 2 : m.type === 'cornerUpper' ? 1 :
         m.type === 'drawers' ? 3 : m.type === 'fridge' || (m.width >= 600 && !['dishwasher','hood'].includes(m.type)) ? 2 : 1;
       p.handles += finishes.handles[state.finish.handles][1]*count;
@@ -1770,6 +1878,17 @@
     return state.modules.some(m => m.type === 'sink' &&
       !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b));
   }
+  function sampleReference() {
+    const sample = samples[state.sample];
+    if (!sample) return null;
+    const original = sampleProject(state.sample);
+    return {
+      unchanged:projectCode() === projectCode(original),
+      name:`${sampleGroups[sample.group]} · ${tiers[sample.tier]} · ${mm.format(original.width)} мм`,
+      spec:sample.spec,
+      price:'от '+money.format(sample.from)
+    };
+  }
   function summary(separateModules = false) {
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
@@ -1778,7 +1897,7 @@
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
-        `${catalog[m.type][0]} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`+
+        `${moduleName(m,state.finish)} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`+
         (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) :
           ['wineBase','wineUpper'].includes(m.type) ? ` · мест для бутылок: ${wineColumns(m)*6}` : ''));
       if (!parts.length) return [];
@@ -1789,9 +1908,13 @@
     const wallSpecs = ['left','right'].filter(wall => sideLength(state,wall) !== state.depth)
       .map(wall => wallNames[wall]+': '+sideLength(state,wall)+' мм');
     if (tapConflict()) wallSpecs.push($('clearance-warning').textContent);
-    return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...wallSpecs,...features(state).map(featureDescription),...fit,...modules,'Ориентир: '+money.format(price(corners).total)].join('\n');
+    const ref = sampleReference();
+    const origin = ref ? [(ref.unchanged ? 'Образец салона: ' : 'Изменённый проект на основе образца: ')+ref.name+' · '+ref.spec] : [];
+    if (ref && !ref.unchanged) origin.push('Цена исходного образца: '+ref.price+' (не входит в расчёт)');
+    const total = ref?.unchanged ? 'Цена образца: '+ref.price : 'Ориентир: '+money.format(price(corners).total);
+    return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...origin,...wallSpecs,...features(state).map(featureDescription),...fit,...modules,total].join('\n');
   }
-  function renderEstimate() {
+  function renderEstimate(ref) {
     const corners = cornerUnits(state);
     const p = price(corners);
     const room = element('p',layouts[state.layout]+' · '+state.width+' × '+state.depth+' × '+state.height+' мм · модулей: '+(state.modules.length+corners.length)+
@@ -1805,9 +1928,19 @@
       row.append(element('dt',k === 'profile' ? 'Рисунок: '+finishes.profile[state.finish.profile][0] : labels[k]),element('dd',money.format(value)));
       dl.append(row);
     }
-    $('estimate-body').replaceChildren(room,dl);
-    $('dock-total').textContent = p.total ? money.format(p.total) : 'Расчёт';
-    $('top-total').textContent = '≈ '+money.format(p.total);
+    const body = $('estimate-body');
+    body.replaceChildren();
+    if (ref) {
+      const card = element('div','',{class:'sample-reference'});
+      card.append(element('b',ref.name),element('div',ref.spec),
+        element('strong',(ref.unchanged ? 'Цена образца: ' : 'Исходный образец: ')+ref.price));
+      if (!ref.unchanged) card.append('Вы изменили проект. Ниже — отдельный расчёт по модулям, без привязки к цене образца.');
+      body.append(card);
+    }
+    body.append(room);
+    if (!ref?.unchanged) body.append(dl);
+    $('dock-total').textContent = ref?.unchanged ? ref.price : p.total ? money.format(p.total) : 'Расчёт';
+    $('top-total').textContent = ref?.unchanged ? ref.price : '≈ '+money.format(p.total);
   }
   function projectCode(project = state) {
     const {layout,width,depth,height,finish,modules} = project;
@@ -1819,7 +1952,8 @@
     }).join(';')];
     data.push(project.walls ?? null,features(project).map(({type,wall,start,width,height,sill,depth,automatic,legacyLow}) =>
       [type,wall,start,width,height,sill,depth,!!automatic,...(legacyLow ? [true] : [])]));
-    if (project.legacyIslandTop) data.push(true);
+    if (project.sample) data.push(!!project.legacyIslandTop,project.sample);
+    else if (project.legacyIslandTop) data.push(true);
     return shareCode(data);
   }
   function projectURL() {
@@ -2048,8 +2182,9 @@
     $('clearance-warning').hidden = !tapConflict();
     renderChecks();
     drawPlan($('plan'),true);
-    renderEditor();
-    renderEstimate();
+    const ref = sampleReference();
+    renderEditor(ref);
+    renderEstimate(ref);
     if (!$('share-fallback').hidden) $('share-url').value = projectURL();
     $('undo').disabled = !undo.length;
     $('redo').disabled = !redo.length;
@@ -2109,7 +2244,7 @@
       selected = null;
       addWall = 'back';
       setTab(demo ? 'room' : 'modules');
-      commit(demo ? copy(initial) : {...state,modules:[]},state,true);
+      commit(demo ? copy(initial) : {...state,modules:[],sample:undefined},state,true);
       renderEditor();
       $('studio').scrollIntoView();
     };
@@ -2152,6 +2287,7 @@
     });
   }
   function init() {
+    installSamples();
     for (const b of document.querySelectorAll('[data-openings]')) b.onclick = () => showCheck(0);
     $('check-module').onclick = () => showCheck(checks.findIndex(c => c.m.id === selected));
     $('check-prev').onclick = () => showCheck(checkIndex-1);
@@ -2209,7 +2345,7 @@
     $('open-modules').addEventListener('click',() => setTab('modules',true));
     $('close-editor').addEventListener('click',() => closeEditor());
     $('dock-total').addEventListener('click',() => closeEditor());
-    document.addEventListener('keydown',(e) => { if (e.key === 'Escape' && !$('opening-check').open) closeEditor(); });
+    document.addEventListener('keydown',(e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeEditor(); });
     $('next-modules').addEventListener('click',() => setTab('modules'));
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
     $('module-width').addEventListener('change',(e) => edit({width:Number(e.target.value)}));

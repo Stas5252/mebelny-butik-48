@@ -777,6 +777,24 @@ window.createKitchenScene = function (host, onLost, edit) {
         }
         continue;
       }
+      if (type === 'freeFridge') {
+        const body = s.finish.color === 'graphite' ? dark : steel;
+        box(cabinet,0,1,0,w-.012,1.99,d-.038,frameMat);
+        for (const [bottom,top] of [[.028,.694],[.704,1.996]]) {
+          box(cabinet,0,(bottom+top)/2,d/2,w-.016,top-bottom,.038,body);
+          const cy = bottom < .1 ? .505 : .901;
+          box(cabinet,-w*.41,cy,d/2+.021,.024,.315,.006,frameMat);
+        }
+        box(cabinet,0,1.78,d/2+.022,.09,.018,.005,steel);
+        continue;
+      }
+      if (type === 'hood' && s.finish.extractor === 'angled') {
+        box(cabinet,0,y+h/2,-.048,w*.4,h,.23,frameMat);
+        box(cabinet,0,y+.21,.12,w-.008,.39,.054,glass).rotation.x = .42;
+        box(cabinet,0,y+.21,.157,w*.85,.30,.018,dark).rotation.x = .42;
+        box(cabinet,0,y+.016,.02,w*.7,.008,.048,glow,false);
+        continue;
+      }
       if (type === 'hood') {
         const chimney = s.finish.extractor === 'chimney';
         const front = chimney ? .31 : .258;
