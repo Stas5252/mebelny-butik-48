@@ -366,6 +366,17 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(trigger).to_be_hidden()
         expect(page.locator('.receipt [data-openings]')).to_be_hidden()
 
+    def test_opening_check_shallow_base_next_to_corner(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        for depth,risk in [(350,True),(600,False)]:
+            self.load_project(page,[dict(id=1,type='base',row='back',width=300,start=600,depth=depth),
+                                    dict(id=2,type='openBase',row='left',width=450,start=600,depth=350)],'corner')
+            page.locator('#room [data-openings]').click()
+            expect(page.locator('#check-result')).to_contain_text('Угловой модуль' if risk else 'помех не найдено')
+            page.keyboard.press('Escape')
+
     def test_opening_check_wall_clearance_and_split_glass(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)

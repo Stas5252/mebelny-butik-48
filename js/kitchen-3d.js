@@ -1109,6 +1109,9 @@
     const bodies = features(s).filter(f => f.depth).map(f => ({
       ...featureBox(s,f),name:featureNames[f.type],low:f.sill,high:f.sill+f.height
     }));
+    for (const corner of cornerUnits(s)) {
+      bodies.push({...corner,w:cornerSize,d:cornerSize,name:cornerName,low:0,high:worktopHeight});
+    }
     const wall = {low:0,high:s.height};
     bodies.push(
       {...wall,x:-100,z:0,w:100,d:sideLength(s,'left'),name:wallNames.left},
