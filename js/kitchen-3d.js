@@ -449,30 +449,113 @@
       ({id,type,row,start,width,height,depth,shelves,divider:divider === 1}))});
   }
   const projectCodeLimit = 10000;
+  const recentKey = key+'-recent';
+  let lastSaved;
   let pendingImport = false;
-  function renderInitialProject() {
+  function openLink() {
     const url = new URL(location.href);
     const fragment = new URLSearchParams(url.hash.slice(1));
     const code = fragment.get('project') || url.searchParams.get('project');
-    if (code) {
-      try {
-        const imported = code.length < projectCodeLimit && decodeProject(code);
-        if (imported) {
-          state = imported;
-          render();
-          pendingImport = true;
-          save();
-          return;
-        }
-      } catch (_) {}
-      $('project-status').textContent = 'Не удалось открыть проект по этой ссылке. Показан сохранённый проект или пример.';
+    if (!code) {
+      if (pendingImport) save();
+      return false;
     }
-    state = loadDraft();
-    render();
+    const previous = state;
+    try {
+      const imported = code.length < projectCodeLimit && decodeProject(code);
+      if (imported) {
+        if (previous) {
+          $('opening-check').close();
+          closeEditor(true);
+          selected = drag = null;
+        }
+        state = imported;
+        render();
+        if (previous) {
+          remember(previous,true);
+          $('undo').disabled = false;
+          $('redo').disabled = true;
+          $('studio').scrollIntoView();
+        }
+        pendingImport = true;
+        save(true);
+        return true;
+      }
+    } catch (_) {
+      state = previous;
+      if (previous) render();
+    }
+    if (pendingImport) save();
+    else {
+      $('project-status').textContent = 'Не удалось открыть проект по этой ссылке. '+(previous ?
+        'Текущий проект не изменён.' : 'Показан сохранённый проект или пример.');
+      try { clearProjectLink(); } catch (_) {}
+    }
+    return false;
+  }
+  function clearProjectLink() {
+    const url = new URL(location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    if (fragment.has('project')) {
+      fragment.delete('project');
+      url.hash = fragment.toString();
+    }
+    url.searchParams.delete('project');
+    history.replaceState(history.state,'',url);
   }
   function loadDraft() {
-    try { return restore(JSON.parse(localStorage.getItem(key))) || copy(initial); }
+    try {
+      lastSaved = localStorage.getItem(key);
+      return restore(JSON.parse(lastSaved)) || copy(initial);
+    }
     catch (_) { return copy(initial); }
+  }
+  function recentProjects() {
+    const projects = [];
+    try {
+      const list = JSON.parse(localStorage.getItem(recentKey));
+      if (Array.isArray(list)) for (const entry of list.slice(0,5)) {
+        try {
+          const {code,time} = entry;
+          if (typeof code !== 'string' || code.length >= projectCodeLimit || !Number.isFinite(time)) continue;
+          const project = decodeProject(code);
+          if (project) projects.push({code,time,project});
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return projects;
+  }
+  function renderRecent() {
+    const list = $('recent-list');
+    const currentCode = projectCode();
+    list.replaceChildren();
+    for (const {code,time,project} of recentProjects()) {
+      if (code === currentCode) continue;
+      const title = `${layouts[project.layout]} · ${project.width} × ${project.depth} мм · модулей: ${project.modules.length}`;
+      const item = button(title,{},() => {
+        selected = null;
+        closeEditor(true);
+        commit(copy(project),state,true);
+        $('studio').scrollIntoView();
+        $('undo').focus({preventScroll:true});
+        if (!pendingImport) $('project-status').textContent = 'Открыт предыдущий проект. Изменение можно отменить.';
+      });
+      item.append(element('small',new Date(time).toLocaleString('ru-RU')));
+      list.append(item);
+    }
+    $('recent').hidden = !list.childElementCount;
+  }
+  function archiveDraft(raw) {
+    let previous;
+    try { previous = restore(JSON.parse(raw)); } catch (_) {}
+    if (!previous) return;
+    const code = projectCode(previous);
+    const next = projectCode();
+    if (code === next) return;
+    const list = recentProjects().filter(item => item.code !== code && item.code !== next)
+      .map(({code,time}) => ({code,time}));
+    list.unshift({code,time:Date.now()});
+    localStorage.setItem(recentKey,JSON.stringify(list.slice(0,5)));
   }
   let state;
   let selected = null;
@@ -504,20 +587,20 @@
     event.preventDefault();
     event.returnValue = true;
   }
-  function save() {
+  function save(checkpoint = false) {
     try {
-      localStorage.setItem(key,JSON.stringify({...state,features:features(state)}));
+      const stored = localStorage.getItem(key);
+      const protectDraft = checkpoint || pendingImport || stored !== lastSaved;
+      if (stored && protectDraft) archiveDraft(stored);
+      const data = JSON.stringify({...state,features:features(state)});
+      localStorage.setItem(key,data);
+      lastSaved = data;
+      if (protectDraft) renderRecent();
       if (pendingImport) {
-        const url = new URL(location.href);
-        const fragment = new URLSearchParams(url.hash.slice(1));
-        if (fragment.has('project')) {
-          fragment.delete('project');
-          url.hash = fragment.toString();
-        }
-        url.searchParams.delete('project');
-        history.replaceState(history.state,'',url);
+        clearProjectLink();
         pendingImport = false;
-        $('project-status').textContent = 'Проект сохранён в этом браузере.';
+        $('project-status').textContent = 'Проект сохранён в этом браузере.'+
+          ($('recent').hidden ? '' : ' Предыдущие проекты доступны в расчёте.');
       }
       window.removeEventListener('beforeunload',warnUnsaved);
       return true;
@@ -550,15 +633,18 @@
     $('editor-message').textContent = message;
     notify(message);
   }
-  function commit(next, before = state) {
-    if (JSON.stringify(next) === JSON.stringify(before)) return;
-    undo.push(copy(before));
+  function remember(before,checkpoint) {
+    undo.push({project:copy(before),checkpoint});
     redo.length = 0;
     if (undo.length > 50) undo.shift();
+  }
+  function commit(next, before = state, checkpoint = false) {
+    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    remember(before,checkpoint);
     state = next;
     announce('');
     render();
-    save();
+    save(checkpoint);
   }
   function reflow(next, packBack = false, compact = false) {
     const list = next.modules;
@@ -1708,17 +1794,17 @@
     $('dock-total').textContent = p.total ? money.format(p.total) : 'Расчёт';
     $('top-total').textContent = '≈ '+money.format(p.total);
   }
-  function projectCode() {
-    const {layout,width,depth,height,finish,modules} = state;
+  function projectCode(project = state) {
+    const {layout,width,depth,height,finish,modules} = project;
     const data = [layout,width,depth,height,finish,modules.map(m => {
       const storage = m.shelves != null || m.divider;
       const sizes = m.height || m.depth || storage ? [moduleHeight(m).toString(36),moduleDepth(m).toString(36)] : [];
       if (storage) sizes.push(m.shelves ?? -1,m.divider ? 1 : 0);
       return [m.id.toString(36),m.type,m.row,m.start.toString(36),m.width.toString(36),...sizes].join(',');
     }).join(';')];
-    data.push(state.walls ?? null,features(state).map(({type,wall,start,width,height,sill,depth,automatic,legacyLow}) =>
+    data.push(project.walls ?? null,features(project).map(({type,wall,start,width,height,sill,depth,automatic,legacyLow}) =>
       [type,wall,start,width,height,sill,depth,!!automatic,...(legacyLow ? [true] : [])]));
-    if (state.legacyIslandTop) data.push(true);
+    if (project.legacyIslandTop) data.push(true);
     return shareCode(data);
   }
   function projectURL() {
@@ -1829,6 +1915,24 @@
       }
     });
   }
+  async function loadSettings() {
+    const retry = $('retry-settings');
+    const status = $('lead-status');
+    retry.hidden = true;
+    status.textContent = 'Загружаем настройки отправки…';
+    const waiting = setTimeout(() => {
+      status.textContent = 'Настройки ещё загружаются. Можно позвонить в салон: +7 (904) 282-23-76.';
+    },8000);
+    try {
+      await loadScript('settings-script',() => window.contactSettings);
+      installLead();
+    } catch (_) {
+      status.textContent = 'Не удалось загрузить настройки. Позвоните в салон: +7 (904) 282-23-76 или повторите загрузку.';
+      retry.hidden = false;
+    } finally {
+      clearTimeout(waiting);
+    }
+  }
   function installLead() {
     const form = $('lead-form');
     const status = $('lead-status');
@@ -1840,7 +1944,6 @@
         endpoint?.origin !== location.origin || !/^https?:$/.test(location.protocol) ||
         /(^|\.)github\.io$/i.test(location.hostname)) {
       status.textContent = 'Онлайн-заявки недоступны. Позвоните в салон: +7 (904) 282-23-76.';
-      form.addEventListener('submit',(event) => event.preventDefault());
       return;
     }
     submit.disabled = false;
@@ -1991,7 +2094,7 @@
       selected = null;
       addWall = 'back';
       setTab(demo ? 'room' : 'modules');
-      commit(demo ? copy(initial) : {...state,modules:[]});
+      commit(demo ? copy(initial) : {...state,modules:[]},state,true);
       renderEditor();
       $('studio').scrollIntoView();
     };
@@ -2159,26 +2262,30 @@
       else if (button.dataset.motion) view.moveCamera(button.dataset.motion);
       else view.setCamera(button.dataset.camera);
     });
-    $('undo').addEventListener('click',() => {
-      if (!undo.length) return;
-      redo.push(copy(state));
-      state = undo.pop();
-      announce('Последнее изменение отменено.');
+    function step(from,to,message) {
+      if (!from.length) return;
+      const {project,checkpoint} = from.pop();
+      to.push({project:copy(state),checkpoint});
+      state = project;
+      if (checkpoint) selected = null;
+      announce(message);
       render();
-      save();
-    });
-    $('redo').addEventListener('click',() => {
-      if (!redo.length) return;
-      undo.push(copy(state));
-      state = redo.pop();
-      announce('Изменение повторено.');
-      render();
-      save();
-    });
+      save(checkpoint);
+    }
+    $('undo').onclick = () => step(undo,redo,'Последнее изменение отменено.');
+    $('redo').onclick = () => step(redo,undo,'Изменение повторено.');
     installStudioGestures();
     installWalls();
     installDrag();
-    renderInitialProject();
+    if (!openLink()) {
+      state = loadDraft();
+      render();
+      renderRecent();
+    }
+    window.addEventListener('hashchange',openLink);
+    window.addEventListener('storage',event => {
+      if (!event.key || event.key === recentKey) renderRecent();
+    });
     let firstVisit = true;
     try {
       const viewKey = key+'-opened';
@@ -2195,13 +2302,9 @@
       }
     });
     start3d(firstVisit);
-    const waiting = setTimeout(() => {
-      $('lead-status').textContent = 'Настройки ещё загружаются. Можно позвонить в салон: +7 (904) 282-23-76.';
-    },8000);
-    loadScript('settings-script').catch(() => {}).then(() => {
-      clearTimeout(waiting);
-      installLead();
-    });
+    $('lead-form').addEventListener('submit',event => event.preventDefault());
+    $('retry-settings').onclick = loadSettings;
+    loadSettings();
   }
   init();
 })();

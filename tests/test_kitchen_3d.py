@@ -138,6 +138,52 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#undo')).to_be_enabled()
         self.assertEqual(errors, [])
 
+    def test_retry_settings_preserves_form_and_does_not_submit(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine != self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.guarded_page(context)
+        attempts = []
+        page.on('request', lambda r: attempts.append(r.method) if r.method == 'POST' else None)
+        settings = '**/js/contact-settings.js*'
+        page.route(settings, lambda r: r.abort())
+        page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
+        expect(page.locator('#lead-submit')).to_be_disabled()
+        retry = page.locator('#retry-settings')
+        expect(retry).to_be_visible()
+        page.locator('[name=name]').fill('Анна')
+        page.locator('[name=comment]').fill('Остров')
+        page.locator('[name=consent]').check()
+        page.unroute(settings)
+        page.route(settings, lambda r: r.fulfill(content_type='application/javascript',body="""
+            window.contactSettings = {requestsEnabled:true, requestEndpoint:'api/request.php', consentVersion:'test'};
+        """))
+        retry.tap()
+        expect(page.locator('#lead-submit')).to_be_enabled()
+        expect(retry).to_be_hidden()
+        expect(page.locator('[name=name]')).to_have_value('Анна')
+        expect(page.locator('[name=comment]')).to_have_value('Остров')
+        expect(page.locator('[name=consent]')).to_be_checked()
+        self.assertFalse(attempts)
+
+    def test_settings_retry_respects_disabled_requests(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.guarded_page(context)
+        settings = '**/js/contact-settings.js*'
+        page.route(settings, lambda r: r.abort())
+        page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'))
+        expect(page.locator('#retry-settings')).to_be_visible()
+        page.unroute(settings)
+        page.route(settings, lambda r: r.fulfill(content_type='application/javascript',
+                                               body='window.contactSettings = {requestsEnabled:false}'))
+        page.locator('#retry-settings').click()
+        expect(page.locator('#lead-status')).to_contain_text('Онлайн-заявки недоступны')
+        expect(page.locator('#retry-settings')).to_be_hidden()
+        expect(page.locator('#lead-submit')).to_be_disabled()
+
     def test_slow_texture_does_not_block_printing(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
@@ -179,6 +225,117 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(saved['layout'], 'line')
         self.assertEqual([m['start'] for m in saved['modules']], [0,900])
         context.close()
+
+    def test_same_tab_project_link_updates_plan_and_keeps_old_draft(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine != self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(viewport={'width':320,'height':568},has_touch=True,is_mobile=True)
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page,[dict(id=1,type='drawers',row='back',start=0,width=600)],width=4100)
+        total = page.locator('#dock-total').inner_text()
+        page.locator('[name=name]').fill('Только в форме')
+        page.evaluate('window.samePage = true')
+        project = dict(layout='line',width=3800,depth=3000,height=2700,features=[],modules=[
+            dict(id=i+1,type='base',row='back',start=i*600,width=600) for i in range(2)])
+        code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
+        page.evaluate('code => location.hash = "project="+code',code)
+        modules = page.locator('#plan [data-module]')
+        expect(modules).to_have_count(2)
+        self.assertTrue(page.evaluate('window.samePage'))
+        self.assertNotIn('project=',page.url)
+        expect(page.locator('[name=name]')).to_have_value('Только в форме')
+        page.locator('#undo').tap()
+        expect(modules).to_have_count(1)
+        page.locator('#redo').tap()
+        expect(modules).to_have_count(2)
+        page.evaluate('location.hash = "project=broken"')
+        expect(page.locator('#project-status')).to_contain_text('не изменён')
+        expect(modules).to_have_count(2)
+        self.assertNotIn('Только в форме',page.evaluate('JSON.stringify(localStorage)'))
+        page.reload()
+        expect(modules).to_have_count(2)
+        page.locator('#recent summary').tap()
+        previous = page.locator('#recent-list button')
+        expect(previous).to_have_count(1)
+        expect(previous).to_contain_text('4100')
+        self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        previous.tap()
+        expect(modules).to_have_count(1)
+        expect(page.locator('#dock-total')).to_have_text(total)
+        expect(previous).to_contain_text('3800')
+        page.reload()
+        expect(modules).to_have_count(1)
+        expect(page.locator('#dock-total')).to_have_text(total)
+
+    def test_recent_projects_keep_five_distinct_drafts_across_tabs(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        for width in (3500,3600,3700,3800,3900,4000,4100,4100):
+            self.load_project(page,[],width=width)
+        recent = page.locator('#recent-list button')
+        expect(recent).to_have_count(5)
+        for i,width in enumerate(range(4000,3500,-100)):
+            expect(recent.nth(i)).to_contain_text(str(width))
+        other = self.guarded_page(context)
+        other.goto(page.url)
+        self.load_project(other,[],width=4200)
+        page.locator('#room-width').fill('4300')
+        page.locator('#room-width').press('Tab')
+        expect(recent.first).to_contain_text('4200')
+        page.reload()
+        expect(page.locator('#room-width')).to_have_value('4300')
+        expect(recent.first).to_contain_text('4200')
+
+    def test_failed_archive_keeps_old_draft_and_new_link(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page,[],width=4000)
+        page.add_init_script("""(() => {
+            const set = Storage.prototype.setItem;
+            Storage.prototype.setItem = function(k,v) {
+                if (k.endsWith('-recent')) throw new Error('Full');
+                set.call(this,k,v);
+            };
+        })()""")
+        self.load_project(page,[],width=4500)
+        expect(page.locator('#project-status')).to_contain_text('ссылк')
+        self.assertIn('#project=',page.url)
+        page.reload()
+        expect(page.locator('#room-width')).to_have_value('4500')
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).width"),4000)
+
+    def test_reset_with_full_archive_protects_saved_kitchen_on_subsequent_edits(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page,[dict(id=1,type='base',row='back',start=0,width=600)])
+        page.evaluate("""() => {
+            const set = Storage.prototype.setItem;
+            Storage.prototype.setItem = function(k,v) {
+                if (k.endsWith('-recent')) throw new Error('Full');
+                set.call(this,k,v);
+            };
+            window.restoreWrites = () => { Storage.prototype.setItem = set; };
+        }""")
+        page.once('dialog', lambda dialog: dialog.accept())
+        page.locator('#empty').click()
+        expect(page.locator('#plan [data-module]')).to_have_count(0)
+        page.locator('[data-add=drawers]').click()
+        self.assertIn('#project=',page.url)
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules[0].type"),'base')
+        page.evaluate('restoreWrites()')
+        page.locator('[data-add=drawers]').click()
+        self.assertNotIn('project=',page.url)
+        page.reload()
+        expect(page.locator('#plan [data-module]')).to_have_count(2)
+        page.locator('#recent summary').click()
+        page.locator('#recent-list button').click()
+        expect(page.locator('#plan [data-module]')).to_have_count(1)
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules[0].type"),'base')
 
     def test_storage_outage_reloads_latest_edit_not_original_link(self):
         context = self.browser.new_context()
@@ -299,7 +456,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#estimate').scroll_into_view_if_needed()
         page.locator('#open-modules').tap()
         expect(page.locator('#editor')).to_be_visible()
-        for width,height in [(390,674),(664,390),(844,390),(932,430),(320,568)]:
+        for width,height in [(390,674),(664,390),(844,390),(932,430),(320,568),(568,320)]:
             page.set_viewport_size(dict(width=width,height=height))
             if width == 844:
                 page.locator('#close-editor').tap()
@@ -313,6 +470,8 @@ class KitchenPlannerTests(unittest.TestCase):
                     && (a.bottom <= b.top+1 || a.right <= b.left+1)
                     && document.documentElement.scrollWidth <= innerWidth;
             }""",timeout=5000)
+            self.assertTrue(page.locator('#catalog button').evaluate_all(
+                'cards => cards.every(card => card.scrollWidth <= card.clientWidth + 1)'))
             self.save_screenshot(page, f'catalog-{width}.png')
         context.close()
         if engine != self.browser:

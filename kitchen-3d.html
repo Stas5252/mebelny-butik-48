@@ -33,9 +33,9 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio15">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio16">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio15"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio16"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
   <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio15">
@@ -317,6 +317,11 @@
         </div>
         <label id="share-fallback" hidden>Скопируйте ссылку<input id="share-url" type="url" readonly></label>
         <p id="project-status" role="status">Проект сохраняется в этом браузере.</p>
+        <details id="recent" hidden>
+          <summary>Предыдущие проекты</summary>
+          <p class="note">До пяти последних вариантов в этом браузере. Открытие можно отменить стрелкой назад в конструкторе.</p>
+          <div id="recent-list"></div>
+        </details>
       </div>
       <div class="lead">
         <p class="eyebrow">Следующий шаг</p><h2>Обсудим вашу кухню</h2>
@@ -331,6 +336,7 @@
           <label class="consent"><input name="consent" type="checkbox" required> <span>Даю отдельное <a href="consent.html" target="_blank" rel="noopener">согласие на обработку персональных данных</a>. <a href="privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a>.</span></label>
           <button class="primary wide" type="submit" id="lead-submit" disabled>Отправить проект →</button>
           <p id="lead-status" role="status">Загружаем настройки отправки…</p>
+          <button type="button" class="wide" id="retry-settings" hidden>Повторить загрузку формы</button>
         </form>
       </div>
     </section>
