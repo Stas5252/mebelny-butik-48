@@ -1511,6 +1511,18 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(saved[1], dict(id=2, type='cabinet', width=600, depth=420, start=0, row='back'))
         context.close()
 
+    def check_showroom_photos(self, page):
+        photos = page.locator('#sample-list .sample-photo')
+        expect(photos).to_have_count(6)
+        positions = photos.evaluate_all("""async photos => {
+            const styles = photos.map(photo => getComputedStyle(photo));
+            const image = new Image();
+            image.src = styles[0].backgroundImage.slice(5,-2);
+            await image.decode();
+            return styles.map(style => style.backgroundPosition);
+        }""")
+        self.assertEqual(len(set(positions)), 6)
+
     def test_showroom_samples_match_homepage_and_share(self):
         context = self.browser.new_context(permissions=['clipboard-read','clipboard-write'])
         self.addCleanup(context.close)
@@ -1523,6 +1535,7 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual((len(prices), len(widths)), (6, 6))
         page.locator('#editor-tabs [data-samples]').click()
         expect(page.locator('[data-sample]')).to_have_count(6)
+        self.check_showroom_photos(page)
         self.save_screenshot(page, 'samples-desktop.png')
         page.once('dialog', lambda dialog: dialog.dismiss())
         page.locator('[data-sample]').first.click()
@@ -1642,6 +1655,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.on('dialog', lambda dialog: dialog.accept())
         page.locator('#open-editor').tap()
         page.locator('#room [data-samples]').tap()
+        self.check_showroom_photos(page)
         self.save_screenshot(page, 'samples-mobile.png')
         for w, h in [(320, 568), (568, 320), (390, 844)]:
             page.set_viewport_size(dict(width=w, height=h))
