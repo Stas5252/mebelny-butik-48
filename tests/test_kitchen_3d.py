@@ -87,6 +87,23 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#scene canvas')).to_be_visible()
         expect(page.locator('#top-total')).to_have_text(total)
 
+    def test_late_engine_does_not_replace_plan_without_consent(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.guarded_page(context)
+        page.clock.install()
+        pending = []
+        page.route('**/js/three.min.js',pending.append)
+        page.goto(os.getenv('PLANNER_URL', 'http://localhost:3000/kitchen-3d.html'),wait_until='domcontentloaded')
+        expect(page.locator('#scene-loading')).to_be_visible()
+        page.clock.fast_forward(8100)
+        expect(page.locator('#scene-loading')).to_contain_text('ещё загружается')
+        for route in pending:
+            route.continue_()
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
+        expect(page.locator('#plan')).to_be_visible()
+        expect(page.locator('#plan-tip')).to_contain_text('3D готово')
+
     def test_failed_engine_keeps_plan_and_print_available(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
@@ -108,6 +125,17 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('[data-action=print]').click()
         page.wait_for_function('window.printed')
         expect(page.locator('#print-plan svg')).to_have_count(1)
+        expect(page.locator('#retry-scene')).to_be_visible()
+        page.locator('[data-tab=room]').click()
+        page.locator('[data-layout=island]').click()
+        total = page.locator('#top-total').inner_text()
+        page.unroute('**/js/three.min.js')
+        page.locator('#retry-scene').click()
+        expect(page.locator('#scene canvas')).to_be_visible(timeout=30000)
+        expect(page.locator('#retry-scene')).to_be_hidden()
+        expect(page.locator('#plan [data-island-worktop]')).to_have_count(1)
+        expect(page.locator('#top-total')).to_have_text(total)
+        expect(page.locator('#undo')).to_be_enabled()
         self.assertEqual(errors, [])
 
     def test_slow_texture_does_not_block_printing(self):
@@ -289,6 +317,93 @@ class KitchenPlannerTests(unittest.TestCase):
         context.close()
         if engine != self.browser:
             engine.close()
+
+    def test_opening_check_drawers_meet_corner_handles_on_both_sides(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        for side,start in [('left',600),('right',2400)]:
+            self.load_project(page,[dict(id=1,type='drawers',row='back',start=start,width=600),
+                                    dict(id=2,type='base',row=side,start=600,width=600)],'u')
+            total = page.locator('#top-total').inner_text()
+            page.locator('#room [data-openings]').click()
+            expect(page.locator('#check-result')).to_contain_text('Ручка: Тумба')
+            expect(page.locator('#check-plan [data-opening="1"]')).to_have_count(1)
+            page.locator('#check-next').click()
+            expect(page.locator('#check-result')).to_contain_text('Ручка: Тумба с ящиками')
+            page.locator('#check-prev').click()
+            page.locator('#check-edit').click()
+            expect(page.locator('#selected-name')).to_contain_text('Тумба с ящиками')
+            expect(page.locator('#top-total')).to_have_text(total)
+            expect(page.locator('#undo')).to_be_disabled()
+            page.locator('[data-tab=finish]').click()
+            page.locator('#handles').select_option('push')
+            expect(page.locator('#room [data-openings]')).to_have_attribute('data-risk','false')
+            page.locator('#undo').click()
+            expect(page.locator('#room [data-openings]')).to_have_attribute('data-risk','true')
+
+    def test_opening_check_sweep_height_island_and_open_shelves(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        trigger = page.locator('#room [data-openings]')
+        obstacle = dict(type='partition',wall='front',start=1030,width=100,height=1100,sill=0,depth=2100)
+        for module,layout,feature,risk in [
+            (dict(type='base',row='back',start=1000,width=500),'line',obstacle,True),
+            (dict(type='base',row='back',start=1000,width=500),'line',dict(obstacle,start=1410),False),
+            (dict(type='cabinet',row='back',start=1000,width=500),'line',dict(obstacle,depth=2400),False),
+            (dict(type='cabinet',row='back',start=1000,width=500),'line',dict(obstacle,depth=2400,height=1700),True),
+            (dict(type='drawers4',row='island',start=0,width=600),'island',
+             dict(obstacle,wall='left',start=1100,depth=1050),True),
+        ]:
+            self.load_project(page,[dict(module,id=1)],layout,features=[feature])
+            expect(trigger).to_have_attribute('data-risk',str(risk).lower())
+            trigger.click()
+            expect(page.locator('#check-result')).to_contain_text('Перегородка' if risk else 'помех не найдено')
+            expect(page.locator('#check-prev')).to_be_disabled()
+            page.keyboard.press('Escape')
+        self.load_project(page,[dict(id=1,type='openBase',row='back',start=0,width=600)])
+        expect(trigger).to_be_hidden()
+        expect(page.locator('.receipt [data-openings]')).to_be_hidden()
+
+    def test_opening_check_wall_clearance_and_split_glass(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        for name,width,leaves,wall in [
+            ('glassUpper',600,2,'Правая стена'),('glassTall',450,1,None),
+            ('tall',600,2,'Правая стена'),('cornerUpper',600,1,None),
+            ('drawers2',600,0,None),('bottle',200,0,None)
+        ]:
+            layout = 'u' if name == 'cornerUpper' else 'line'
+            self.load_project(page,[dict(id=1,type=name,row='back',start=3600-width,width=width)],layout)
+            page.locator('#room [data-openings]').click()
+            expect(page.locator('#check-plan [data-opening="1"] path')).to_have_count(leaves)
+            expect(page.locator('#check-result')).to_contain_text(wall or 'помех не найдено')
+            page.locator('#check-close').click()
+
+    def test_phone_review_opening_from_estimate(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine != self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context,first_visit=True)
+        page.locator('#dismiss-hint').tap()
+        page.locator('#dock-total').tap()
+        page.locator('.receipt [data-openings]').tap()
+        expect(page.locator('#check-result')).to_have_attribute('data-risk','true')
+        self.save_screenshot(page,'opening-phone.png')
+        for width,height in [(320,568),(844,390),(390,844)]:
+            page.set_viewport_size(dict(width=width,height=height))
+            page.locator('#check-next').tap()
+            self.assertTrue(page.locator('#opening-check').evaluate('el=>el.scrollWidth<=el.clientWidth'))
+        page.locator('#check-edit').tap()
+        expect(page.locator('#selected')).to_be_visible()
+        page.locator('#check-module').tap()
+        page.locator('#check-close').tap()
+        expect(page.locator('#editor')).to_be_visible()
+        expect(page.locator('#scene canvas')).to_be_visible()
 
     def test_hood_and_hob_move_together_around_window(self):
         context = self.browser.new_context()
@@ -1431,8 +1546,12 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#quick-name')).to_have_text('Тумба · 500 мм')
         page.locator('#quick-remove').click()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
-        page.evaluate('window.print = () => {}')
+        page.evaluate('() => { window.print = () => { window.printed = true; }; }')
         page.locator('#print').click(timeout=75000)
+        page.wait_for_function('window.printed',timeout=30000)
+        expect(page.locator('#print')).to_be_enabled()
+        expect(page.locator('#print-plan img')).to_have_count(1)
+        expect(page.locator('#print-plan')).to_contain_text('Бутылочница 300 ×')
         expect(page.locator('#print-plan')).to_contain_text('Фартук: Стекло')
         context.close()
 
@@ -1474,6 +1593,45 @@ class KitchenPlannerTests(unittest.TestCase):
             studio.tap()
             expect(studio).to_have_attribute('aria-pressed', 'true')
         context.close()
+
+    def test_phone_camera_zoom_buttons(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine != self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        expect(page.locator('#zoom')).to_be_hidden()
+        page.evaluate("""() => {
+            THREE.OrbitControls = class extends THREE.OrbitControls {
+                constructor(...args) { super(...args); window.distance = () => this.object.position.distanceTo(this.target); }
+            };
+        }""")
+        page.locator('#view3d').tap()
+        page.locator('#dismiss-hint').tap()
+        expect(page.locator('#scene canvas')).to_be_visible()
+        for width,height in [(390,844),(844,390),(568,320)]:
+            page.set_viewport_size(dict(width=width,height=height))
+            page.locator('[data-camera=studio]').tap()
+            expect(page.locator('#measures rect').first).to_be_visible()
+            self.assertTrue(page.locator('#zoom').evaluate("""el=>{
+              const z = el.getBoundingClientRect();
+              return z.bottom <= document.querySelector('#camera-tools').getBoundingClientRect().top &&
+                [...document.querySelectorAll('#measures rect')].every(r=>{
+                  const b = r.getBoundingClientRect();
+                  return b.right <= z.left || b.top >= z.bottom;
+                });
+            }"""))
+            if width == 390:
+                self.save_screenshot(page,'zoom-buttons.png')
+            before = page.evaluate('distance()')
+            page.locator('[data-zoom=in]').tap()
+            self.assertLess(page.evaluate('distance()'),before)
+            expect(page.locator('[data-camera=studio]')).to_have_attribute('aria-pressed','false')
+            page.locator('[data-zoom=out]').tap()
+            self.assertAlmostEqual(page.evaluate('distance()'),before,places=3)
+            self.assertEqual(page.evaluate('visualViewport.scale'),1)
+            expect(page.locator('#undo')).to_be_disabled()
 
     def test_pinch_only_zooms_the_kitchen(self):
         context = self.browser.new_context(viewport={'width':390,'height':844}, is_mobile=True, has_touch=True)
@@ -1597,7 +1755,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page = self.open_planner(context,first_visit=True)
         page.locator('#dismiss-hint').tap()
         self.assertEqual(page.locator('#quick-type').evaluate('e => getComputedStyle(e).fontSize'),'16px')
-        for selector, guarded in [('#scene canvas',True),('#open-editor',True),('#estimate',False)]:
+        for selector, guarded in [('#scene canvas',True),('#open-editor',True),('#check-plan',True),('#estimate',False)]:
             result = page.locator(selector).evaluate("""el => ['gesturestart','gesturechange'].map(type =>
                 !el.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})))""")
             self.assertEqual(result,[guarded,guarded])

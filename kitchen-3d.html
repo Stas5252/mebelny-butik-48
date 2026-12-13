@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio14">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio15">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio14"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio15"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio14">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio15">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -95,6 +95,10 @@
           <div id="scene" role="region" aria-label="Трёхмерная модель кухни" hidden>
             <svg id="measures" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
           </div>
+          <div id="zoom" role="group" aria-label="Масштаб кухни">
+            <button type="button" data-zoom="in" aria-label="Приблизить кухню">+</button>
+            <button type="button" data-zoom="out" aria-label="Отдалить кухню">−</button>
+          </div>
           <div class="camera-tools" id="camera-tools" role="group" aria-label="Камера 3D" hidden>
             <button type="button" data-motion="left" data-icon="left" title="Повернуть влево" aria-label="Повернуть влево"></button>
             <button type="button" data-motion="right" data-icon="right" title="Повернуть вправо" aria-label="Повернуть вправо"></button>
@@ -114,6 +118,7 @@
           <button type="button" id="cancel-wall">Отмена</button>
         </div>
         <div id="notice" role="status" hidden></div>
+        <button type="button" id="retry-scene" hidden>Повторить загрузку 3D</button>
         <div id="clearance-warning" role="alert" hidden>Короб пересекает смеситель. Передвиньте мойку или измените высоту короба над полом.</div>
         <div id="quick-edit" class="quick-edit" role="group" aria-label="Действия с модулем" hidden>
           <button type="button" id="quick-size" title="Изменить размеры"><strong id="quick-name"></strong><small id="quick-dimensions"></small></button>
@@ -178,6 +183,7 @@
           </div>
           <h3>Планировка</h3>
           <div id="layouts" class="choices"></div>
+          <button type="button" class="wide" data-openings>Проверить открывание</button>
           <button type="button" id="draw-wall" class="wide" data-icon="pencil">Нарисовать перегородку</button>
           <details class="room-details">
             <summary>Стены, проёмы и препятствия</summary>
@@ -207,6 +213,7 @@
               <button type="button" id="move-next" aria-label="Сдвинуть вперёд на 50 мм">+50 мм</button>
               <button type="button" id="remove">Удалить</button>
             </div>
+            <button type="button" class="wide" id="check-module">Проверить открывание</button>
             <details id="precise">
               <summary>Точные размеры · шаг 1 мм</summary>
               <form id="size-form">
@@ -273,6 +280,21 @@
         <p class="editor-message" id="editor-message" role="status"></p>
         </div>
       </aside>
+      <dialog id="opening-check" aria-labelledby="check-title" aria-describedby="check-note">
+        <div class="check-header">
+          <h2 id="check-title">Открывание фасадов</h2>
+          <button id="check-close" type="button" aria-label="Закрыть проверку" autofocus>✕</button>
+        </div>
+        <div class="check-pages">
+          <button id="check-prev" type="button" aria-label="Предыдущий модуль">←</button>
+          <strong id="check-name" aria-live="polite"></strong>
+          <button id="check-next" type="button" aria-label="Следующий модуль">→</button>
+        </div>
+        <svg id="check-plan" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="План с зоной открывания"></svg>
+        <div id="check-result" role="status"></div>
+        <p id="check-note">Оценка для одного фасада за раз. Петли одиночной дверцы слева, угол 90°. Ход ящика и выступ ручек примерные. Подъёмники и встроенную технику проверьте отдельно.</p>
+        <button id="check-edit" type="button" class="primary wide">Настроить модуль</button>
+      </dialog>
       <div class="dock" aria-label="Быстрые действия конструктора">
         <button type="button" id="open-editor" aria-expanded="false" aria-controls="editor">Настроить</button>
         <button type="button" id="open-modules">+ Модуль</button>
@@ -284,6 +306,7 @@
         <a href="#studio" class="back-to-studio">↑ К конструктору</a>
         <p class="eyebrow">Ваш проект</p><h2 id="estimate-title">Предварительный расчёт</h2>
         <div id="estimate-body"></div>
+        <button type="button" class="wide" data-openings>Проверить открывание</button>
         <p class="note">Это ориентир за мебель. Техника, доставка и монтаж не включены. Точную смету подготовим после замера и согласования материалов.</p>
         <div class="actions" aria-label="Сохранение проекта">
           <button type="button" data-action="empty">Новая кухня</button>

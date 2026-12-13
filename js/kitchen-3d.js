@@ -1086,6 +1086,160 @@
       ? {x:row.x+m.start,z:row.z,w:m.width,d:depth}
       : {x:row.x-(m.row === 'right' ? depth : 0),z:row.z+m.start,w:depth,d:m.width};
   }
+  const hinged = new Set(['base','sink','hob','tall','cabinet','glassUpper','glassBase','glassTall','cornerUpper']);
+  const sliding = new Set(['drawers','drawers2','drawers4','bottle']);
+  function frontFrame(s,m) {
+    // Local x runs along the facade, z points into the aisle.
+    const b = box(s,m,moduleDepth(m));
+    const [x,z,a,c] = {
+      back:[b.x,b.z+b.d,1,0],left:[b.x+b.w,b.z+b.d,0,-1],
+      right:[b.x,b.z,0,1],island:[b.x+b.w,b.z,-1,0]
+    }[m.row];
+    const turn = (u,v,w,d,cos,sin) => {
+      const dx = w*cos-d*sin, dz = w*sin+d*cos;
+      return {x:u+Math.min(0,dx),z:v+Math.min(0,dz),w:Math.abs(dx),d:Math.abs(dz)};
+    };
+    return {
+      matrix:`matrix(${a} ${c} ${-c} ${a} ${x} ${z})`,
+      world:(u,v,w,d) => turn(x+a*u-c*v,z+c*u+a*v,w,d,a,c),
+      local:b => turn(a*(b.x-x)+c*(b.z-z),a*(b.z-z)-c*(b.x-x),b.w,b.d,a,-c)
+    };
+  }
+  function openingChecks(s) {
+    const bodies = features(s).filter(f => f.depth).map(f => ({
+      ...featureBox(s,f),name:featureNames[f.type],low:f.sill,high:f.sill+f.height
+    }));
+    const wall = {low:0,high:s.height};
+    bodies.push(
+      {...wall,x:-100,z:0,w:100,d:sideLength(s,'left'),name:wallNames.left},
+      {...wall,x:s.width,z:0,w:100,d:sideLength(s,'right'),name:wallNames.right},
+      {...wall,x:0,z:s.depth,w:s.width,d:100,name:wallNames.front},
+      {...wall,x:0,z:-100,w:s.width,d:100,name:wallNames.back}
+    );
+    const checks = [];
+    for (const m of s.modules) {
+      const kind = category(m), w = m.width, name = catalog[m.type][0];
+      const low = kind === 'upper' ? 1455 : kind === 'furniture' ? 0 : 103;
+      const high = (kind === 'upper' ? low : 0)+moduleHeight(m);
+      bodies.push({...box(s,m,moduleDepth(m)),id:m.id,name,low,high});
+      if (kind === 'furniture') continue;
+      const frame = frontFrame(s,m);
+      const drawer = sliding.has(m.type);
+      const split = hinged.has(m.type) && w >= 600 && m.type !== 'cornerUpper';
+      const radius = drawer ? Math.min(500,moduleDepth(m)-50) : w/(split ? 2 : 1)-10;
+      const reach = s.finish.handles === 'push' ? 0 : s.finish.handles === 'gola' && kind !== 'tall' && !m.type.startsWith('glass') ? 15 : 42;
+      const top = high-(kind === 'lower' ? 38 : 0);
+      const glass = m.type.startsWith('glass');
+      const vertical = kind === 'tall' || glass;
+      const length = glass ? 146 : w*(split ? .22 : .4);
+      const y = kind === 'upper' ? low+(glass ? 131 : 65) : kind === 'tall' ? low+(top-low)*(glass ? .52 : .55) : top-(glass ? 131 : 67);
+      const handles = [];
+      if (drawer || hinged.has(m.type)) checks.push({
+        m,frame,drawer,split,radius,reach,low,top,handles
+      });
+      const handle = (center,width,y,height,depth) => {
+        const grip = {start:center-width/2,end:center+width/2,low:y-height/2,high:y+height/2};
+        handles.push(grip);
+        bodies.push({...frame.world(grip.start,0,width,depth),id:m.id,name:'Ручка: '+name,low:grip.low,high:grip.high});
+      };
+      if (['oven','ovenOnly','ovenTower','duoTower'].includes(m.type)) {
+        handle(w/2,(w-19)*.83,kind === 'tall' ? 1177 : 686,24,67);
+      }
+      if (!reach) continue;
+      if (drawer && m.type !== 'bottle') {
+        const count = {drawers:3,drawers2:2,drawers4:4}[m.type];
+        for (let i=0;i<count;i++) handle(w/2,w*.45,low+(i+.5)*(top-low)/count+52,16,reach);
+      } else if (m.type === 'fridge') {
+        handle(w*.86,16,low+485,310,reach);
+        handle(w*.86,16,low+1030,440,reach);
+      } else if (m.type === 'niche') {
+        for (const level of [660,1580]) handle(w*.84,16,low+level,180,reach);
+      } else if (m.type === 'lift') {
+        for (const level of [low,(low+top)/2]) handle(w/2,w*.32,level+55,16,reach);
+      } else if (['ovenTower','duoTower'].includes(m.type)) {
+        handle(w/2,w*.4,669,16,reach);
+        handle(w/2,w*.4,m.type === 'duoTower' ? 1801 : 1411,16,reach);
+      } else if (hinged.has(m.type) || ['bottle','dishwasher'].includes(m.type)) {
+        for (const u of split ? [w/4,3*w/4] : [w/2]) {
+          const center = glass ? u+(u>w/2 ? -1 : 1)*(radius/2-16) : u;
+          handle(center,vertical ? 16 : length,y,vertical ? length : 16,reach);
+        }
+      }
+    }
+    for (const check of checks) {
+      const {m,frame,drawer,split,radius,reach,low,top} = check;
+      check.blocks = bodies.filter(body => {
+        if (body.id === m.id || body.low >= top || body.high <= low) return false;
+        const b = frame.local(body);
+        if (b.z+b.d <= 0 || b.z >= radius+reach) return false;
+        const atHeight = grip => body.low < grip.high && body.high > grip.low;
+        if (drawer) {
+          if (b.z < radius && b.x < m.width-6 && b.x+b.w > 6) return true;
+          return check.handles.some(grip => atHeight(grip) && b.x < grip.end && b.x+b.w > grip.start);
+        }
+        // Nearest point of the obstacle inside the quarter-circle swept by each leaf.
+        const leaf = left => {
+          const x = left-5, z = Math.max(0,b.z);
+          if (x+b.w > 0 && Math.hypot(Math.max(0,x),z) < radius) return true;
+          const grip = check.handles[0];
+          return grip && atHeight(grip) && x < 0 && x+b.w > -reach &&
+            b.z < grip.end-5 && b.z+b.d > grip.start-5;
+        };
+        return leaf(b.x) || (split && leaf(m.width-b.x-b.w));
+      });
+    }
+    return checks.sort((a,b) => Number(!!b.blocks.length)-Number(!!a.blocks.length));
+  }
+  let checks = [], checkIndex = 0;
+  function renderChecks() {
+    checks = openingChecks(state);
+    const risks = checks.filter(c => c.blocks.length).length;
+    for (const b of document.querySelectorAll('[data-openings]')) {
+      b.hidden = !checks.length;
+      b.dataset.risk = String(risks > 0);
+      b.textContent = risks ? `Проверить открывание · рисков: ${risks}` : 'Проверить открывание';
+    }
+    const current = checks.find(c => c.m.id === selected);
+    $('check-module').hidden = !current;
+    $('check-module').dataset.risk = String(!!current?.blocks.length);
+    $('check-module').textContent = current?.blocks.length ? 'Может задеть при открывании' : 'Проверить открывание';
+  }
+  function showCheck(index) {
+    if (!checks.length) return;
+    checkIndex = (index+checks.length)%checks.length;
+    const {m,blocks,drawer,split,radius,reach,frame} = checks[checkIndex];
+    const risk = blocks.length > 0, color = risk ? '#bd3618' : '#257744';
+    $('check-name').textContent = `${checkIndex+1} / ${checks.length} · ${catalog[m.type][0]} ${m.width} мм`;
+    $('check-prev').disabled = $('check-next').disabled = checks.length === 1;
+    const action = drawer ? `Выдвижение ≈ ${radius} мм` : `${split ? 'Две створки' : 'Одна створка'} · радиус ≈ ${Math.round(radius)} мм`;
+    const obstacles = [...new Set(blocks.map(b => b.name))].join(', ');
+    $('check-result').dataset.risk = String(risk);
+    $('check-result').textContent = `${rowNames[m.row]} · ${action}. `+
+      (risk ? `Возможная помеха — ${obstacles}.` : 'В зоне открывания помех не найдено.');
+    const svg = $('check-plan');
+    drawPlan(svg,false);
+    const g = shape('g',{'data-opening':m.id,transform:frame.matrix,stroke:color,'stroke-width':14,fill:color,'fill-opacity':.21});
+    const grip = checks[checkIndex].handles[0];
+    g.append(shape('rect',{x:0,y:-moduleDepth(m),width:m.width,height:moduleDepth(m),fill:'none','stroke-width':26}));
+    if (drawer) {
+      g.append(shape('rect',{x:6,y:0,width:m.width-12,height:radius,'stroke-dasharray':'32 14'}));
+      if (grip) g.append(shape('rect',{x:grip.start,y:radius,width:grip.end-grip.start,height:reach}));
+    } else {
+      const d = `M5 0h${radius}A${radius} ${radius} 0 0 1 5 ${radius}Z`;
+      const leaf = shape('g',{});
+      leaf.append(shape('path',{d}));
+      if (grip) leaf.append(shape('rect',{x:5-reach,y:grip.start-5,width:reach,height:grip.end-grip.start}));
+      g.append(leaf);
+      if (split) {
+        const other = leaf.cloneNode(true);
+        other.setAttribute('transform',`translate(${m.width} 0) scale(-1 1)`);
+        g.append(other);
+      }
+    }
+    svg.append(g);
+    for (const b of blocks) svg.append(shape('rect',{x:b.x,y:b.z,width:b.w,height:b.d,fill:'#d43b16','fill-opacity':.32,stroke:'#a32c0d','stroke-width':14}));
+    if (!$('opening-check').open) $('opening-check').showModal();
+  }
   const svgNS = 'http://www.w3.org/2000/svg';
   function shape(tag, attrs, text) {
     const el = document.createElementNS(svgNS,tag);
@@ -1326,31 +1480,52 @@
   }
   // Pending optional resources must not hold up window.load and native printing.
   const loaded = new Promise(resolve => window.addEventListener('load',resolve,{once:true}));
-  async function loadScript(id) {
-    await loaded;
-    return new Promise((resolve,reject) => {
+  const scripts = new Map();
+  function loadScript(id,ready) {
+    if (scripts.has(id)) return scripts.get(id);
+    const loading = loaded.then(() => new Promise((resolve,reject) => {
       const script = document.createElement('script');
       script.src = $(id).href;
-      script.onload = resolve;
-      script.onerror = reject;
+      const failed = () => {
+        scripts.delete(id);
+        script.remove();
+        reject(new Error(id));
+      };
+      script.onload = () => !ready || ready() ? resolve() : failed();
+      script.onerror = failed;
       document.head.append(script);
-    });
+    }));
+    scripts.set(id,loading);
+    return loading;
   }
   async function start3d(firstVisit) {
     let open = firstVisit;
     const stayOnPlan = () => { open = false; };
+    $('retry-scene').hidden = true;
+    $('scene-loading').hidden = false;
+    $('scene-loading').textContent = 'Загружаем 3D. План уже можно редактировать.';
+    $('view3d').title = 'Загружаем 3D';
+    const slow = setTimeout(() => {
+      stayOnPlan();
+      $('scene-loading').textContent = '3D ещё загружается. Продолжайте на плане и включите 3D, когда кнопка станет доступна.';
+    },8000);
     document.addEventListener('pointerdown',stayOnPlan,true);
     document.addEventListener('keydown',stayOnPlan,true);
     try {
-      await loadScript('three-script');
-      await Promise.all([loadScript('controls-script'),loadScript('scene-script')]);
-      if (!window.THREE?.OrbitControls || !window.createKitchenScene) throw new Error('Missing 3D library');
+      await Promise.all([
+        loadScript('three-script',() => window.THREE?.WebGLRenderer)
+          .then(() => loadScript('controls-script',() => window.THREE?.OrbitControls)),
+        loadScript('scene-script',() => window.createKitchenScene)
+      ]);
       $('view3d').disabled = $('view-storage').disabled = false;
       $('view3d').title = 'Вид 3D';
       if (open) setView('3d');
+      else $('plan-tip').textContent = '3D готово. Нажмите «3D», чтобы посмотреть кухню.';
     } catch (_) {
-      disable3d('Не удалось загрузить 3D. Продолжайте на плане 2D или обновите страницу.');
+      disable3d('Не удалось загрузить 3D. Продолжайте на плане 2D или повторите загрузку.');
+      $('retry-scene').hidden = false;
     } finally {
+      clearTimeout(slow);
       $('scene-loading').hidden = true;
       document.removeEventListener('pointerdown',stayOnPlan,true);
       document.removeEventListener('keydown',stayOnPlan,true);
@@ -1397,7 +1572,10 @@
       setCamera:scene.setCamera,
       refresh:scene.refresh,
       moveCamera:scene.moveCamera,
-      snapshot:scene.snapshot,
+      snapshot() {
+        if (mode !== '3d' || sceneUpdate || move) this.draw();
+        return scene.snapshot();
+      },
       draw() {
         const s = state;
         const parts = s.modules.map((m) => {
@@ -1435,6 +1613,7 @@
     clearTimeout(sceneUpdate);
     if (next !== '3d') return;
     sceneUpdate = setTimeout(() => {
+      sceneUpdate = 0;
       try {
         view ||= make3d();
         view.draw();
@@ -1608,7 +1787,6 @@
       try {
         if (!$('view3d').disabled) {
           view ||= make3d();
-          view.draw();
           const src = view.snapshot();
           if (src) visuals.append(element('img','',{src,alt:'Трёхмерный вид кухни'}));
         }
@@ -1621,17 +1799,26 @@
     window.addEventListener('beforeprint',() => {if (!prepared) preparePrint();});
     window.addEventListener('afterprint',() => {prepared = false;});
     $('print').addEventListener('click',async () => {
-      if (!$('view3d').disabled) {
-        await Promise.race([
-          Promise.allSettled([...$('materials').children].map(image => image.decode())),
-          new Promise(resolve => setTimeout(resolve,1500))
-        ]);
+      const buttons = document.querySelectorAll('#print,[data-action=print]');
+      const label = $('print').textContent;
+      for (const b of buttons) b.disabled = true;
+      $('print').textContent = 'Готовим проект…';
+      try {
+        if (!$('view3d').disabled) {
+          await Promise.race([
+            Promise.allSettled([...$('materials').children].map(image => image.decode())),
+            new Promise(resolve => setTimeout(resolve,1500))
+          ]);
+        }
+        const image = preparePrint();
+        if (image) await image.decode().catch(() => image.remove());
+        prepared = true;
+        window.print();
+      } finally {
+        prepared = false;
+        $('print').textContent = label;
+        for (const b of buttons) b.disabled = false;
       }
-      const image = preparePrint();
-      if (image) await image.decode().catch(() => image.remove());
-      prepared = true;
-      try { window.print(); }
-      finally { prepared = false; }
     });
   }
   function installLead() {
@@ -1733,6 +1920,7 @@
   function render() {
     stopWall();
     $('clearance-warning').hidden = !tapConflict();
+    renderChecks();
     drawPlan($('plan'),true);
     renderEditor();
     renderEstimate();
@@ -1838,6 +2026,16 @@
     });
   }
   function init() {
+    for (const b of document.querySelectorAll('[data-openings]')) b.onclick = () => showCheck(0);
+    $('check-module').onclick = () => showCheck(checks.findIndex(c => c.m.id === selected));
+    $('check-prev').onclick = () => showCheck(checkIndex-1);
+    $('check-next').onclick = () => showCheck(checkIndex+1);
+    $('check-close').onclick = () => $('opening-check').close();
+    $('check-edit').onclick = () => {
+      $('opening-check').close();
+      $('studio').scrollIntoView({block:'start'});
+      select(checks[checkIndex].m.id,true);
+    };
     options($('feature-type'),Object.entries(featureNames),'window');
     $('add-feature').addEventListener('click',() => addFeature());
     for (const wall of ['left','right']) $('length-'+wall).addEventListener('change',(e) => {
@@ -1885,7 +2083,7 @@
     $('open-modules').addEventListener('click',() => setTab('modules',true));
     $('close-editor').addEventListener('click',() => closeEditor());
     $('dock-total').addEventListener('click',() => closeEditor());
-    document.addEventListener('keydown',(e) => { if (e.key === 'Escape') closeEditor(); });
+    document.addEventListener('keydown',(e) => { if (e.key === 'Escape' && !$('opening-check').open) closeEditor(); });
     $('next-modules').addEventListener('click',() => setTab('modules'));
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
     $('module-width').addEventListener('change',(e) => edit({width:Number(e.target.value)}));
@@ -1926,6 +2124,11 @@
     $('view-storage').onclick = () => showStorage(true,true);
     $('view2d').addEventListener('click',() => setView('2d'));
     $('view3d').addEventListener('click',() => setView('3d'));
+    $('retry-scene').addEventListener('click',() => {
+      $('onboarding').hidden = false;
+      start3d(true);
+    });
+    for (const b of $('zoom').children) b.onclick = () => view?.moveCamera(b.dataset.zoom);
     $('fullscreen').addEventListener('click',async () => {
       try {
         if (document.fullscreenElement === $('studio')) await document.exitFullscreen();

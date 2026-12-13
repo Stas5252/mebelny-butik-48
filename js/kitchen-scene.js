@@ -35,6 +35,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   const ray = new T.Raycaster();
   const canvas = renderer.domElement;
   const measures = host.querySelector('#measures');
+  const zoom = host.parentElement.querySelector('#zoom');
   let measuredParts = [], focusId;
   let pointer, emptyTap, outline, outlineOrigin;
   function pointerRay(event) {
@@ -314,6 +315,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (measures.hasAttribute('hidden')) return;
     const W = viewportWidth, H = viewportHeight;
     const compact = W < 600;
+    const zoomWidth = zoom.offsetWidth, zoomHeight = zoom.offsetHeight;
     const taken = [];
     const lines = [], labels = [];
     const project = p => {
@@ -338,6 +340,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         const ox = nx*distance*sign, oy = ny*distance*sign;
         const x = (a[0]+b[0])/2+ox, y = (a[1]+b[1])/2+oy;
         if (x < width/2+4 || x > W-width/2-4 || y < 13+avoidTop || y > H-78 ||
+            (zoomWidth && x+width/2 > W-zoomWidth-12 && y < zoomHeight+21) ||
             taken.some(t => Math.abs(x-t.x)<(width+t.width)/2+4 && Math.abs(y-t.y)<24)) continue;
         taken.push({x,y,width});
         const cls = active ? 'active' : kind;
