@@ -808,8 +808,9 @@ window.createKitchenScene = function (host, onLost, edit) {
         if (chimney) {
           const slope = part(cabinet,new T.CylinderGeometry(.22,.5,.145,4,1,false,Math.PI/4),steel,0,y+.126,.065);
           slope.scale.set(w*1.41,1,.65);
-          box(cabinet,0,y+.434,-.038,w*.42,.572,.26,steel);
-          for (let i=0;i<5;i++) box(cabinet,0,y+.625+i*.012,.093,w*.30,.005,.003,frameMat);
+          const shaftHeight = h-.148;
+          box(cabinet,0,y+h-shaftHeight/2,-.038,w*.42,shaftHeight,.26,steel);
+          for (let i=0;i<5;i++) box(cabinet,0,y+h-.095+i*.012,.093,w*.30,.005,.003,frameMat);
           continue;
         }
       }

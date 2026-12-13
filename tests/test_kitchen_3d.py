@@ -945,6 +945,25 @@ class KitchenPlannerTests(unittest.TestCase):
             .modules.map(m => m.start)"""), [1200, 1200])
         context.close()
 
+    def test_chimney_height_matches_saved_3d_geometry(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [dict(type='hood', id=1, row='back', start=600, width=600)])
+        page.locator('[data-tab=finish]').click()
+        page.locator('#extractor').select_option('chimney')
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').click()
+        page.locator('#quick-size').click()
+        page.locator('#exact-height').fill('1080')
+        page.locator('#size-form button').click()
+        expect(page.locator('#quick-dimensions')).to_have_text('600 × 1080 × 340 мм')
+        page.reload()
+        self.watch_scene(page)
+        self.assertTrue(page.evaluate("""blocks.some(b =>
+            Math.abs(b.max.x-b.min.x-.252)<.001 && Math.abs(b.max.z-b.min.z-.26)<.001 &&
+            Math.abs(b.min.y-1.603)<.001 && Math.abs(b.max.y-2.535)<.001)"""))
+
     def test_upper_size_respects_window_and_ceiling(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
