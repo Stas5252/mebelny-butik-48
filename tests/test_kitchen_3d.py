@@ -377,6 +377,17 @@ class KitchenPlannerTests(unittest.TestCase):
             expect(page.locator('#check-result')).to_contain_text('Угловой модуль' if risk else 'помех не найдено')
             page.keyboard.press('Escape')
 
+    def test_opening_check_sill_protrusion_and_height(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        for start,sill,risk in [(40,1650,True),(90,1650,False),(40,1350,False)]:
+            self.load_project(page,[dict(id=1,type='cabinet',row='back',width=450,start=start)],
+                              features=[dict(type='window',wall='left',start=400,width=800,height=800,sill=sill,depth=0)])
+            page.locator('#room [data-openings]').click()
+            expect(page.locator('#check-result')).to_contain_text('Подоконник' if risk else 'помех не найдено')
+            page.keyboard.press('Escape')
+
     def test_opening_check_wall_clearance_and_split_glass(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)

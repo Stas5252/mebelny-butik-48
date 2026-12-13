@@ -1106,9 +1106,11 @@
     };
   }
   function openingChecks(s) {
-    const bodies = features(s).filter(f => f.depth).map(f => ({
-      ...featureBox(s,f),name:featureNames[f.type],low:f.sill,high:f.sill+f.height
-    }));
+    const bodies = [];
+    for (const f of features(s)) {
+      if (f.depth) bodies.push({...featureBox(s,f),name:featureNames[f.type],low:f.sill,high:f.sill+f.height});
+      if (f.type === 'window') bodies.push({...featureBox(s,f,80),name:'Подоконник',low:f.sill-30,high:f.sill});
+    }
     for (const corner of cornerUnits(s)) {
       bodies.push({...corner,w:cornerSize,d:cornerSize,name:cornerName,low:0,high:worktopHeight});
     }
