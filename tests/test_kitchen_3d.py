@@ -388,6 +388,18 @@ class KitchenPlannerTests(unittest.TestCase):
             expect(page.locator('#check-result')).to_contain_text('Подоконник' if risk else 'помех не найдено')
             page.keyboard.press('Escape')
 
+    def test_opening_check_niche_doors_exclude_open_middle(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        for sill,risk in [(500,True),(1100,False),(1700,True)]:
+            self.load_project(page,[dict(id=1,type='niche',row='back',width=600,start=1000)],
+                              features=[dict(type='duct',wall='left',start=1000,width=100,height=120,sill=sill,depth=1150)])
+            page.locator('#room [data-openings]').click()
+            expect(page.locator('#check-result')).to_contain_text('Дверцы над и под нишей')
+            expect(page.locator('#check-result')).to_contain_text('Короб' if risk else 'помех не найдено')
+            page.keyboard.press('Escape')
+
     def test_opening_check_wall_clearance_and_split_glass(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)

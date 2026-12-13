@@ -1086,7 +1086,7 @@
       ? {x:row.x+m.start,z:row.z,w:m.width,d:depth}
       : {x:row.x-(m.row === 'right' ? depth : 0),z:row.z+m.start,w:depth,d:m.width};
   }
-  const hinged = new Set(['base','sink','hob','tall','cabinet','glassUpper','glassBase','glassTall','cornerUpper']);
+  const hinged = new Set(['base','sink','hob','tall','cabinet','glassUpper','glassBase','glassTall','cornerUpper','niche']);
   const sliding = new Set(['drawers','drawers2','drawers4','bottle']);
   function frontFrame(s,m) {
     // Local x runs along the facade, z points into the aisle.
@@ -1130,7 +1130,7 @@
       if (kind === 'furniture') continue;
       const frame = frontFrame(s,m);
       const drawer = sliding.has(m.type);
-      const split = hinged.has(m.type) && w >= 600 && m.type !== 'cornerUpper';
+      const split = hinged.has(m.type) && w >= 600 && !['cornerUpper','niche'].includes(m.type);
       const radius = drawer ? Math.min(500,moduleDepth(m)-50) : w/(split ? 2 : 1)-10;
       const reach = s.finish.handles === 'push' ? 0 : s.finish.handles === 'gola' && kind !== 'tall' && !m.type.startsWith('glass') ? 15 : 42;
       const top = high-(kind === 'lower' ? 38 : 0);
@@ -1174,7 +1174,9 @@
     for (const check of checks) {
       const {m,frame,drawer,split,radius,reach,low,top} = check;
       check.blocks = bodies.filter(body => {
-        if (body.id === m.id || body.low >= top || body.high <= low) return false;
+        const overlaps = (bottom,upper) => body.low < upper && body.high > bottom;
+        if (body.id === m.id || !overlaps(low,top)) return false;
+        if (m.type === 'niche' && !overlaps(low+10,low+810) && !overlaps(low+1420,low+2060)) return false;
         const b = frame.local(body);
         if (b.z+b.d <= 0 || b.z >= radius+reach) return false;
         const atHeight = grip => body.low < grip.high && body.high > grip.low;
@@ -1186,8 +1188,8 @@
         const leaf = left => {
           const x = left-5, z = Math.max(0,b.z);
           if (x+b.w > 0 && Math.hypot(Math.max(0,x),z) < radius) return true;
-          const grip = check.handles[0];
-          return grip && atHeight(grip) && x < 0 && x+b.w > -reach &&
+          const grip = check.handles.find(atHeight);
+          return grip && x < 0 && x+b.w > -reach &&
             b.z < grip.end-5 && b.z+b.d > grip.start-5;
         };
         return leaf(b.x) || (split && leaf(m.width-b.x-b.w));
@@ -1216,7 +1218,8 @@
     const risk = blocks.length > 0, color = risk ? '#bd3618' : '#257744';
     $('check-name').textContent = `${checkIndex+1} / ${checks.length} · ${catalog[m.type][0]} ${m.width} мм`;
     $('check-prev').disabled = $('check-next').disabled = checks.length === 1;
-    const action = drawer ? `Выдвижение ≈ ${radius} мм` : `${split ? 'Две створки' : 'Одна створка'} · радиус ≈ ${Math.round(radius)} мм`;
+    const leaves = m.type === 'niche' ? 'Дверцы над и под нишей' : split ? 'Две створки' : 'Одна створка';
+    const action = drawer ? `Выдвижение ≈ ${radius} мм` : `${leaves} · радиус ≈ ${Math.round(radius)} мм`;
     const obstacles = [...new Set(blocks.map(b => b.name))].join(', ');
     $('check-result').dataset.risk = String(risk);
     $('check-result').textContent = `${rowNames[m.row]} · ${action}. `+
