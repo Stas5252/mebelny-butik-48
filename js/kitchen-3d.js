@@ -555,7 +555,14 @@
     const list = recentProjects().filter(item => item.code !== code && item.code !== next)
       .map(({code,time}) => ({code,time}));
     list.unshift({code,time:Date.now()});
-    localStorage.setItem(recentKey,JSON.stringify(list.slice(0,5)));
+    const original = localStorage.getItem(recentKey);
+    const updated = JSON.stringify(list.slice(0,5));
+    localStorage.setItem(recentKey,updated);
+    return () => {
+      if (localStorage.getItem(recentKey) !== updated) return;
+      if (original === null) localStorage.removeItem(recentKey);
+      else localStorage.setItem(recentKey,original);
+    };
   }
   let state;
   let selected = null;
@@ -591,9 +598,14 @@
     try {
       const stored = localStorage.getItem(key);
       const protectDraft = checkpoint || pendingImport || stored !== lastSaved;
-      if (stored && protectDraft) archiveDraft(stored);
       const data = JSON.stringify({...state,features:features(state)});
-      localStorage.setItem(key,data);
+      const rollback = stored && protectDraft ? archiveDraft(stored) : null;
+      try {
+        localStorage.setItem(key,data);
+      } catch (error) {
+        rollback?.();
+        throw error;
+      }
       lastSaved = data;
       if (protectDraft) renderRecent();
       if (pendingImport) {

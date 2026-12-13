@@ -308,6 +308,31 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#room-width')).to_have_value('4500')
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).width"),4000)
 
+    def test_recent_project_survives_failed_draft_write_without_recovery_link(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        url = page.url
+        self.load_project(page,[dict(id=1,type='base',row='back',start=0,width=600)],width=3900)
+        self.load_project(page,[],width=4100)
+        page.evaluate("""() => {
+            const set = Storage.prototype.setItem;
+            Storage.prototype.setItem = function(k,v) {
+                if (k === 'mb48-kitchen-project-v1') throw new DOMException('Full','QuotaExceededError');
+                set.call(this,k,v);
+            };
+        }""")
+        page.locator('#recent summary').click()
+        page.locator('#recent-list button').click()
+        expect(page.locator('#project-status')).to_contain_text('Автосохранение недоступно')
+        fresh = self.guarded_page(context)
+        fresh.goto(url)
+        expect(fresh.locator('#room-width')).to_have_value('4100')
+        expect(fresh.locator('#recent-list button')).to_contain_text('3900',timeout=2000)
+        fresh.locator('#recent summary').click()
+        fresh.locator('#recent-list button').click()
+        expect(fresh.locator('#plan [data-module]')).to_have_count(1)
+
     def test_reset_with_full_archive_protects_saved_kitchen_on_subsequent_edits(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
