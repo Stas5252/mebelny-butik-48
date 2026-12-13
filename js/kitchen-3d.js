@@ -863,7 +863,7 @@
     const next = copy(state);
     if (next.modules.length >= 48) return announce('В проект можно добавить до 48 модулей.');
     const id = Math.max(0,...next.modules.map((m) => m.id)) + 1;
-    const [name,,widths,standard] = catalog[type];
+    const [,,widths,standard] = catalog[type];
     const row = source?.row ?? (category({type}) === 'furniture' ? 'furniture' : addWall);
     for (const width of source ? [source.width] : [standard,...widths.filter((w) => w !== standard)]) {
       const module = {...source,id,type,row,start:0,width};
@@ -873,7 +873,7 @@
       next.modules.push(module);
       selected = id;
       commit(next);
-      announce(name + ' добавлен. Ширина: ' + width + ' мм.');
+      announce('Добавлено: '+moduleName(module,state.finish)+'. Ширина: '+width+' мм.');
       return;
     }
     announce('В этом ряду нет места для модуля. Выберите другой ряд.');
@@ -1509,7 +1509,8 @@
     }
     const list = [...state.modules].sort((a,b) => Number(category(a) === 'upper')-Number(category(b) === 'upper'));
     for (const m of list) {
-      const [name,kind,,,,symbol] = catalog[m.type];
+      const [,kind,,,,symbol] = catalog[m.type];
+      const name = moduleName(m,state.finish);
       const depth = moduleDepth(m);
       const below = kind === 'upper' ? list.filter(other => category(other) === 'lower' &&
         other.row === m.row && other.start < m.start+m.width && other.start+other.width > m.start) : [];
