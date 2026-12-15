@@ -33,9 +33,9 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio18">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio19">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio18"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio19"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
   <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio18">
@@ -85,7 +85,7 @@
           </div>
           <div class="project-links">
             <button type="button" class="send" data-estimate>Отправить на проверку</button>
-            <button type="button" id="top-total" data-estimate title="Предварительная смета"></button>
+            <button type="button" id="top-total" data-estimate title="Сравнить три комплектации"></button>
             <a href="tel:+79042822376">+7 (904) 282-23-76</a>
           </div>
         </header>
@@ -138,6 +138,7 @@
         <div class="editor-head"><p class="eyebrow">Настройки проекта</p><button type="button" id="close-editor" aria-label="Закрыть настройки">✕</button></div>
         <div id="editor-tabs" class="segmented" role="group" aria-label="Шаги конструктора">
           <button type="button" data-icon="folder" data-samples aria-haspopup="dialog">Кухни с ценами</button>
+          <button type="button" data-icon="sliders" data-estimate>Сравнить цены</button>
           <button type="button" data-icon="room" data-tab="room" aria-pressed="true">Помещение</button>
           <div data-menu="room">
             <button data-target="room-width">Размеры</button>
@@ -171,7 +172,6 @@
           <button data-icon="handle" data-target="handles">Ручки</button>
           <button data-icon="lamp" data-target="lighting">Освещение</button>
           <button data-icon="frame" data-target="cornice">Карнизы и рейлинги</button>
-          <button data-icon="folder" data-estimate>Проект и смета</button>
         </div>
         <div class="inspector" id="inspector">
         <button type="button" id="fold" title="Свернуть панель" aria-label="Свернуть панель">×</button>
@@ -255,6 +255,11 @@
         </section>
         <section id="finish" class="panel" aria-labelledby="finish-title" hidden>
           <h2 id="finish-title">Подберите отделку</h2>
+          <div id="finish-tiers" hidden>
+            <h3>Комплектации по модулям</h3>
+            <div class="tier-options" role="group" aria-label="Выберите комплектацию"></div>
+            <p class="tier-status" aria-live="polite"></p>
+          </div>
           <h3>Рисунок фасадов</h3>
           <div id="profile" class="colors" role="group" aria-label="Рисунок фасадов"></div>
           <p id="profile-cost" aria-live="polite"></p>
@@ -287,7 +292,7 @@
           <h2 id="samples-title">Кухни с ценами</h2>
           <button id="close-samples" type="button" aria-label="Закрыть выбор кухни">×</button>
         </header>
-        <p id="samples-note">Выберите образец салона. Размеры взяты с чертежей, 3D-модели упрощены. После правок стоимость рассчитывается отдельно.</p>
+        <p id="samples-note">Сравните комплектации и выберите образец. У каждого свой размер по чертежу. 3D-модели упрощены, после правок стоимость рассчитывается отдельно.</p>
         <div id="sample-list"></div>
         <p>Цены за мебель без техники, мойки, доставки и монтажа. <a href="./#calc" target="_blank" rel="noopener">Фото и чертежи на сайте ↗</a></p>
       </dialog>
@@ -316,6 +321,12 @@
       <div class="receipt">
         <a href="#studio" class="back-to-studio">↑ К конструктору</a>
         <p class="eyebrow">Ваш проект</p><h2 id="estimate-title">Предварительный расчёт</h2>
+        <section id="estimate-tiers" aria-labelledby="tier-title" hidden>
+          <h3 id="tier-title">Три комплектации вашей кухни</h3>
+          <p class="spec">Ориентиры по модулям. Меняются фасады, столешница, ручки и цоколь. Размеры и расстановка сохранятся.</p>
+          <div class="tier-options" role="group" aria-labelledby="tier-title"></div>
+          <p class="tier-status" aria-live="polite"></p>
+        </section>
         <button type="button" data-samples aria-haspopup="dialog">Кухни с ценами</button>
         <div id="estimate-body"></div>
         <button type="button" class="wide" data-openings>Проверить открывание</button>

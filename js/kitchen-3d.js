@@ -332,7 +332,7 @@
     }
     return best;
   }
-  const sampleGroups = ['Отдельный холодильник и наклонная вытяжка','Встроенный холодильник и вытяжка'];
+  const sampleGroups = ['Отдельный холодильник и наклонная вытяжка','Встроенный холодильник и встроенная вытяжка'];
   const tiers = ['Стандарт','Комфорт','Премиум'];
   const samples = {
     soloStandard:{
@@ -373,6 +373,8 @@
     }
   };
   const sampleProjects = new Map();
+  const sampleIds = sampleGroups.map((_,group) => tiers.map((_,tier) =>
+    Object.keys(samples).find(id => samples[id].group === group && samples[id].tier === tier)));
   function sampleProject(id) {
     if (sampleProjects.has(id)) return sampleProjects.get(id);
     const sample = samples[id];
@@ -401,28 +403,36 @@
     };
     for (const [group,title] of sampleGroups.entries()) {
       const section = element('section');
-      section.append(element('h3',title));
-      for (const [id,sample] of Object.entries(samples)) {
-        if (sample.group !== group) continue;
+      const choices = element('div','',{class:'sample-choices',role:'group','aria-label':title});
+      const spec = element('div','',{class:'sample-spec','aria-live':'polite'});
+      const open = button('',{class:'primary wide'},() => {
+        const id = choices.querySelector('[aria-pressed=true]').dataset.sample;
+        if (!confirm('Заменить текущую кухню образцом «'+tiers[samples[id].tier]+'»? Действие можно отменить.')) return;
+        dialog.close();
+        selected = null;
+        addWall = 'back';
+        closeEditor(true);
+        setTab('room');
+        commit(copy(sampleProject(id)),state,true);
+        $('studio').scrollIntoView();
+      });
+      function preview(id) {
+        for (const card of choices.children) card.setAttribute('aria-pressed',String(card.dataset.sample === id));
+        spec.textContent = samples[id].spec;
+        open.textContent = 'Открыть «'+tiers[samples[id].tier]+'» в конструкторе';
+      }
+      for (const id of sampleIds[group]) {
+        const sample = samples[id];
         const project = sampleProject(id);
-        const card = button('',{'data-sample':id},() => {
-          if (!confirm('Заменить текущую кухню образцом «'+tiers[sample.tier]+'»? Действие можно отменить.')) return;
-          dialog.close();
-          selected = null;
-          addWall = 'back';
-          closeEditor(true);
-          setTab('room');
-          commit(copy(project),state,true);
-          $('studio').scrollIntoView();
-        });
+        const card = button('',{'data-sample':id},() => preview(id));
         const photo = element('span','',{class:'sample-photo'});
         photo.style.backgroundPosition = `${sample.tier*50}% ${group*100}%`;
-        const info = element('span','',{class:'sample-info'});
-        info.append(element('b',tiers[sample.tier]+' · '+mm.format(project.width)+' мм'),
-          element('small',sample.spec),element('strong','от '+money.format(sample.from)));
-        card.append(photo,info);
-        section.append(card);
+        card.append(photo,element('b',tiers[sample.tier]),element('strong','от '+money.format(sample.from)),
+          element('small',mm.format(project.width)+' мм'));
+        choices.append(card);
       }
+      preview(sampleIds[group][1]);
+      section.append(element('h3',title),choices,spec,open);
       $('sample-list').append(section);
     }
   }
@@ -603,12 +613,17 @@
     url.searchParams.delete('project');
     history.replaceState(history.state,'',url);
   }
+  function demoProject() {
+    const project = copy(initial);
+    project.finish = tierFinish(1,project);
+    return project;
+  }
   function loadDraft() {
     try {
       lastSaved = localStorage.getItem(key);
-      return restore(JSON.parse(lastSaved)) || copy(initial);
+      return restore(JSON.parse(lastSaved)) || demoProject();
     }
-    catch (_) { return copy(initial); }
+    catch (_) { return demoProject(); }
   }
   function recentProjects() {
     const projects = [];
@@ -1844,15 +1859,15 @@
   }
   const modulePrice = m => Math.round(catalog[m.type][4]*m.width/600*
     (moduleHeight(m)/standardHeight(m))*(moduleDepth(m)/standardDepth(m)))+storagePrice(m);
-  function price(corners = cornerUnits(state)) {
+  function price(corners,finish = state.finish) {
     const p = {modules:0,facades:0,profile:0,worktop:0,handles:0,plinth:0};
     const top = islandTop(state);
-    const worktopRate = finishes.worktop[state.finish.worktop][1];
+    const worktopRate = finishes.worktop[finish.worktop][1];
     function addFinishes(width,kind,type,sharedTop = false,m) {
       const hasFront = !openTypes.has(type) && !['drying','bar','radius'].includes(type);
-      if (hasFront) p.facades += Math.round(width*finishes.facade[state.finish.facade][1]*(m ? moduleHeight(m)/standardHeight(m) : 1));
+      if (hasFront) p.facades += Math.round(width*finishes.facade[finish.facade][1]*(m ? moduleHeight(m)/standardHeight(m) : 1));
       if (kind === 'lower' && !sharedTop) p.worktop += Math.round(width*worktopRate*(m ? moduleDepth(m)/baseDepth : 1));
-      if (kind !== 'upper' && type !== 'bar') p.plinth += Math.round(width*finishes.plinth[state.finish.plinth][1]);
+      if (kind !== 'upper' && type !== 'bar') p.plinth += Math.round(width*finishes.plinth[finish.plinth][1]);
     }
     for (const corner of corners) {
       p.modules += catalog.base[4];
@@ -1860,19 +1875,74 @@
     }
     for (const m of state.modules) {
       const width = m.width/1000;
-      if (standalone(m,state.finish)) continue;
+      if (standalone(m,finish)) continue;
       p.modules += modulePrice(m);
-      p.profile += Math.round(solidFrontArea(m,state.finish)*finishes.profile[state.finish.profile][1]);
+      p.profile += Math.round(solidFrontArea(m,finish)*finishes.profile[finish.profile][1]);
       if (category(m) === 'furniture') continue;
       addFinishes(width,category(m),m.type,top && m.row === 'island',m);
       const count = openTypes.has(m.type) || ['drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ? 0 :
         m.type === 'drawers4' ? 4 : ['drawers2','niche','lift'].includes(m.type) ? 2 : m.type === 'cornerUpper' ? 1 :
         m.type === 'drawers' ? 3 : m.type === 'fridge' || (m.width >= 600 && !['dishwasher','hood'].includes(m.type)) ? 2 : 1;
-      p.handles += finishes.handles[state.finish.handles][1]*count;
+      p.handles += finishes.handles[finish.handles][1]*count;
     }
     if (top) p.worktop += Math.round(top.w*worktopRate/1000);
     p.total = Object.values(p).reduce((a,b) => a+b,0);
     return p;
+  }
+  const tierFields = ['facade','worktop','handles','plinth'];
+  function tierFinish(index,project = state) {
+    const group = samples[project.sample]?.group ?? (project.modules.some(m => m.type === 'freeFridge') ? 0 : 1);
+    const preset = sampleProject(sampleIds[group][index]).finish;
+    const finish = {...project.finish};
+    for (const key of tierFields) finish[key] = preset[key];
+    return finish;
+  }
+  function tierComparison(corners) {
+    if (!state.modules.some(m => category(m) !== 'furniture' && !standalone(m,state.finish))) return [];
+    return tiers.map((name,index) => {
+      const finish = tierFinish(index);
+      const active = tierFields.every(k => finish[k] === state.finish[k]);
+      const details = tierFields.map(k => {
+        const label = finishes[k][finish[k]][0];
+        return ['plinth','handles'].includes(k) ? labels[k]+': '+label : label;
+      });
+      const restoresSample = !active && samples[state.sample]?.tier === index &&
+        sampleCode({...state,finish}) === sampleCode(sampleProject(state.sample));
+      return {name,active,details,restoresSample,total:price(corners,finish).total};
+    });
+  }
+  function installTiers() {
+    for (const list of document.querySelectorAll('.tier-options')) {
+      tiers.forEach((name,index) => {
+        const card = button('',{'data-tier':index},() => commit({...state,finish:tierFinish(index)}));
+        card.append(element('b',name),element('strong'),element('small'),element('span'));
+        list.append(card);
+      });
+    }
+  }
+  function renderTiers(options,ref,currentTotal) {
+    for (const panel of [$('estimate-tiers'),$('finish-tiers')]) {
+      panel.hidden = !options.length;
+      if (panel.hidden) continue;
+      const active = options.find(option => option.active);
+      const compact = panel.id === 'finish-tiers';
+      for (const card of panel.querySelectorAll('[data-tier]')) {
+        const option = options[card.dataset.tier];
+        const details = option.details.join(' · ');
+        const delta = option.total-currentTotal;
+        card.setAttribute('aria-pressed',String(option.active));
+        card.title = details;
+        card.querySelector('strong').textContent = '≈ '+money.format(option.total);
+        card.querySelector('small').textContent = compact ? option.details[0] : details;
+        card.querySelector('span').textContent = option.active ? 'Выбрано' :
+          option.restoresSample ? 'Образец '+ref.price :
+          delta === 0 ? 'Та же цена' : (delta > 0 ? '+' : '−')+money.format(Math.abs(delta));
+      }
+      panel.querySelector('.tier-status').textContent = ref?.unchanged
+        ? 'Цена образца без правок — '+ref.price+'. Разница выше рассчитана по модулям, а не от цены образца.'
+        : (active ? 'Выбрано: '+active.name : 'Своя отделка')+' · ≈ '+money.format(currentTotal)+
+          (compact ? '' : '. Разница указана относительно текущей отделки.');
+    }
   }
   const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',basin:'Мойка',tap:'Смеситель',extractor:'Вытяжка',rail:'Рейлинг',total:'Ориентир'};
   function tapConflict() {
@@ -1917,12 +1987,18 @@
     const ref = sampleReference();
     const origin = ref ? [(ref.unchanged ? 'Образец салона: ' : 'Изменённый проект на основе образца: ')+ref.name+' · '+ref.spec] : [];
     if (ref && !ref.unchanged) origin.push('Цена исходного образца: '+ref.price+' (не входит в расчёт)');
+    const options = tierComparison(corners);
+    if (options.length && !ref?.unchanged) {
+      origin.push('Комплектация: '+(options.find(option => option.active)?.name ?? 'Своя отделка'));
+      origin.push('Сравнение по модулям: '+options.map(option => option.name+' ≈ '+money.format(option.total)).join(' · '));
+    }
     const total = ref?.unchanged ? 'Цена образца: '+ref.price : 'Ориентир: '+money.format(price(corners).total);
     return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...origin,...wallSpecs,...features(state).map(featureDescription),...fit,...modules,total].join('\n');
   }
   function renderEstimate(ref) {
     const corners = cornerUnits(state);
     const p = price(corners);
+    renderTiers(tierComparison(corners),ref,p.total);
     const room = element('p',layouts[state.layout]+' · '+state.width+' × '+state.depth+' × '+state.height+' мм · модулей: '+(state.modules.length+corners.length)+
       (corners.length ? ' (угловых: '+corners.length+')' : ''),{class:'spec'});
     const dl = element('dl','',{class:'breakdown'});
@@ -2250,7 +2326,7 @@
       selected = null;
       addWall = 'back';
       setTab(demo ? 'room' : 'modules');
-      commit(demo ? copy(initial) : {...state,modules:[],sample:undefined},state,true);
+      commit(demo ? demoProject() : {...state,modules:[],sample:undefined},state,true);
       renderEditor();
       $('studio').scrollIntoView();
     };
@@ -2294,6 +2370,7 @@
   }
   function init() {
     installSamples();
+    installTiers();
     for (const b of document.querySelectorAll('[data-openings]')) b.onclick = () => showCheck(0);
     $('check-module').onclick = () => showCheck(checks.findIndex(c => c.m.id === selected));
     $('check-prev').onclick = () => showCheck(checkIndex-1);

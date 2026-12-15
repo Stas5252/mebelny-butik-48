@@ -1231,6 +1231,11 @@ class KitchenPlannerTests(unittest.TestCase):
     def test_corner_units_match_scene_plan_and_estimate(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
+        page.locator('[data-tab=finish]').click()
+        page.locator('#facade').select_option('enamel')
+        page.locator('#worktop').select_option('stone')
+        page.locator('#plinth').select_option('color')
+        page.locator('[data-tab=room]').click()
         page.evaluate("""() => {
             window.createKitchenScene = () => ({
                 build(s, parts, palette, selected, corners) { window.sceneCorners = corners; }
@@ -1511,6 +1516,92 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(saved[1], dict(id=2, type='cabinet', width=600, depth=420, start=0, row='back'))
         context.close()
 
+    def test_tiers_compare_change_and_share_same_layout(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.locator('#editor-tabs [data-estimate]').click()
+        cards = page.locator('#estimate-tiers [data-tier]')
+        expect(cards.locator('b')).to_have_text(['Стандарт', 'Комфорт', 'Премиум'])
+        expect(cards.nth(1)).to_have_attribute('aria-pressed', 'true')
+        self.save_screenshot(page, 'tiers-desktop.png')
+
+        def amounts():
+            return [int(''.join(filter(str.isdecimal, text))) for text in cards.locator('strong').all_text_contents()]
+
+        prices = amounts()
+        self.assertTrue(prices[0] < prices[1] < prices[2])
+        previous = prices[1]
+        layout = None
+        for i in [0, 1, 2]:
+            card = cards.nth(i)
+            delta = prices[i] - previous
+            expect(card.locator('span')).to_have_text(('+' if delta > 0 else '−') + f'{abs(delta):,} ₽'.replace(',', ' '))
+            card.click()
+            previous = prices[i]
+            expect(card).to_have_attribute('aria-pressed', 'true')
+            expect(page.locator(f'#finish-tiers [data-tier="{i}"]')).to_have_attribute('aria-pressed', 'true')
+            expect(page.locator('#top-total')).to_have_text(card.locator('strong').inner_text())
+            expect(page.locator('.total dd')).to_have_text(f'{prices[i]:,} ₽'.replace(',', ' '))
+            draft = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+            finish = draft.pop('finish')
+            self.assertEqual(finish['facade'], ['laminate','film','enamel'][i])
+            self.assertEqual(finish['color'], 'sage')
+            self.assertEqual(finish['upper-facade'], 'ivory')
+            if layout is None:
+                layout = draft
+            self.assertEqual(layout, draft)
+            self.assertEqual(amounts(), prices)
+        page.locator('#undo').click()
+        expect(cards.nth(1)).to_have_attribute('aria-pressed', 'true')
+        page.locator('#redo').click()
+        page.reload()
+        expect(cards.nth(2)).to_have_attribute('aria-pressed', 'true')
+        page.locator('[data-tab=finish]').click()
+        page.locator('#worktop').select_option('wood')
+        expect(page.locator('#estimate-tiers [aria-pressed=true]')).to_have_count(0)
+        expect(page.locator('#finish-tiers .tier-status')).to_contain_text('Своя отделка')
+        page.locator('#finish-tiers [data-tier="0"]').click()
+        page.locator('[data-profile=frame]').click()
+        self.assertTrue(all(a > b for a,b in zip(amounts(), prices)))
+        page.locator('#share').click()
+        expect(page.locator('#project-status')).to_contain_text('скопирована')
+        shared = self.guarded_page(context)
+        shared.goto(page.evaluate('navigator.clipboard.readText()'))
+        expect(shared.locator('#estimate-tiers [aria-pressed=true] b')).to_have_text('Стандарт')
+        expect(shared.locator('#top-total')).to_have_text(page.locator('#top-total').inner_text())
+        shared.once('dialog', lambda dialog: dialog.accept())
+        shared.locator('#empty').click()
+        expect(shared.locator('#estimate-tiers')).to_be_hidden()
+
+    def test_tiers_mobile_controls_fit_and_sync(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine != self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.locator('#dock-total').tap()
+        self.save_screenshot(page, 'tiers-mobile.png')
+        for width,height in [(320,568),(568,320),(390,844)]:
+            page.set_viewport_size(dict(width=width,height=height))
+            page.locator('#estimate-tiers [data-tier="2"]').tap()
+            expect(page.locator('#dock-total')).to_have_text(page.locator('.total dd').inner_text())
+            page.locator('.back-to-studio').tap()
+            page.locator('#open-editor').tap()
+            page.locator('[data-tab=finish]').tap()
+            if width == 320:
+                expect(page.locator('#finish-tiers [data-tier="2"]')).to_be_in_viewport(ratio=1)
+            expect(page.locator('#finish-tiers [aria-pressed=true] b')).to_have_text('Премиум')
+            page.locator('#finish-tiers [data-tier="1"]').tap()
+            expect(page.locator('#estimate-tiers [aria-pressed=true] b')).to_have_text('Комфорт')
+            self.assertTrue(page.evaluate("""() => [...document.querySelectorAll(
+                '#estimate-tiers, #finish-tiers, [data-tier], .dock')].every(el => el.scrollWidth <= el.clientWidth)"""))
+            self.save_screenshot(page, f'tier-editor-{width}.png')
+            page.locator('#close-editor').tap()
+            page.locator('#dock-total').tap()
+
     def check_showroom_photos(self, page):
         photos = page.locator('#sample-list .sample-photo')
         expect(photos).to_have_count(6)
@@ -1535,10 +1626,12 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual((len(prices), len(widths)), (6, 6))
         page.locator('#editor-tabs [data-samples]').click()
         expect(page.locator('[data-sample]')).to_have_count(6)
+        expect(page.locator('[data-sample][aria-pressed=true] b')).to_have_text(['Комфорт', 'Комфорт'])
         self.check_showroom_photos(page)
         self.save_screenshot(page, 'samples-desktop.png')
         page.once('dialog', lambda dialog: dialog.dismiss())
         page.locator('[data-sample]').first.click()
+        page.locator('#sample-list .primary').first.click()
         expect(page.locator('#samples')).to_be_visible()
         expect(page.locator('#plan [data-module]')).to_have_count(12)
         page.on('dialog', lambda dialog: dialog.accept())
@@ -1549,7 +1642,13 @@ class KitchenPlannerTests(unittest.TestCase):
             expect(card).to_contain_text(f'от {price} ₽')
             expect(card).to_contain_text(width+' мм')
             card.click()
+            expect(card).to_have_attribute('aria-pressed', 'true')
+            group = page.locator('#sample-list section').nth(i//3)
+            expect(group.locator('.primary')).to_contain_text(card.locator('b').inner_text())
+            group.locator('.primary').click()
             expect(page.locator('#top-total')).to_have_text(f'от {price} ₽')
+            expect(page.locator('#estimate-tiers [aria-pressed=true] b')).to_have_text(card.locator('b').text_content())
+            expect(page.locator('#estimate-tiers .tier-status')).to_contain_text(f'от {price} ₽')
             expect(page.locator('#estimate-body .breakdown')).to_have_count(0)
             expect(page.locator('#module-list')).not_to_contain_text('₽')
             draft = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
@@ -1581,6 +1680,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.on('dialog', lambda dialog: dialog.accept())
         page.locator('#editor-tabs [data-samples]').click()
         page.locator('[data-sample=soloStandard]').click()
+        page.locator('#sample-list .primary').first.click()
         page.locator('#next-modules').click()
         page.locator('#module-list button').nth(1).click()
         page.locator('#storage summary').click()
@@ -1601,18 +1701,26 @@ class KitchenPlannerTests(unittest.TestCase):
         page.on('dialog', lambda dialog: dialog.accept())
         page.locator('#estimate [data-samples]').click()
         page.locator('[data-sample=soloStandard]').click()
+        page.locator('#sample-list .primary').first.click()
         page.evaluate('window.print = () => {}')
         page.locator('#print').click()
         expect(page.locator('#print-plan')).to_contain_text('Цена образца: от 98 000 ₽',timeout=20000)
         expect(page.locator('#print-plan')).to_contain_text('Наклонная вытяжка')
         expect(page.locator('#print-plan')).not_to_contain_text('Шкаф под вытяжку')
         expect(page.locator('#print-plan')).not_to_contain_text('Ориентир:')
+        page.locator('#estimate-tiers [data-tier="1"]').click()
+        expect(page.locator('#estimate-tiers [data-tier="0"] span')).to_have_text('Образец от 98 000 ₽')
+        page.locator('#estimate-tiers [data-tier="0"]').click()
+        expect(page.locator('#top-total')).to_have_text('от 98 000 ₽')
         page.locator('#room-width').fill('3100')
         page.locator('#room-width').press('Tab')
         expect(page.locator('#top-total')).to_contain_text('≈')
         page.locator('#undo').click()
         expect(page.locator('#top-total')).to_have_text('от 98 000 ₽')
         page.locator('#redo').click()
+        page.locator('#estimate-tiers [data-tier="2"]').click()
+        expect(page.locator('#facade')).to_have_value('plastic')
+        expect(page.locator('#estimate-tiers [data-tier="0"] span')).not_to_contain_text('Образец')
         page.reload()
         expect(page.locator('.sample-reference')).to_contain_text('Исходный образец: от 98 000 ₽')
         total = page.locator('.breakdown .total dd').inner_text()
@@ -1621,6 +1729,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#print').click()
         expect(page.locator('#print-plan')).to_contain_text('Ориентир: '+total,timeout=20000)
         expect(page.locator('#print-plan')).to_contain_text('Цена исходного образца: от 98 000 ₽')
+        expect(page.locator('#print-plan')).to_contain_text('Комплектация: Премиум')
         sent = []
 
         def capture(route):
@@ -1635,6 +1744,7 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#lead-submit')).to_be_enabled()
         self.assertIn('Ориентир: '+total, sent[0])
         self.assertIn('Цена исходного образца:', sent[0])
+        self.assertIn('Комплектация: Премиум', sent[0])
         link = sent[0].split('Ссылка на проект: ')[1].splitlines()[0]
         fresh = self.browser.new_context()
         self.addCleanup(fresh.close)
@@ -1661,6 +1771,7 @@ class KitchenPlannerTests(unittest.TestCase):
             page.set_viewport_size(dict(width=w, height=h))
             self.assertTrue(page.locator('#samples').evaluate('el => el.scrollWidth <= el.clientWidth'))
         page.locator('[data-sample=builtPremium]').tap()
+        page.locator('#sample-list .primary').last.tap()
         expect(page.locator('#editor')).to_be_hidden()
         expect(page.locator('#dock-total')).to_have_text('от 284 000 ₽')
         page.locator('#view3d').tap()
@@ -1668,6 +1779,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#dock-total').tap()
         page.locator('#estimate [data-samples]').tap()
         page.locator('[data-sample=soloComfort]').tap()
+        page.locator('#sample-list .primary').first.tap()
         expect(page.locator('#dock-total')).to_have_text('от 138 000 ₽')
         expect(page.locator('#scene')).to_be_visible()
         self.save_screenshot(page, 'sample-3d-mobile.png')
