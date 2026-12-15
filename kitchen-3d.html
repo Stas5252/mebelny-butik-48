@@ -33,9 +33,9 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio19">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio20">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio19"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio20"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
   <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio18">
@@ -46,7 +46,7 @@
 </head>
 <body>
   <div id="startup" role="status">
-    <strong>Мебельный бутик <b>48</b></strong>
+    <strong>Мебельный бутик 48</strong>
     <span>Загружаем конструктор кухни…</span>
     <small>Если загрузка не заканчивается, проверьте соединение и обновите страницу.</small>
     <noscript><p>Для работы конструктора включите JavaScript.</p></noscript>
@@ -64,7 +64,7 @@
     <h1 class="sr-only">3D-конструктор кухни</h1>
     <div class="studio" id="studio">
         <header class="tools">
-          <a class="brand" href="./" title="Вернуться на сайт">Мебельный бутик <b>48</b></a>
+          <a class="brand" href="./" title="Вернуться на сайт">Мебельный бутик&nbsp;48</a>
           <div class="segmented">
             <button id="undo" type="button" data-icon="undo" title="Отменить" aria-label="Отменить" disabled></button>
             <button id="redo" type="button" data-icon="redo" title="Повторить" aria-label="Повторить" disabled></button>
@@ -289,10 +289,10 @@
       </aside>
       <dialog id="samples" aria-labelledby="samples-title" aria-describedby="samples-note">
         <header>
-          <h2 id="samples-title">Кухни с ценами</h2>
+          <div><div class="eyebrow">Ориентиры стоимости</div><h2 id="samples-title">Кухни с ценами</h2></div>
           <button id="close-samples" type="button" aria-label="Закрыть выбор кухни">×</button>
         </header>
-        <p id="samples-note">Сравните комплектации и выберите образец. У каждого свой размер по чертежу. 3D-модели упрощены, после правок стоимость рассчитывается отдельно.</p>
+        <p id="samples-note">Выберите комплектацию, чтобы увидеть фото и размеры. 3D-модели упрощены. После правок смета считается отдельно.</p>
         <div id="sample-list"></div>
         <p>Цены за мебель без техники, мойки, доставки и монтажа. <a href="./#calc" target="_blank" rel="noopener">Фото и чертежи на сайте ↗</a></p>
       </dialog>
@@ -320,10 +320,10 @@
     <section class="estimate" id="estimate" aria-labelledby="estimate-title">
       <div class="receipt">
         <a href="#studio" class="back-to-studio">↑ К конструктору</a>
-        <p class="eyebrow">Ваш проект</p><h2 id="estimate-title">Предварительный расчёт</h2>
+        <div class="eyebrow"><b>01</b> Ваш проект</div><h2 id="estimate-title">Предварительный расчёт</h2>
         <section id="estimate-tiers" aria-labelledby="tier-title" hidden>
           <h3 id="tier-title">Три комплектации вашей кухни</h3>
-          <p class="spec">Ориентиры по модулям. Меняются фасады, столешница, ручки и цоколь. Размеры и расстановка сохранятся.</p>
+          <p class="spec">Меняются фасады, столешница, ручки и цоколь. Размеры и расстановка сохранятся.</p>
           <div class="tier-options" role="group" aria-labelledby="tier-title"></div>
           <p class="tier-status" aria-live="polite"></p>
         </section>
@@ -347,7 +347,7 @@
         </details>
       </div>
       <div class="lead">
-        <p class="eyebrow">Следующий шаг</p><h2>Обсудим вашу кухню</h2>
+        <div class="eyebrow"><b>02</b> Следующий шаг</div><h2>Обсудим вашу кухню</h2>
         <p>Отправьте план в ателье, чтобы уточнить стоимость и договориться о замере.</p>
         <form id="lead-form">
           <div class="fields">

@@ -1613,6 +1613,13 @@ class KitchenPlannerTests(unittest.TestCase):
             return styles.map(style => style.backgroundPosition);
         }""")
         self.assertEqual(len(set(positions)), 6)
+        active = page.locator('#sample-list .sample-photo:visible')
+        expect(active).to_have_count(2)
+        for photo in active.all():
+            image = photo.locator('img')
+            image.evaluate('img => img.decode()')
+            self.assertTrue(image.evaluate("""img => img.naturalWidth >= img.clientWidth &&
+                img.clientHeight <= img.closest('.sample-gallery').clientHeight + 1"""))
 
     def test_showroom_samples_match_homepage_and_share(self):
         context = self.browser.new_context(permissions=['clipboard-read','clipboard-write'])
@@ -1623,6 +1630,8 @@ class KitchenPlannerTests(unittest.TestCase):
         homepage = (Path(__file__).resolve().parents[1] / 'index.html').read_text()
         prices = re.findall(r'kp-tier__val">([\d ]+) ₽', homepage)
         widths = re.findall(r'Чертёж и размеры кухни .*? — ([\d ]+) мм', homepage)
+        photos = re.findall(r'<img src="([^"]+)" alt="Кухня [12] «', homepage)
+        self.assertEqual(len(photos), 6)
         self.assertEqual((len(prices), len(widths)), (6, 6))
         page.locator('#editor-tabs [data-samples]').click()
         expect(page.locator('[data-sample]')).to_have_count(6)
@@ -1644,6 +1653,9 @@ class KitchenPlannerTests(unittest.TestCase):
             card.click()
             expect(card).to_have_attribute('aria-pressed', 'true')
             group = page.locator('#sample-list section').nth(i//3)
+            image = group.locator('.sample-photo:visible img')
+            expect(image).to_have_attribute('src', photos[i])
+            image.evaluate('img => img.decode()')
             expect(group.locator('.primary')).to_contain_text(card.locator('b').inner_text())
             group.locator('.primary').click()
             expect(page.locator('#top-total')).to_have_text(f'от {price} ₽')

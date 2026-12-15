@@ -403,6 +403,9 @@
     };
     for (const [group,title] of sampleGroups.entries()) {
       const section = element('section');
+      const number = group+1;
+      const photos = element('div','',{class:'sample-gallery'});
+      const sources = [`p${number}_standard`,`project_${number}_photo`,`p${number}_premium`];
       const choices = element('div','',{class:'sample-choices',role:'group','aria-label':title});
       const spec = element('div','',{class:'sample-spec','aria-live':'polite'});
       const open = button('',{class:'primary wide'},() => {
@@ -418,6 +421,7 @@
       });
       function preview(id) {
         for (const card of choices.children) card.setAttribute('aria-pressed',String(card.dataset.sample === id));
+        for (const photo of photos.children) photo.hidden = photo.dataset.photo !== id;
         spec.textContent = samples[id].spec;
         open.textContent = 'Открыть «'+tiers[samples[id].tier]+'» в конструкторе';
       }
@@ -425,14 +429,19 @@
         const sample = samples[id];
         const project = sampleProject(id);
         const card = button('',{'data-sample':id},() => preview(id));
-        const photo = element('span','',{class:'sample-photo'});
+        const photo = element('div','',{class:'sample-photo','data-photo':id});
         photo.style.backgroundPosition = `${sample.tier*50}% ${group*100}%`;
-        card.append(photo,element('b',tiers[sample.tier]),element('strong','от '+money.format(sample.from)),
+        const image = element('img','',{loading:'lazy',alt:`${title} · ${tiers[sample.tier]}`});
+        image.onerror = () => image.remove();
+        image.src = `images/${sources[sample.tier]}.webp`;
+        photo.append(image);
+        photos.append(photo);
+        card.append(element('b',tiers[sample.tier]),element('strong','от '+money.format(sample.from)),
           element('small',mm.format(project.width)+' мм'));
         choices.append(card);
       }
       preview(sampleIds[group][1]);
-      section.append(element('h3',title),choices,spec,open);
+      section.append(element('div','Проект кухни '+number,{class:'sample-label'}),photos,element('h3',title),choices,spec,open);
       $('sample-list').append(section);
     }
   }
