@@ -3354,16 +3354,15 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
     if(waApp) waApp.textContent = applianceLines().join('\n');
 
     var d1 = dim1Input ? dim1Input.value.trim() : '';
-    var d2 = dim2Input ? dim2Input.value.trim() : '';
-    if(state.noDims || !d1 || (isCorner && !d2)){
-      if(waDims) waDims.textContent = 'размеры снимет замерщик';
-    } else {
-      if(isCorner && d2){
-        if(waDims) waDims.textContent = d1 + ' × ' + d2 + ' см';
-      } else {
-        if(waDims) waDims.textContent = d1 + ' см';
-      }
+    var d2 = isCorner && dim2Input ? dim2Input.value.trim() : '';
+    var dimensions = 'нужен замер';
+    if(!state.noDims && (d1 || d2)){
+      if(!isCorner) dimensions = d1 + ' см';
+      else if(d1 && d2) dimensions = d1 + ' × ' + d2 + ' см';
+      else dimensions = (d1 ? 'основная стена ' + d1 : 'вторая стена ' + d2) + ' см, нужен замер другой стены';
     }
+    if(waDims) waDims.textContent = dimensions;
+    return dimensions;
   }
   window.startKitchenQuiz = function(tier){
     state.tier = tier;
@@ -3474,15 +3473,12 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
       return;
     }
 
-    updatePreview();
-    var isCorner = state.shape.indexOf('Углов') !== -1 || state.shape.indexOf('П-образ') !== -1;
-    var d1 = dim1Input ? dim1Input.value.trim() : '';
-    var d2 = dim2Input ? dim2Input.value.trim() : '';
+    var dimensions = updatePreview();
     var leadText = 'Подбор кухни:\n' +
       (state.tier ? '• Образец из калькулятора: ' + state.tier + '\n' : '') +
       '• Форма: ' + state.shape + '\n' +
       applianceLines().map(function(line){ return '• ' + line; }).join('\n') + '\n' +
-      '• Размеры кухни: ' + (state.noDims || !d1 || (isCorner && !d2) ? 'нужен замер' : (d1 + (isCorner ? ' × ' + d2 : '') + ' см'));
+      '• Размеры кухни: ' + dimensions;
     if(W.prepareContactProject) W.prepareContactProject(leadText,state.messenger);
 
   });

@@ -50,6 +50,20 @@ class RequestFormTests(unittest.TestCase):
   form.locator('[name=channel]').select_option('Звонок')
   submit.click()
   self.assertIn('комментарии',self.page.locator('#mainFormStatus').inner_text())
+ def test_corner_keeps_the_one_known_wall(self):
+  self.page.locator('[data-shape=corner]').click()
+  self.page.locator('.kz-step.on[data-step="1"]').wait_for()
+  self.page.locator('#kzNext').click()
+  for first,second,expected in [('275','','основная стена 275 см'),('','182','вторая стена 182 см')]:
+   self.page.locator('#kzDim1').fill(first)
+   self.page.locator('#kzDim2').fill(second)
+   self.page.locator('#kzNext').click()
+   dimensions=self.page.locator('#waDims').text_content()
+   self.assertIn(expected,dimensions)
+   self.assertIn('нужен замер',dimensions)
+   self.page.locator('#kzSubmit').click()
+   self.assertIn(dimensions,self.page.locator('#projectText').input_value())
+   self.page.locator('#kzBack').click()
  def test_calculator_and_quiz_keep_details_separate_from_comment(self):
   self.fill()
   self.page.locator('#kpCard1 [data-tier-idx="0"]').click()
