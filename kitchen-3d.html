@@ -35,7 +35,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/kitchen-3d.css?v=studio20">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio20"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio21"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
   <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio18">
@@ -353,6 +353,12 @@
           <div class="fields">
             <label>Имя <input name="name" autocomplete="name" maxlength="100" required></label>
             <label>Телефон <input name="phone" type="tel" autocomplete="tel" maxlength="40" placeholder="+7 (___) ___-__-__" required></label>
+            <label style="grid-column:1/-1">Как с вами связаться?
+              <select name="channel" required>
+                <option value="" disabled selected>Выберите способ связи</option>
+                <option value="MAX">Написать в MAX</option><option value="Звонок">Позвонить</option>
+              </select>
+            </label>
           </div>
           <label>Комментарий (необязательно)<textarea name="comment" rows="2" maxlength="900"></textarea></label>
           <input name="website" type="text" hidden tabindex="-1" autocomplete="off">

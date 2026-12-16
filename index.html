@@ -812,9 +812,12 @@ p,.lead,.hero__sub,.st__c,.cd__d{
 .lnk:hover{color:var(--ink)}
 .frm{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 20px; margin-top:26px}
 .inp{position:relative}
-.inp input,.inp textarea{width:100%; background:transparent; border:0; border-bottom:1px solid var(--line); padding:14px 0 12px; font-size:15.5px; letter-spacing:-.01em; transition:border-color .4s var(--e)}
+.inp input,.inp textarea,.inp select{width:100%; background:transparent; border:0; border-bottom:1px solid var(--line); padding:14px 0 12px; font-size:16px; letter-spacing:-.01em; transition:border-color .4s var(--e)}
+.inp select{cursor:pointer}
+.inp select:invalid{color:var(--ink-3)}
+.inp select option{background:white;color:var(--ink)}
 .inp textarea{resize:vertical; min-height:60px}
-.inp input:focus,.inp textarea:focus{outline:0; border-bottom-color:var(--ink)}
+.inp input:focus,.inp textarea:focus,.inp select:focus{outline:0; border-bottom-color:var(--ink)}
 .inp input::placeholder,.inp textarea::placeholder{color:var(--ink-3); opacity:.75}
 .inp--full{grid-column:1/-1}
 .cns{grid-column:1/-1; display:flex; gap:11px; align-items:flex-start; font-size:12.5px; color:var(--ink-3); line-height:1.5}
@@ -1494,7 +1497,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
           <span class="cd__ar" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
         </div>
       </a>
-      <a id="service-wardrobes" class="cd cd--b r" style="--d:.12s" href="#quiz">
+      <a id="service-wardrobes" class="cd cd--b r" style="--d:.12s" href="#cta" data-furniture="">
         <img src="images/previews/idea_dressing_room.webp" alt="Гардеробная с подсветкой и туалетным столиком" loading="lazy" width="736" height="1104" decoding="async">
         <div class="cd__in">
           <div class="cd__meta">
@@ -1505,7 +1508,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
           <span class="cd__ar" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
         </div>
       </a>
-      <a id="service-bedrooms" class="cd cd--c r" href="#calc">
+      <a id="service-bedrooms" class="cd cd--c r" href="#cta" data-furniture="Спальня">
         <img loading="lazy" src="images/hero_bedroom_reference_853.webp" alt="Спальня со встроенным шкафом и подсветкой" style="object-position:center center" width="853" height="1280" decoding="async">
         <div class="cd__in">
           <div class="cd__meta">
@@ -1515,7 +1518,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
           <span class="cd__ar cd__ar--sm" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
         </div>
       </a>
-      <a id="service-kids" class="cd cd--c r" style="--d:.1s" href="#cta">
+      <a id="service-kids" class="cd cd--c r" style="--d:.1s" href="#cta" data-furniture="Детская">
         <img src="images/previews/idea_kids_clouds.webp" alt="Детская со шкафом, рабочим столом и кроватью" loading="lazy" width="960" height="1200" decoding="async">
         <div class="cd__in">
           <div class="cd__meta">
@@ -1525,7 +1528,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
           <span class="cd__ar cd__ar--sm" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
         </div>
       </a>
-      <a id="service-hallways" class="cd cd--c r" style="--d:.2s" href="#cta">
+      <a id="service-hallways" class="cd cd--c r" style="--d:.2s" href="#cta" data-furniture="Прихожая">
         <img loading="lazy" src="images/previews/hallway_luxury_mirror.webp" alt="Прихожие и входные группы" style="object-position:center center" width="960" height="928" decoding="async">
         <div class="cd__in">
           <div class="cd__meta">
@@ -1535,7 +1538,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
           <span class="cd__ar cd__ar--sm" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
         </div>
       </a>
-      <a id="service-under-stairs" class="cd cd--extra r" href="#cta">
+      <a id="service-under-stairs" class="cd cd--extra r" href="#cta" data-furniture="Мебель под лестницу">
         <img src="images/previews/idea_under_stairs.webp" alt="Система хранения под лестницей со шкафом, скамьёй и открытыми полками" loading="lazy" width="960" height="876" decoding="async">
         <div class="cd__in">
           <div class="cd__meta">
@@ -1546,7 +1549,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
           <span class="cd__ar" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
         </div>
       </a>
-      <a id="service-bathrooms" class="cd cd--extra r" href="#cta">
+      <a id="service-bathrooms" class="cd cd--extra r" href="#cta" data-furniture="Мебель для ванной">
         <img src="images/previews/idea_bathroom_beige.webp" alt="Подвесная тумба под раковину и встроенный шкаф в ванной" loading="lazy" width="960" height="1200" decoding="async">
         <div class="cd__in">
           <div class="cd__meta">
@@ -1658,7 +1661,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
           </button>
         </div>
 
-        <button type="button" class="b b--paper b--sm b--full kp-card__cta" onclick="prefillKitchenQuiz('Прямая', 'Отдельный', 'Наклонная', '270')">
+        <button type="button" class="b b--paper b--sm b--full kp-card__cta" onclick="prefillKitchenQuiz('Прямая', 'Отдельный', 'Отдельная наклонная', '270')">
           Рассчитать кухню «Комфорт» <span class="ar">&rarr;</span>
         </button>
       </article>
@@ -2755,9 +2758,23 @@ p,.lead,.hero__sub,.st__c,.cd__d{
           </div>
         <form class="frm" id="mainForm" method="post" action="api/request.php" novalidate hidden>
           <div hidden aria-hidden="true"><label>Сайт<input disabled type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+          <label class="inp"><span class="field-label">Что вас интересует?</span>
+            <select disabled name="furniture" required aria-describedby="mainFormStatus">
+              <option value="" disabled selected>Выберите мебель</option>
+              <option>Кухня</option><option>Шкаф</option><option>Гардеробная</option>
+              <option>Спальня</option><option>Детская</option><option>Прихожая</option>
+              <option>Мебель под лестницу</option><option>Мебель для ванной</option><option>Другое</option>
+            </select>
+          </label>
+          <label class="inp"><span class="field-label">Как с вами связаться?</span>
+            <select disabled name="channel" required aria-describedby="mainFormStatus">
+              <option value="" disabled selected>Выберите способ</option>
+              <option value="MAX">Написать в MAX</option><option value="Звонок">Позвонить</option>
+            </select>
+          </label>
           <label class="inp"><span class="field-label">Имя</span><input disabled type="text" name="name" aria-describedby="mainFormStatus" placeholder="Имя" autocomplete="name" required maxlength="100"></label>
           <label class="inp"><span class="field-label">Телефон</span><input disabled type="tel" name="phone" aria-describedby="mainFormStatus" placeholder="+7 (___) ___-__-__" autocomplete="tel" required maxlength="30"></label>
-          <label class="inp inp--full"><span class="field-label">Описание проекта</span><textarea disabled name="comment" rows="3" placeholder="Кухня, шкаф, размеры, сроки" maxlength="4000"></textarea></label>
+          <label class="inp inp--full"><span class="field-label">Комментарий</span><textarea disabled name="comment" rows="3" aria-describedby="mainFormStatus" placeholder="Размеры, сроки, пожелания (необязательно)" maxlength="4000"></textarea></label>
           <label class="cns inp--full"><input disabled type="checkbox" name="consent" aria-describedby="mainFormStatus" required><span><span id="contactConsentIntro">Даю </span><a id="contactConsentLink" href="consent.html" target="_blank" rel="noopener">согласие на обработку персональных данных</a><span id="contactConsentPurpose"> для ответа на моё обращение.</span></span></label>
           <p class="sm inp--full">Об обработке данных — в <a href="privacy.html" target="_blank" rel="noopener">политике конфиденциальности</a>.</p>
           <div class="inp--full"><button disabled type="submit" class="b b--ink b--full">Открыть письмо с заявкой</button></div>
@@ -3114,9 +3131,9 @@ function money(n){return fmt(n)+NB+"\u20BD";}
     'kpCard1': {
       lens: ['Длина 2,85 м.п.', 'Длина 2,7 м.п.', 'Длина 3,6 м.п.'],
       quizParams: [
-        { shape: 'Прямая', fridge: 'Отдельный', hood: 'Наклонная', len: '285' },
-        { shape: 'Прямая', fridge: 'Отдельный', hood: 'Наклонная', len: '270' },
-        { shape: 'Прямая', fridge: 'Отдельный', hood: 'Наклонная', len: '360' }
+        { shape: 'Прямая', fridge: 'Отдельный', hood: 'Отдельная наклонная', len: '285' },
+        { shape: 'Прямая', fridge: 'Отдельный', hood: 'Отдельная наклонная', len: '270' },
+        { shape: 'Прямая', fridge: 'Отдельный', hood: 'Отдельная наклонная', len: '360' }
       ]
     },
     'kpCard2': {
@@ -3165,7 +3182,7 @@ function money(n){return fmt(n)+NB+"\u20BD";}
         var qp = spec.quizParams[curTier];
         ctaBtn.innerHTML = 'Рассчитать кухню «' + tierNames[curTier] + '» <span class="ar">&rarr;</span>';
         ctaBtn.onclick = function(){
-          prefillKitchenQuiz(qp.shape, qp.fridge, qp.hood, qp.len);
+          prefillKitchenQuiz(qp.shape, qp.fridge, qp.hood, qp.len, tierNames[curTier]);
         };
       }
     }
@@ -3233,7 +3250,7 @@ function money(n){return fmt(n)+NB+"\u20BD";}
 })();
 
 // Global helper to prefill quiz from project card
-window.prefillKitchenQuiz = function(shape, fridge, hood, len){
+window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
   var quiz = $('#quiz');
   if(quiz){
     quiz.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3253,9 +3270,7 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len){
   var d1 = $('#kzDim1');
   if(d1 && len) d1.value = len;
 
-  if(window.updateKitchenQuizPreview){
-    window.updateKitchenQuizPreview();
-  }
+  window.startKitchenQuiz(tier);
 };
 
 /* ---------- 8. modern kitchen quiz with MAX preview ---------- */
@@ -3338,11 +3353,11 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len){
     });
     if(waApp) waApp.textContent = applianceLines().join('\n');
 
-    if(state.noDims){
+    var d1 = dim1Input ? dim1Input.value.trim() : '';
+    var d2 = dim2Input ? dim2Input.value.trim() : '';
+    if(state.noDims || !d1 || (isCorner && !d2)){
       if(waDims) waDims.textContent = 'размеры снимет замерщик';
     } else {
-      var d1 = (dim1Input && dim1Input.value.trim()) ? dim1Input.value.trim() : '280';
-      var d2 = (dim2Input && dim2Input.value.trim()) ? dim2Input.value.trim() : '160';
       if(isCorner && d2){
         if(waDims) waDims.textContent = d1 + ' × ' + d2 + ' см';
       } else {
@@ -3350,7 +3365,13 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len){
       }
     }
   }
-  window.updateKitchenQuizPreview = updatePreview;
+  window.startKitchenQuiz = function(tier){
+    state.tier = tier;
+    state.noDims = false;
+    cur = 0;
+    updatePreview();
+    render(false);
+  };
 
   function render(scrollToStep){
     steps.forEach(function(s, i){ s.classList.toggle('on', i === cur); });
@@ -3399,8 +3420,9 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len){
     });
   });
 
-  if(dim1Input) dim1Input.addEventListener('input', updatePreview);
-  if(dim2Input) dim2Input.addEventListener('input', updatePreview);
+  [dim1Input,dim2Input].forEach(function(input){
+    if(input) input.addEventListener('input',function(){state.noDims=false;updatePreview();});
+  });
   if(noDimsBtn){
     noDimsBtn.addEventListener('click', function(){
       state.noDims = true;
@@ -3457,11 +3479,11 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len){
     var d1 = dim1Input ? dim1Input.value.trim() : '';
     var d2 = dim2Input ? dim2Input.value.trim() : '';
     var leadText = 'Подбор кухни:\n' +
+      (state.tier ? '• Образец из калькулятора: ' + state.tier + '\n' : '') +
       '• Форма: ' + state.shape + '\n' +
       applianceLines().map(function(line){ return '• ' + line; }).join('\n') + '\n' +
-      '• Размеры кухни: ' + (state.noDims ? 'нужен замер' : (d1 + (isCorner ? ' × ' + d2 : '') + ' см')) + '\n' +
-      '• Способ связи: ' + state.messenger;
-    if(W.prepareContactProject) W.prepareContactProject(leadText);
+      '• Размеры кухни: ' + (state.noDims || !d1 || (isCorner && !d2) ? 'нужен замер' : (d1 + (isCorner ? ' × ' + d2 : '') + ' см'));
+    if(W.prepareContactProject) W.prepareContactProject(leadText,state.messenger);
 
   });
 
@@ -3566,6 +3588,6 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len){
 })();
 </script>
 <script src="js/contact-settings.js?v=20261103-legal2"></script>
-<script src="js/contacts.js?v=20261107-quiz"></script>
+<script src="js/contacts.js?v=20261216-orders"></script>
 </body>
 </html>

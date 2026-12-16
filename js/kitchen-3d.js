@@ -1974,7 +1974,7 @@
       price:'от '+money.format(sample.from)
     };
   }
-  function summary(separateModules = false) {
+  function summary(forLead = false) {
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
       'Рисунок фасадов: '+finishes.profile[state.finish.profile][0],
@@ -1986,7 +1986,7 @@
         (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) :
           ['wineBase','wineUpper'].includes(m.type) ? ` · мест для бутылок: ${wineColumns(m)*6}` : ''));
       if (!parts.length) return [];
-      return (separateModules ? descriptions : [descriptions.join(', ')]).map(text => rowNames[row]+': '+text);
+      return (forLead ? descriptions : [descriptions.join(', ')]).map(text => rowNames[row]+': '+text);
     });
     const corners = cornerUnits(state);
     if (corners.length) modules.push(cornerName+' 600 × 600 мм: '+corners.length+' шт.');
@@ -2002,7 +2002,20 @@
       origin.push('Сравнение по модулям: '+options.map(option => option.name+' ≈ '+money.format(option.total)).join(' · '));
     }
     const total = ref?.unchanged ? 'Цена образца: '+ref.price : 'Ориентир: '+money.format(price(corners).total);
-    return [layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм',...origin,...wallSpecs,...features(state).map(featureDescription),...fit,...modules,total].join('\n');
+    const room = layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм';
+    const lines = [room,...origin,...wallSpecs,...features(state).map(featureDescription),...fit,...modules,total];
+    if (!forLead) return lines.join('\n');
+    const overview = [room, ...origin.filter(line => !line.startsWith('Сравнение по модулям:')),
+      'Модулей: '+(state.modules.length+corners.length),total].join('\n');
+    let details = '';
+    for (const line of lines) {
+      if (details.length+line.length+1 > 5900) {
+        details += 'Полная спецификация — по ссылке на проект.';
+        break;
+      }
+      details += line+'\n';
+    }
+    return {overview,details,code:projectCode()};
   }
   function renderEstimate(ref) {
     const corners = cornerUnits(state);
@@ -2203,34 +2216,13 @@
         fields.phone.focus();
         return;
       }
-      const note = fields.comment.value.trim();
-      const link = projectURL();
-      const title = 'Кухня из 3D-конструктора\n';
-      const project = '\n\nСсылка на проект: '+link;
-      const budget = 4000-title.length-project.length;
-      const lines = summary(true).split('\n');
-      const ending = ['Полная спецификация — по ссылке.',lines.pop()].join('\n');
-      if (budget < ending.length) {
+      const project = summary(true);
+      if (project.code.length >= projectCodeLimit) {
         status.textContent = 'Ссылка слишком длинная для заявки. Скопируйте ссылку на проект и свяжитесь с салоном.';
         return;
       }
-      const noteLabel = '\n\nКомментарий: ';
-      const noteCharacters = Array.from(note);
-      const noteLimit = Math.max(0,budget-ending.length-noteLabel.length);
-      const shortened = noteCharacters.length > noteLimit;
-      const userNote = note && noteLimit ? noteLabel+noteCharacters.slice(0,noteLimit).join('') : '';
-      const available = budget-Array.from(userNote).length;
-      let roomSummary = summary();
-      if (roomSummary.length > available) {
-        roomSummary = '';
-        for (const line of lines) {
-          if (roomSummary.length+line.length+1+ending.length > available) break;
-          roomSummary += line+'\n';
-        }
-        roomSummary += ending;
-      }
-      const comment = title+roomSummary+project+userNote;
-      const body = {name, phone, comment, consent:fields.consent.checked,consentVersion:settings.consentVersion,website:fields.website.value};
+      const body = {name,phone,furniture:'Кухня',channel:fields.channel.value,project,comment:fields.comment.value.trim(),
+        consent:fields.consent.checked,consentVersion:settings.consentVersion,website:fields.website.value};
       const bodyString = JSON.stringify(body);
       if (bodyString !== lastBody || !requestId) {
         const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -2246,8 +2238,7 @@
       sending = true;
       disabled.forEach(([field]) => {field.disabled = true;});
       form.setAttribute('aria-busy','true');
-      const noteNotice = shortened ? ' Комментарий сокращён, чтобы сохранить полную ссылку на проект.' : '';
-      status.textContent = 'Отправляем проект…'+noteNotice;
+      status.textContent = 'Отправляем проект…';
       try {
         const response = await fetch(endpoint.href,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,body:JSON.stringify({...body,requestId})});
         const answer = await response.json();
@@ -2255,7 +2246,7 @@
           status.textContent = !response.ok && typeof answer.message === 'string' ? answer.message : 'Не удалось подтвердить отправку. Данные остались в форме.';
           return;
         }
-        status.textContent = 'Проект отправлен. Мы свяжемся с вами.'+noteNotice;
+        status.textContent = 'Проект отправлен. Мы свяжемся с вами.';
         form.reset();
         requestId = null;
       } catch (_) {
