@@ -4,13 +4,14 @@ if (!is_file($lib)) { fwrite(STDERR, "FAIL: request handler is missing\n"); exit
 require $lib;
 function check($condition, $message) { if (!$condition) throw new RuntimeException($message); }
 function payload($id = '11111111-1111-4111-8111-111111111111') {
-    return ['requestId'=>$id, 'name'=>'Татьяна', 'phone'=>'+7 (900) 123-45-67', 'comment'=>'Кухня & остров, 270 см', 'consent'=>true, 'consentVersion'=>'2026-10-23', 'website'=>''];
+    return ['requestId'=>$id, 'name'=>'Татьяна', 'phone'=>'+7 (900) 123-45-67', 'comment'=>'Кухня & остров, 270 см', 'furniture'=>'Кухня', 'channel'=>'MAX', 'consent'=>true, 'consentVersion'=>'2026-11-03-2', 'website'=>''];
 }
 $server = ['REQUEST_METHOD'=>'POST','CONTENT_TYPE'=>'application/json','HTTP_HOST'=>'example.test','HTTP_ORIGIN'=>'https://example.test','HTTPS'=>'on','REMOTE_ADDR'=>'192.0.2.5'];
 $state = sys_get_temp_dir() . '/mb48-test-' . bin2hex(random_bytes(8)) . '.json';
 $config = ['accept_requests'=>true,'state_file'=>$state,'mail_from'=>'site@example.test','rate_limit'=>3,'rate_seconds'=>3600];
+$config['consent_text']=file_get_contents(__DIR__.'/../api/consent-2026-11-03-2.txt');
 $sent=[];
-$mailer=function($to,$subject,$body,$from) use (&$sent) { $sent[]=compact('to','subject','body','from'); return true; };
+$mailer=function($to,$subject,$body,$from,$link,$attachments) use (&$sent) { $sent[]=compact('to','subject','body','from','link','attachments'); return true; };
 function run_case($data, $server, $config, $mailer) { return \MB48Requests\handle_request($server, json_encode($data, JSON_UNESCAPED_UNICODE), $config, $mailer); }
 try {
     $paused=$config;$paused['accept_requests']=false;
@@ -18,6 +19,12 @@ try {
     check(count($sent)===0 && !is_file($state),'paused endpoint sent mail or wrote request state');
     $missing=$config;unset($missing['accept_requests']);
     check(run_case(payload(),$server,$missing,$mailer)['status']===503,'missing explicit enable accepted a request');
+    $missing=$config;unset($missing['consent_text']);
+    check(run_case(payload(),$server,$missing,$mailer)['status']===503,'missing consent text');
+    foreach ([['channel'=>''],['furniture'=>''],['furniture'=>'Другое','comment'=>'  '],['channel'=>'WhatsApp'],
+              ['furniture'=>'Шкаф','quiz'=>'Кухня'],['project'=>[]],['project'=>['code'=>'https://example.test','overview'=>'x','details'=>'y']]] as $bad) {
+        check(run_case($bad+payload(),$server,$config,$mailer)['status']===422,'invalid order accepted');
+    }
     $bad=payload();$bad['consent']=false;
     check(run_case($bad,$server,$config,$mailer)['status']===422,'missing consent accepted');
     $bad=payload();$bad['phone']='123';
@@ -36,15 +43,33 @@ try {
     check($result['status']===200 && $result['body']['ok']===true,'valid request failed');
     check($sent[0]['to']==='mebelbutik.48@yandex.ru','recipient was changed by input');
     check(str_contains($sent[0]['body'],'Татьяна') && str_contains($sent[0]['body'],'Кухня & остров'),'data missing from email');
-    check(str_contains($sent[0]['body'],'2026-10-23'),'consent evidence missing');
+    $mail=$sent[0];
+    check($mail['subject']==='Заявка: Кухня — MAX','unclear subject');
+    check(str_starts_with($mail['body'],"Вид мебели: Кухня\nИмя: Татьяна\nТелефон: +79001234567\nСпособ связи: MAX\nИсточник: Главная страница"),'contact details missing');
+    check(!preg_match('/Согласие|SHA-256|2026-11-03|WhatsApp|11111111/u',$mail['body']),'unexpected details in message');
+    $audit=$mail['attachments']['consent.txt'];
+    foreach ([$good['requestId'], $good['consentVersion'], 'Дата:', $config['consent_text'],hash('sha256',$config['consent_text'])] as $value) {
+        check(str_contains($audit,$value),'consent evidence missing');
+    }
     check(run_case($good,$server,$config,$mailer)['body']['ok']===true && count($sent)===1,'duplicate sent twice');
     $changed=$good;$changed['comment']='Другой проект';
     check(run_case($changed,$server,$config,$mailer)['status']===409,'changed request reused token');
+    check(run_case(['channel'=>'Звонок']+$good,$server,$config,$mailer)['status']===409,'changed channel reused token');
     $failed=payload('22222222-2222-4222-8222-222222222222');
     $result=run_case($failed,$server,$config,fn()=>false);
     check($result['status']===502 && $result['body']['ok']===false,'mail failure claimed success');
     check(run_case($failed,$server,$config,$mailer)['body']['ok']===true,'failed request could not be retried');
     check(run_case(payload('33333333-3333-4333-8333-333333333333'),$server,$config,$mailer)['status']===429,'rate limit not enforced');
+    $server['REMOTE_ADDR']='192.0.2.6';
+    $quiz=payload('44444444-4444-4444-8444-444444444444');
+    $quiz['quiz']="Подбор кухни:\n• Форма: Прямая\n• Размеры кухни: 270 см";
+    check(run_case($quiz,$server,$config,$mailer)['status']===200 && str_contains($sent[2]['body'],$quiz['quiz']),'quiz missing');
+    $project=payload('55555555-5555-4555-8555-555555555555');
+    $project['project']=['code'=>'dGVzdA','details'=>'Шкаф 600 мм','overview'=>'Ориентир: 120 000 ₽'];
+    check(run_case($project,$server,$config,$mailer)['status']===200,'planner submission failed');
+    $mail=$sent[3];
+    check(str_contains($mail['body'],'3D-конструктор') && str_contains($mail['body'],'Ориентир: 120 000 ₽'),'planner summary missing');
+    check($mail['link']==='https://mebelbutik-48.online/kitchen-3d.html#project=dGVzdA' && str_contains($mail['attachments']['kitchen.txt'],'Шкаф 600 мм'),'planner details missing');
     $stored=file_get_contents($state);
     check(!str_contains($stored,'Татьяна') && !str_contains($stored,'Кухня') && !str_contains($stored,'192.0.2.5'),'contact data persisted in limiter');
     echo "PASS: validation, consent, origin, recipient, duplicate prevention, failures, retry and rate limit\n";

@@ -22,5 +22,5 @@ window.contactSettings = {
   bankKpp: '482543001',
   bankAccountOpened: '05.06.2018',
   bankBranchAddress: 'г. Липецк, ул. Первомайская, д. 2',
-  consentVersion: '2026-10-23'
+  consentVersion: '2026-11-03-2'
 };

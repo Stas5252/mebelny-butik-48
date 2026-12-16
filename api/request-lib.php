@@ -2,6 +2,61 @@
 declare(strict_types=1);
 namespace MB48Requests;
 
+const CONSENT_VERSION = '2026-11-03-2';
+const FURNITURE = ['Кухня','Шкаф','Гардеробная','Спальня','Детская','Прихожая','Мебель под лестницу','Мебель для ванной','Другое'];
+
+function request_message(array $lead, string $id, string $consent, int $now): array {
+    $project = $lead['project'];
+    $source = $project ? '3D-конструктор' : ($lead['quiz'] !== '' ? 'Подбор кухни' : 'Главная страница');
+    $subject = "Заявка: {$lead['furniture']} — {$lead['channel']}";
+    $body = "Вид мебели: {$lead['furniture']}\nИмя: {$lead['name']}\nТелефон: {$lead['phone']}\nСпособ связи: {$lead['channel']}\nИсточник: {$source}";
+    if ($lead['comment'] !== '') $body .= "\n\nКомментарий клиента:\n".$lead['comment'];
+    if ($lead['quiz'] !== '') $body .= "\n\n".$lead['quiz'];
+    $attachments = [];
+    $link = '';
+    if ($project) {
+        $body .= "\n\nПроект кухни\n".$project['overview'];
+        $link = 'https://mebelbutik-48.online/kitchen-3d.html#project='.$project['code'];
+        $attachments['kitchen.txt'] = $project['details']."\n\nСсылка на проект: ".$link;
+    }
+    $attachments['consent.txt'] = "Согласие подтверждено\nРедакция: ".CONSENT_VERSION."\nДата: ".gmdate('c',$now).
+        "\nНомер заявки: {$id}\nТекст: https://mebelbutik-48.online/consent.html\nSHA-256: {$lead['consentHash']}\n\n".$consent;
+    return compact('subject','body','link','attachments');
+}
+
+function encoded_header(string $value): string {
+    $words = [];
+    $chunk = '';
+    foreach (preg_split('//u', $value, -1, PREG_SPLIT_NO_EMPTY) as $char) {
+        if (strlen($chunk.$char) > 42) {
+            $words[] = '=?UTF-8?B?'.base64_encode($chunk).'?=';
+            $chunk = '';
+        }
+        $chunk .= $char;
+    }
+    $words[] = '=?UTF-8?B?'.base64_encode($chunk).'?=';
+    return implode(' ', $words);
+}
+
+function mime_message(string $body, string $link, array $attachments): array {
+    $mixed = 'mixed-'.bin2hex(random_bytes(16));
+    $alt = 'alt-'.bin2hex(random_bytes(16));
+    $part = static function(string $type, string $text, string $filename = ''): string {
+        $disposition = $filename ? "Content-Disposition: attachment; filename=\"$filename\"\r\n" : '';
+        return "Content-Type: text/$type; charset=UTF-8\r\n".$disposition."Content-Transfer-Encoding: base64\r\n\r\n".
+            chunk_split(base64_encode($text),76,"\r\n");
+    };
+    $html = '<div style="font:16px/1.5 Arial,sans-serif;color:#211e19">'.nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8'));
+    if ($link) {
+        $body .= "\n\nОткрыть проект: ".$link;
+        $html .= '<p><a href="'.htmlspecialchars($link, ENT_QUOTES, 'UTF-8').'">Открыть проект кухни в 3D</a></p>';
+    }
+    $message = "--$mixed\r\nContent-Type: multipart/alternative; boundary=\"$alt\"\r\n\r\n".
+        "--$alt\r\n".$part('plain',$body)."--$alt\r\n".$part('html',$html.'</div>')."--$alt--\r\n";
+    foreach ($attachments as $name=>$content) $message .= "--$mixed\r\n".$part('plain',$content,$name);
+    return ["multipart/mixed; boundary=\"$mixed\"", $message."--$mixed--\r\n"];
+}
+
 function result(int $status, string $message, bool $ok = false, string $id = ''): array {
     return ['status'=>$status, 'body'=>['ok'=>$ok, 'message'=>$message, 'requestId'=>$id]];
 }
@@ -11,6 +66,7 @@ function valid_text($value, int $max): bool {
 function handle_request(array $server, string $input, array $config, callable $send): array {
     if (($server['REQUEST_METHOD'] ?? '') !== 'POST') return result(405, 'Используйте форму заявки.');
     if (($config['accept_requests'] ?? false) !== true) return result(503, 'Онлайн-заявки временно недоступны. Позвоните в салон: +7 (904) 282-23-76.');
+    if (!is_string($config['consent_text'] ?? null) || !trim($config['consent_text'])) return result(503, 'Отправка временно недоступна. Позвоните в салон.');
     $origin = parse_url($server['HTTP_ORIGIN'] ?? '');
     $host = strtolower($server['HTTP_HOST'] ?? '');
     $originHost = is_array($origin) ? strtolower($origin['host'] ?? '') . (isset($origin['port']) ? ':'.$origin['port'] : '') : '';
@@ -27,11 +83,34 @@ function handle_request(array $server, string $input, array $config, callable $s
     $phone = preg_replace('/\D/', '', $data['phone']);
     if (!preg_match('/\A[78][0-9]{10}\z/', $phone)) return result(422, 'Укажите телефон РФ: 11 цифр, начиная с +7 или 8.');
     if (!valid_text($data['comment'] ?? '', 4000)) return result(422, 'Описание проекта слишком длинное.');
-    if (($data['consent'] ?? false) !== true || ($data['consentVersion'] ?? '') !== '2026-10-23') return result(422, 'Подтвердите согласие на обработку данных.');
+    if (($data['consent'] ?? false) !== true) return result(422, 'Подтвердите согласие на обработку данных.');
+    if (($data['consentVersion'] ?? '') !== CONSENT_VERSION) return result(422, 'Обновите страницу и подтвердите актуальную редакцию согласия.');
+    $furniture = $data['furniture'] ?? '';
+    $channel = $data['channel'] ?? '';
+    if (!in_array($furniture,FURNITURE,true) || !in_array($channel,['MAX','Звонок'],true)) {
+        return result(422, 'Обновите страницу и выберите мебель и способ связи.');
+    }
+    $comment = trim($data['comment'] ?? '');
+    if ($furniture === 'Другое' && $comment === '') return result(422, 'Укажите, какая мебель нужна.');
+    $quiz = $data['quiz'] ?? '';
+    $project = $data['project'] ?? null;
+    if (!valid_text($quiz,4000) || (($quiz !== '' || $project !== null) && $furniture !== 'Кухня')) {
+        return result(422, 'Проверьте параметры кухни.');
+    }
+    if ($project !== null) {
+        if ($quiz !== '' || !is_array($project) || !is_string($project['code'] ?? null) ||
+            !preg_match('/\A[A-Za-z0-9_-]{1,9999}\z/', $project['code']) ||
+            !valid_text($project['overview'] ?? null,1000) || !trim($project['overview']) ||
+            !valid_text($project['details'] ?? null,6000) || !trim($project['details'])) {
+            return result(422, 'Проверьте проект кухни.');
+        }
+        $project = ['overview'=>$project['overview'], 'details'=>$project['details'], 'code'=>$project['code']];
+    }
     if (!is_string($data['website'] ?? '') || ($data['website'] ?? '') !== '') return result(422, 'Не удалось отправить заявку.');
     $from = $config['mail_from'] ?? '';
     if (!filter_var($from, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $from)) return result(503, 'Отправка временно недоступна. Позвоните в салон.');
-    $clean = ['name'=>trim($data['name']), 'phone'=>'+7'.substr($phone,1), 'comment'=>trim($data['comment'] ?? ''), 'consentVersion'=>'2026-10-23'];
+    $clean = compact('furniture','channel','comment','quiz','project') + ['name'=>trim($data['name']), 'phone'=>'+7'.substr($phone,1),
+        'consentVersion'=>CONSENT_VERSION,'consentHash'=>hash('sha256',$config['consent_text'])];
     $fingerprint = hash('sha256', json_encode($clean, JSON_UNESCAPED_UNICODE));
     $file = $config['state_file'];
     $directory = dirname($file);
@@ -57,8 +136,8 @@ function handle_request(array $server, string $input, array $config, callable $s
         if (count($attempts) >= ($config['rate_limit'] ?? 5)) return result(429, 'Слишком много попыток. Попробуйте позже или позвоните в салон.');
         if (count($state['requests']) >= 2000 || (count($state['limits']) >= 2000 && !isset($state['limits'][$ip]))) return result(503, 'Отправка временно недоступна. Позвоните в салон.');
         $attempts[] = $now; $state['limits'][$ip] = $attempts;
-        $body = "Заявка с сайта «Мебельный Бутик 48»\n\nИмя: {$clean['name']}\nТелефон: {$clean['phone']}\n\nОписание проекта:\n{$clean['comment']}\n\nСогласие на обработку данных: подтверждено.\nРедакция: 2026-10-23\nТекст: {$server['HTTP_ORIGIN']}/consent.html\nДата: ".gmdate('c')."\nНомер заявки: {$id}\n";
-        try { $accepted = $send('mebelbutik.48@yandex.ru', 'Новая заявка на мебель', $body, $from) === true; }
+        $mail = request_message($clean,$id,$config['consent_text'],$now);
+        try { $accepted = $send('mebelbutik.48@yandex.ru', $mail['subject'], $mail['body'], $from, $mail['link'], $mail['attachments']) === true; }
         catch (\Throwable $e) { $accepted = false; }
         if ($accepted) $state['requests'][$key] = ['hash'=>$fingerprint, 'time'=>$now];
         $encoded = json_encode($state);

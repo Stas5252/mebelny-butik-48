@@ -1,16 +1,17 @@
 import os
 import unittest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 class AuditFixTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   cls.p=sync_playwright().start()
-  cls.browser=cls.p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
+  cls.browser=cls.p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),headless=True,args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'])
  @classmethod
  def tearDownClass(cls):cls.browser.close();cls.p.stop()
  def setUp(self):
   self.context=self.browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
+  self.context.route('**/*',lambda route:route.abort() if route.request.method=='POST' else route.continue_())
   self.page=self.context.new_page();self.page.set_default_timeout(5000);self.page.goto('http://localhost:3000/',wait_until='domcontentloaded')
   self.page.evaluate('window.contactSettings.requestsEnabled=true;window.contactSettings.requestEndpoint="";window.refreshContactMode();')
  def tearDown(self):self.context.close()
@@ -57,6 +58,8 @@ class AuditFixTests(unittest.TestCase):
   self.assertEqual(self.page.evaluate('window.contactSettings.email'),'mebelbutik.48@yandex.ru')
   self.assertEqual(self.page.locator('#contactEmailLink').get_attribute('href'),'mailto:mebelbutik.48@yandex.ru')
   self.page.locator('#mainForm [name="name"]').fill('Тест аудита')
+  self.page.locator('#mainForm [name="furniture"]').select_option('Кухня')
+  self.page.locator('#mainForm [name="channel"]').select_option('MAX')
   self.page.locator('#mainForm [name="phone"]').fill('+7 (900) 000-00-00')
   self.page.locator('#mainForm [name="comment"]').fill('Кухня & остров, 270 см')
   self.page.locator('#mainForm button[type="submit"]').click()
@@ -70,7 +73,7 @@ class AuditFixTests(unittest.TestCase):
   body=parse_qs(urlparse(draft).query)['body'][0]
   self.assertIn('Тест аудита',body);self.assertIn('+7 (900) 000-00-00',body);self.assertIn('Согласие',body)
   self.assertIn('Кухня & остров, 270 см',body)
-  self.assertEqual(parse_qs(urlparse(draft).query)['subject'][0],'Заявка — Мебельный Бутик 48')
+  self.assertEqual(parse_qs(urlparse(draft).query)['subject'][0],'Заявка: Кухня — MAX')
   with self.page.expect_download() as result:self.page.locator('#downloadContactDraft').click()
   from pathlib import Path
   saved=Path(result.value.path()).read_text()
@@ -84,6 +87,8 @@ class AuditFixTests(unittest.TestCase):
   self.assertIn('не настроен',self.page.locator('#contactEmailHelp').inner_text())
   self.page.evaluate('()=>{window.auditDraftCalls=0;window.openContactDraft=()=>{window.auditDraftCalls++;};}')
   self.page.locator('#mainForm [name="name"]').fill('Локальный черновик')
+  self.page.locator('#mainForm [name="furniture"]').select_option('Шкаф')
+  self.page.locator('#mainForm [name="channel"]').select_option('Звонок')
   self.page.locator('#mainForm [name="phone"]').fill('+7 (900) 000-00-00')
   self.page.locator('#mainForm [name="comment"]').fill('Шкаф под лестницей')
   self.page.locator('#mainForm [name="consent"]').check()
@@ -102,12 +107,14 @@ class AuditFixTests(unittest.TestCase):
   for _ in range(3):self.page.locator('#kzNext').click()
   self.page.locator('[data-msg="MAX"]').click()
   self.page.locator('#kzSubmit').click()
-  comment=self.page.locator('#mainForm [name="comment"]').input_value()
+  comment=self.page.locator('#projectText').input_value()
   self.assertIn('Форма: Прямая',comment)
   self.assertIn('Способ связи: MAX',comment)
   self.assertEqual(self.page.locator('#kzPhone').count(),0)
   self.assertEqual(self.page.locator('#kzDone').count(),0)
-  self.assertIn(comment,self.open_request_draft())
+  draft=self.open_request_draft()
+  self.assertIn(comment.split('\n• Способ связи')[0],draft)
+  self.assertEqual(draft.count('Способ связи: MAX'),1)
  def test_closed_mobile_menu_is_not_keyboard_focusable(self):
   self.assertTrue(self.page.locator('#mm').evaluate('e=>e.inert'))
   self.page.locator('#bg').click()
@@ -131,14 +138,25 @@ class AuditFixTests(unittest.TestCase):
   content=Path(download.path()).read_text()
   self.assertIn('Подбор кухни:',content)
   self.assertNotIn('Телефон:',content)
+ def test_configurator_home_links(self):
+  for selector in ['.nv','#mm','.cfg-banner','#quiz','.ft']:
+   links=self.page.locator(selector+' a[href="kitchen-3d.html"]')
+   self.assertEqual(links.count(),3 if selector=='.cfg-banner' else 1)
+  self.assertEqual(self.page.locator('a[href*="configurator.html"]').count(),0)
+  self.page.locator('.cfg-card').click()
+  self.page.wait_for_url('**/kitchen-3d.html')
+  expect(self.page.locator('#scene canvas')).to_be_visible()
+
  def test_configurator_stops_rendering_when_idle_and_updates_on_change(self):
   self.page.goto('http://localhost:3000/configurator.html',wait_until='networkidle')
+  self.page.wait_for_url('**/kitchen-3d.html')
+  expect(self.page.locator('#scene canvas')).to_be_visible()
   self.page.evaluate('()=>{window.auditRenderCount=0;const raf=window.requestAnimationFrame;window.requestAnimationFrame=function(callback){window.auditRenderCount++;return raf.call(window,callback);};}')
   self.page.wait_for_timeout(1500)
   self.page.evaluate('window.auditRenderCount=0')
   self.page.wait_for_timeout(600)
   self.assertEqual(self.page.evaluate('window.auditRenderCount'),0,'Idle scene keeps consuming GPU/CPU')
-  self.page.locator('#frameSwatches [data-v="champagne"]').click()
+  self.page.locator('[data-camera=front]').click()
   self.page.wait_for_function('window.auditRenderCount>0')
   self.assertGreater(self.page.locator('#viewport canvas').count(),0)
 
@@ -147,33 +165,29 @@ class AuditFixTests(unittest.TestCase):
   self.page.on('pageerror',lambda error:errors.append(str(error)))
   self.page.add_init_script("const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return /^webgl|experimental-webgl/.test(type)?null:original.call(this,type,...args);};")
   self.page.goto('http://localhost:3000/configurator.html',wait_until='networkidle')
-  self.assertIn('3D-конструктор',self.page.get_by_role('alert').inner_text())
+  expect(self.page.locator('#plan-tip')).to_contain_text('3D недоступен')
   self.assertEqual(errors,[])
-  self.assertEqual(self.page.locator('#costPrice').inner_text(),'—')
-  self.assertTrue(self.page.locator('[data-module="shelf"]').is_disabled())
-  self.page.get_by_role('link',name='Обсудить проект').click()
-  self.page.wait_for_url('**/index.html#cta')
-  self.assertTrue(self.page.locator('#contactFallback').is_visible())
+  expect(self.page.locator('#view3d')).to_be_disabled()
+  expect(self.page.locator('#plan')).to_be_visible()
+  self.page.locator('#dock-total').click()
+  expect(self.page.locator('#lead-status')).to_contain_text('Позвоните')
 
  def test_configurator_with_unavailable_library_keeps_order_navigation(self):
   self.page.route('**/js/OrbitControls.js',lambda route:route.abort())
   self.page.goto('http://localhost:3000/configurator.html',wait_until='networkidle')
-  self.assertTrue(self.page.get_by_role('alert').is_visible())
-  self.assertEqual(self.page.locator('#costPrice').inner_text(),'—')
-  self.page.locator('#btnOrder').click()
-  self.page.wait_for_url('**/index.html#cta')
-  self.assertTrue(self.page.locator('#contactFallback').is_visible())
+  expect(self.page.locator('#plan-tip')).to_contain_text('Не удалось загрузить 3D')
+  self.page.locator('#dock-total').click()
+  expect(self.page.locator('#estimate')).to_be_in_viewport()
+  expect(self.page.locator('#lead-form')).to_be_visible()
 
  def test_configurator_passes_accurate_cost_and_russian_labels(self):
   self.page.goto('http://localhost:3000/configurator.html')
-  self.page.locator('#frameSwatches [data-v="champagne"]').click()
-  price=self.page.locator('#costPrice').inner_text()
-  self.page.locator('#costOrder').click()
-  self.page.wait_for_url('**/index.html#cta')
-  text=self.page.locator('#projectText').input_value()
-  self.assertIn('Шампань браш',text)
-  import re
-  self.assertEqual(re.findall(r'\d+',price),re.findall(r'\d+',text.split('Предварительный расчёт:')[1]))
-  self.assertIn(text,self.open_request_draft())
+  self.page.wait_for_url('**/kitchen-3d.html')
+  self.page.locator('#open-editor').click()
+  self.page.locator('[data-layout=island]').click()
+  price=self.page.locator('#dock-total').inner_text()
+  self.page.locator('#dock-total').click()
+  expect(self.page.locator('#estimate-body .spec')).to_contain_text('островом')
+  expect(self.page.locator('#estimate-body .total dd')).to_have_text(price)
 
 if __name__=='__main__':unittest.main(verbosity=2)
