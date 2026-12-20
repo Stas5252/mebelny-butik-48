@@ -2554,7 +2554,7 @@
       const list = Object.keys(rows(state)).flatMap(row => state.modules.filter(m => m.row === row).sort((a,b) => a.start-b.start));
       const lines = [['№','Ряд','Модуль','Ширина, мм','Высота, мм','Глубина, мм','Позиция, мм','Ориентир, ₽'],
         ...list.map((m,i) => [i+1,rowNames[m.row],moduleName(m,state.finish),m.width,moduleHeight(m),moduleDepth(m),
-          m.start-rows(state)[m.row].start,ref?.unchanged ? '' : modulePrice(m)]),
+          m.start-rows(state)[m.row].start,ref?.unchanged || standalone(m,state.finish) ? '' : modulePrice(m)]),
         ...(corners.length ? [['',cornerName,corners.length+' шт.',600,'',600,'','']] : []),
         [],
         ...summary().split('\n').map(line => [line])];

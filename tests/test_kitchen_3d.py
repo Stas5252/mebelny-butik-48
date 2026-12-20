@@ -111,7 +111,8 @@ class KitchenPlannerTests(unittest.TestCase):
         page = self.open_planner(context)
         self.load_project(page, [
             dict(id=1,type='base',row='back',start=0,width=450),
-            dict(id=2,type='dishwasher',row='back',start=450,width=600,front=dict(profile='lattice',facade='film',color='blue'))
+            dict(id=2,type='dishwasher',row='back',start=450,width=600,front=dict(profile='lattice',facade='film',color='blue')),
+            dict(id=3,type='freeFridge',row='back',start=1200,width=600)
         ], layout='line')
         stored = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1"))'
         with page.expect_download() as saved:
@@ -123,19 +124,21 @@ class KitchenPlannerTests(unittest.TestCase):
         text = spec.value.path().read_text(encoding='utf-8-sig')
         self.assertIn('"Тумба под посудомойку";"600"',text)
         self.assertIn('Ориентир',text)
+        rows = [line.split(';') for line in text.splitlines()]
+        self.assertEqual([row[-1] != '""' for row in rows[1:4]],[True,True,False])
         with page.expect_download() as shot:
             page.locator('#scene-shot').click()
         self.assertEqual(shot.value.path().read_bytes()[:8],b'\x89PNG\r\n\x1a\n')
         page.locator('[data-action=empty]').first.evaluate('b => {window.confirm = () => true; b.click()}')
         self.assertEqual(page.evaluate(stored+'.modules.length'),0)
         page.locator('#project-file').set_input_files(path)
-        expect(page.locator('#plan [data-module]')).to_have_count(2)
+        expect(page.locator('#plan [data-module]')).to_have_count(3)
         self.assertEqual(page.evaluate(stored+'.modules.map(m=>[m.type,m.width,m.front?.profile??null])'),
-                         [['base',450,None],['dishwasher',600,'lattice']])
+                         [['base',450,None],['dishwasher',600,'lattice'],['freeFridge',600,None]])
         page.locator('#project-file').set_input_files(
             files=[dict(name='x.json',mimeType='application/json',buffer=b'{"app":"other","project":"zzz"}')])
         expect(page.locator('#project-status')).to_contain_text('Не удалось открыть файл')
-        expect(page.locator('#plan [data-module]')).to_have_count(2)
+        expect(page.locator('#plan [data-module]')).to_have_count(3)
 
     def test_scene_placement_swap_and_individual_fronts_survive_share(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
@@ -526,7 +529,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio31', url)
+                self.assertIn('?v=studio32', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
