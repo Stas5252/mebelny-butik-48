@@ -122,7 +122,8 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (!point) return;
     if (!pointer.moved && event.pointerType === 'touch') edit.start(pointer.module,true);
     pointer.moved = true;
-    pointer.offset = edit.move(point.sub(pointer.origin).dot(pointer.direction)*1000);
+    const floor = line.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-pointer.origin.y),new T.Vector3());
+    pointer.offset = edit.move(point.sub(pointer.origin).dot(pointer.direction)*1000,floor && {x:floor.x*1000,z:floor.z*1000});
     positionOutline();
   }
   canvas.addEventListener('pointermove',movePointer);

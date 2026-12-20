@@ -56,6 +56,87 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#startup a[href="./"]').click(trial=True, timeout=3000)
         page.locator('footer a[href="tel:+79042822376"]').click(trial=True, timeout=3000)
 
+    def test_dragging_a_cabinet_to_another_wall_moves_it_there(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=1200,width=600),
+            dict(id=2,type='drawers',row='left',start=600,width=600)
+        ], layout='corner')
+        page.locator('#dismiss-hint').click()
+        stored = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1"))'
+        a = page.locator('#plan [data-module="1"]').bounding_box()
+        b = page.locator('#plan [data-module="2"]').bounding_box()
+        page.mouse.move(a['x']+a['width']/2,a['y']+a['height']/2)
+        page.mouse.down()
+        page.mouse.move(b['x']+b['width']/2,b['y']+b['height']*2,steps=10)
+        page.mouse.up()
+        moved = page.evaluate(stored+'.modules.find(m=>m.id===1)')
+        self.assertEqual(moved['row'],'left')
+        self.assertGreaterEqual(moved['start'],1200)
+        page.locator('#undo').click()
+        self.assertEqual(page.evaluate(stored+'.modules.find(m=>m.id===1).row'),'back')
+        page.evaluate("""() => {
+          const Renderer = THREE.WebGLRenderer;
+          THREE.WebGLRenderer = function(...args) {
+            const renderer = new Renderer(...args), render = renderer.render;
+            renderer.render = function(scene,camera) {
+              if (camera.isPerspectiveCamera && scene.environment) {
+                window.testPoint = (x,y,z) => {
+                  const box = renderer.domElement.getBoundingClientRect();
+                  const p = new THREE.Vector3(x,y,z).project(camera);
+                  return [box.x+(p.x+1)*box.width/2,box.y+(1-p.y)*box.height/2];
+                };
+              }
+              return render.call(renderer,scene,camera);
+            };
+            return renderer;
+          };
+        }""")
+        page.locator('#view3d').click()
+        page.wait_for_function('window.testPoint')
+        start, end = page.evaluate('[testPoint(1.5,.45,.6),testPoint(.3,.45,2.2)]')
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*end,steps=10)
+        page.mouse.up()
+        moved = page.evaluate(stored+'.modules.find(m=>m.id===1)')
+        self.assertEqual(moved['row'],'left')
+        self.assertGreaterEqual(moved['start'],1200)
+
+    def test_project_file_specification_and_3d_image_downloads(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960}, accept_downloads=True)
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=0,width=450),
+            dict(id=2,type='dishwasher',row='back',start=450,width=600,front=dict(profile='lattice',facade='film',color='blue'))
+        ], layout='line')
+        stored = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1"))'
+        with page.expect_download() as saved:
+            page.locator('#save-file').click()
+        path = saved.value.path()
+        self.assertEqual(saved.value.suggested_filename,'kuhnya-mb48.json')
+        with page.expect_download() as spec:
+            page.locator('#spec-file').click()
+        text = spec.value.path().read_text(encoding='utf-8-sig')
+        self.assertIn('"Тумба под посудомойку";"600"',text)
+        self.assertIn('Ориентир',text)
+        with page.expect_download() as shot:
+            page.locator('#scene-shot').click()
+        self.assertEqual(shot.value.path().read_bytes()[:8],b'\x89PNG\r\n\x1a\n')
+        page.locator('[data-action=empty]').first.evaluate('b => {window.confirm = () => true; b.click()}')
+        self.assertEqual(page.evaluate(stored+'.modules.length'),0)
+        page.locator('#project-file').set_input_files(path)
+        expect(page.locator('#plan [data-module]')).to_have_count(2)
+        self.assertEqual(page.evaluate(stored+'.modules.map(m=>[m.type,m.width,m.front?.profile??null])'),
+                         [['base',450,None],['dishwasher',600,'lattice']])
+        page.locator('#project-file').set_input_files(
+            files=[dict(name='x.json',mimeType='application/json',buffer=b'{"app":"other","project":"zzz"}')])
+        expect(page.locator('#project-status')).to_contain_text('Не удалось открыть файл')
+        expect(page.locator('#plan [data-module]')).to_have_count(2)
+
     def test_scene_placement_swap_and_individual_fronts_survive_share(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         self.addCleanup(context.close)
@@ -445,7 +526,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio30', url)
+                self.assertIn('?v=studio31', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()

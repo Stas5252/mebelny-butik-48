@@ -750,6 +750,23 @@
     if (near ? center > other.start+other.width/2 : center < other.start+other.width/2) return null;
     return exchangePositions(project,m,other);
   }
+  // Dragging clearly closer to another row moves the cabinet there.
+  function rowTransfer(project,m,x,z) {
+    const kind = category(m);
+    if (kind === 'furniture' || m.type === 'cornerUpper') return null;
+    const near = Object.entries(rows(project)).filter(([key]) => key !== 'furniture' && (key !== 'island' || kind === 'lower')).map(([key,row]) => {
+      const side = row.axis === 'z';
+      const along = side ? z-row.z : x-row.x, cross = side ? x-row.x : z-row.z;
+      const d = standardDepth(m)*(key === 'right' ? -1 : 1);
+      return {row:key,along,distance:Math.hypot(along-clamp(along,row.start,row.end),cross-clamp(cross,Math.min(0,d),Math.max(0,d)))};
+    }).sort((a,b) => a.distance-b.distance);
+    const own = near.find(n => n.row === m.row), target = near[0];
+    if (!own || target === own || own.distance-target.distance < 150) return null;
+    const moved = {...m,row:target.row};
+    if (!validSize(project,moved)) return null;
+    const start = locate(project,moved,target.along-m.width/2);
+    return start === null ? null : {...project,modules:project.modules.map(n => n === m ? {...moved,start} : n)};
+  }
   function exchangePositions(project,m,other) {
     const near = other.start < m.start;
     const alignments = (module,target,leftFirst) => {
@@ -2015,7 +2032,8 @@
       state = drag.snapshot;
       const p = new DOMPoint(dx,dy,0,0).matrixTransform(drag.transform);
       const delta = rows(state)[m.row].axis === 'x' ? p.x : p.y;
-      const swapped = swapPositions(state,m,drag.from+delta);
+      const at = new DOMPoint(e.clientX,e.clientY).matrixTransform(drag.transform);
+      const swapped = rowTransfer(state,m,at.x,at.y) || swapPositions(state,m,drag.from+delta);
       const pos = swapped ? null : dragPosition(m,drag.from,delta);
       state = swapped || {...state,modules:state.modules.map(n => n === m ? {...n,start:pos} : n)};
       drawPlan(svg,true);
@@ -2030,7 +2048,9 @@
       } else if (!old.moved) select(old.module,true);
       else {
         if (e.pointerType === 'touch') select(old.module,false);
+        const row = state.modules.find(m => m.id === old.module)?.row;
         commit(state,old.snapshot);
+        if (row !== old.snapshot.modules.find(m => m.id === old.module)?.row) announce('Шкаф перенесён: '+rowNames[row]+'.');
       }
     };
     for (const name of ['pointerup','pointercancel','lostpointercapture']) svg.addEventListener(name,end);
@@ -2140,9 +2160,18 @@
         if (preview) setView('3d');
         else select(id,false);
       },
-      move(delta) {
+      move(delta,floor) {
         if (!move) return 0;
         const m = state.modules.find((item) => item.id === move.id);
+        const transfer = m && floor && rowTransfer(state,m,floor.x,floor.z);
+        const target = transfer?.modules.find(n => n.id === move.id);
+        view?.setPlacementPreview?.(target ? {...box(transfer,target,moduleDepth(target)),
+          bottom:category(target) === 'upper' ? 1455 : 0,height:moduleHeight(target)} : null);
+        if (transfer) {
+          move.swap = transfer;
+          move.pos = null;
+          return 0;
+        }
         move.swap = m && swapPositions(state,m,move.from+delta);
         move.pos = move.swap ? move.swap.modules.find(n => n.id === move.id).start : m ? dragPosition(m,move.from,delta) : move.from;
         return (move.pos-move.from)/1000;
@@ -2151,12 +2180,18 @@
         if (!move) return;
         const {id,from,pos,preview,swap:swapped} = move;
         move = null;
+        view?.setPlacementPreview?.(null);
         if (preview && mode === '3d') {
           if (accept) select(id,false);
           else setView('3d');
         }
         if (accept && pos !== from && selected === id && current()?.start === from) {
-          if (swapped) commit(swapped);
+          if (swapped) {
+            const row = swapped.modules.find(m => m.id === id).row;
+            const changed = row !== current().row;
+            commit(swapped);
+            if (changed) announce('Шкаф перенесён: '+rowNames[row]+'.');
+          }
           else edit({},pos);
         }
       }
@@ -2489,6 +2524,64 @@
         $('project-status').textContent = 'Не удалось создать PNG. Используйте печать / PDF.';
       };
       image.src = url;
+    });
+    const download = (blob,name,message) => {
+      const file = URL.createObjectURL(blob);
+      const link = element('a','',{href:file,download:name});
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(file),30000);
+      $('project-status').textContent = message;
+    };
+    $('scene-shot').addEventListener('click',async () => {
+      let src;
+      try {
+        if (!$('view3d').disabled) {
+          view ||= make3d();
+          src = view.snapshot();
+        }
+      } catch (_) {}
+      if (!src) {
+        $('project-status').textContent = '3D недоступен. Скачайте план PNG или используйте печать / PDF.';
+        return;
+      }
+      download(await (await fetch(src)).blob(),'kuhnya-3d.png','Вид 3D подготовлен для скачивания.');
+    });
+    $('spec-file').addEventListener('click',() => {
+      const cell = value => '"'+String(value).replace(/"/g,'""')+'"';
+      const corners = cornerUnits(state), ref = sampleReference();
+      const list = Object.keys(rows(state)).flatMap(row => state.modules.filter(m => m.row === row).sort((a,b) => a.start-b.start));
+      const lines = [['№','Ряд','Модуль','Ширина, мм','Высота, мм','Глубина, мм','Позиция, мм','Ориентир, ₽'],
+        ...list.map((m,i) => [i+1,rowNames[m.row],moduleName(m,state.finish),m.width,moduleHeight(m),moduleDepth(m),
+          m.start-rows(state)[m.row].start,ref?.unchanged ? '' : modulePrice(m)]),
+        ...(corners.length ? [['',cornerName,corners.length+' шт.',600,'',600,'','']] : []),
+        [],
+        ...summary().split('\n').map(line => [line])];
+      download(new Blob(['\ufeff'+lines.map(line => line.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),
+        'specifikaciya-kuhni.csv','Спецификация подготовлена. Файл открывается в Excel.');
+    });
+    $('save-file').addEventListener('click',() => {
+      download(new Blob([JSON.stringify({app:'mb48-kitchen',version:1,project:projectCode()})],{type:'application/json'}),
+        'kuhnya-mb48.json','Проект сохранён в файл. Личные данные в файл не входят.');
+    });
+    $('open-file').addEventListener('click',() => $('project-file').click());
+    $('project-file').addEventListener('change',async event => {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      let code;
+      try {
+        const data = file.size < 100000 && JSON.parse(await file.text());
+        if (data?.app === 'mb48-kitchen' && typeof data.project === 'string' && data.project.length < projectCodeLimit &&
+            decodeProject(data.project)) code = data.project;
+      } catch (_) {}
+      if (!code) {
+        $('project-status').textContent = 'Не удалось открыть файл. Выберите файл, сохранённый в этом конструкторе.';
+        return;
+      }
+      if (location.hash === '#project='+code) openLink();
+      else location.hash = 'project='+code;
     });
     function preparePrint() {
       const svg = shape('svg',{xmlns:svgNS,role:'img','aria-label':'План кухни'});

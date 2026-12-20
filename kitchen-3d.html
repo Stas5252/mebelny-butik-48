@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio30">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio31">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio30"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio31"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
-  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio30">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio30">
+  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio31">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio31">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -292,7 +292,7 @@
             <label>Категория<select id="category"><option value="lower">Нижние</option><option value="upper">Навесные</option><option value="tall">Высокие</option><option value="furniture">Мебель</option><option value="shelves">Полки</option><option value="equipment">Техника</option><option value="all">Все</option></select></label>
           </div>
           <div class="catalog-actions">
-            <input id="search" type="search" placeholder="Поиск по каталогу" aria-label="Поиск по каталогу">
+            <input id="search" type="search" placeholder="Поиск модуля" aria-label="Поиск по каталогу">
             <label class="placement-mode"><input type="checkbox" id="place-manually"> Место вручную</label>
           </div>
           <p class="note catalog-drag-help">Карточку можно перетащить на сцену.</p>
@@ -387,6 +387,11 @@
           <button type="button" id="share">Ссылка на проект</button>
           <button type="button" id="screenshot">План PNG</button>
           <button type="button" id="print">Печать / PDF</button>
+          <button type="button" id="scene-shot">Вид 3D PNG</button>
+          <button type="button" id="spec-file">Спецификация для Excel</button>
+          <button type="button" id="save-file">Сохранить в файл</button>
+          <button type="button" id="open-file">Открыть из файла</button>
+          <input id="project-file" type="file" accept=".json,application/json" hidden>
         </div>
         <label id="share-fallback" hidden>Скопируйте ссылку<input id="share-url" type="url" readonly></label>
         <p id="project-status" role="status">Проект сохраняется в этом браузере.</p>
