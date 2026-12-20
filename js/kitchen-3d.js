@@ -318,7 +318,8 @@
       ((kind === 'furniture' && category(m) !== 'upper') ||
        (category(m) === 'furniture' && kind !== 'upper') ||
        (module.type === 'cornerUpper' && ['upper','tall'].includes(category(m))) ||
-       (m.type === 'cornerUpper' && ['upper','tall'].includes(kind))));
+       (m.type === 'cornerUpper' && ['upper','tall'].includes(kind)) ||
+       ((m.turn || module.turn) && overlap(category(m),kind))));
     const obstacles = [...blockingFeatures(s,kind,keepLegacy,moduleHeight(module)),...crossRow.filter(m => s.legacyIslandTop || m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
     const top = islandTop(s);
     if (kind === 'furniture' && top) obstacles.push(top);
