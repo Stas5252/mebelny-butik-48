@@ -901,7 +901,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       } else if (showShelves || cutaway) {
         const finish = m.open ? shell : pale;
         box(cabinet,0,y+h/2,-d/2+.014,w-.036,h-.036,.012,walnut);
-        for (const edge of [y+.009,y+h-.009]) box(cabinet,0,edge,0,w-.036,.018,d,finish);
+        for (const edge of [y+board/2,y+h-board/2]) box(cabinet,0,edge,0,w-2*board,board,d,finish);
         if (drawers) {
           for (let i=0;i<drawers;i++) {
             const base = y+.04+i*(h-.036)/drawers;
@@ -915,13 +915,13 @@ window.createKitchenScene = function (host, onLost, edit) {
           }
         } else {
           const count = m.shelves ?? 1;
-          const gap = (h-.036-count*.018)/(count+1);
-          const cell = (w-.036-(m.divider ? .018 : 0))/(m.divider ? 2 : 1);
-          if (m.divider) box(cabinet,0,y+h/2,0,.018,h-.036,d-.041,finish);
-          for (const cx of m.divider ? [-(cell+.018)/2,(cell+.018)/2] : [0]) {
+          const gap = (h-2*board-count*board)/(count+1);
+          const cell = (w-2*board-(m.divider ? board : 0))/(m.divider ? 2 : 1);
+          if (m.divider) box(cabinet,0,y+h/2,0,board,h-2*board,d-.041,finish);
+          for (const cx of m.divider ? [-(cell+board)/2,(cell+board)/2] : [0]) {
             for (let i=0;i<=count;i++) {
-              const level = y+.018+i*(gap+.018);
-              if (i) box(cabinet,cx,level-.009,0,cell,.018,d-.041,finish);
+              const level = y+board+i*(gap+board);
+              if (i) box(cabinet,cx,level-board/2,0,cell,board,d-.041,finish);
               if (!glazed && !m.open) continue;
               const r = Math.min(.095,cell*.35,(d-.05)*.46);
               const f = d/2-.037-r;
