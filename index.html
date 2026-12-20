@@ -2049,17 +2049,16 @@ p,.lead,.hero__sub,.st__c,.cd__d{
               <div class="kz-dim-field">
                 <label for="kzDim1">Основная стена (Размер 1)</label>
                 <div class="kz-dim-row">
-                  <input type="text" id="kzDim1" name="dim1" placeholder="например, 280" value="280">
-                  <span>см</span>
+                  <input type="text" id="kzDim1" name="dim1" placeholder="280 или 2,8 м" value="280" aria-describedby="kz-size-status">
                 </div>
               </div>
               <div class="kz-dim-field" id="kzDim2Field">
                 <label for="kzDim2">Поворот / вторая стена (Размер 2)</label>
                 <div class="kz-dim-row">
-                  <input type="text" id="kzDim2" name="dim2" placeholder="например, 160" value="160">
-                  <span>см</span>
+                  <input type="text" id="kzDim2" name="dim2" placeholder="160 или 1,6 м" value="160" aria-describedby="kz-size-status">
                 </div>
               </div>
+              <p id="kz-size-status" role="alert" hidden></p>
               <button type="button" class="lnk" id="kzNoDims" style="text-align:left; font-size:12.5px; color:var(--clay-dark); padding:4px 0;">
                 Не знаю точных размеров &mdash; нужен замер
               </button>
@@ -3310,6 +3309,7 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
   var dim2Input = $('#kzDim2');
   var dim2Field = $('#kzDim2Field');
   var noDimsBtn = $('#kzNoDims');
+  var sizeStatus = $('#kz-size-status');
 
   // State
   var state = {
@@ -3346,6 +3346,25 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
     ];
   }
 
+  function dimension(input){
+    var value = input.value.trim();
+    if(!value) return '';
+    var match = /^(\d+(?:[.,]\d+)?)\s*(см|м|cm|m)?$/i.exec(value);
+    if(!match || !(Number(match[1].replace(',', '.')) > 0) || !Number.isFinite(Number(match[1].replace(',', '.')))) return null;
+    return match[1].replace('.', ',') + (/^[мm]$/i.test(match[2] || '') ? ' м' : ' см');
+  }
+  function validDimensions(){
+    var fields = dim2Field.style.display === 'none' ? [dim1Input] : [dim1Input,dim2Input];
+    var invalid = fields.find(function(input){return dimension(input) === null;});
+    sizeStatus.hidden = !invalid;
+    sizeStatus.textContent = invalid ? 'Укажите положительный размер: например, 280 см или 2,8 м.' : '';
+    if(invalid){
+      invalid.setAttribute('aria-invalid','true');
+      invalid.focus();
+    }
+    return !invalid;
+  }
+
   function updatePreview(){
     $$(".kz-shape,.kz-app-opt").forEach(function(btn){btn.setAttribute("aria-pressed",btn.classList.contains("on")?"true":"false");});
     var activeShape = $('.kz-shape.on');
@@ -3365,13 +3384,13 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
     });
     if(waApp) waApp.textContent = applianceLines().join('\n');
 
-    var d1 = dim1Input ? dim1Input.value.trim() : '';
-    var d2 = isCorner && dim2Input ? dim2Input.value.trim() : '';
+    var d1 = dimension(dim1Input);
+    var d2 = isCorner ? dimension(dim2Input) : '';
     var dimensions = 'нужен замер';
     if(!state.noDims && (d1 || d2)){
-      if(!isCorner) dimensions = d1 + ' см';
-      else if(d1 && d2) dimensions = d1 + ' × ' + d2 + ' см';
-      else dimensions = (d1 ? 'основная стена ' + d1 : 'вторая стена ' + d2) + ' см, нужен замер другой стены';
+      if(!isCorner) dimensions = d1;
+      else if(d1 && d2) dimensions = d1.endsWith(' см') && d2.endsWith(' см') ? d1.slice(0,-3) + ' × ' + d2 : d1 + ' × ' + d2;
+      else dimensions = (d1 ? 'основная стена ' + d1 : 'вторая стена ' + d2) + ', нужен замер другой стены';
     }
     if(waDims) waDims.textContent = dimensions;
     return dimensions;
@@ -3413,6 +3432,7 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
 
   $$('.kz-shape').forEach(function(btn){
     btn.addEventListener('click', function(){
+      if(!btn.classList.contains('on')) state.tier = null;
       $$('.kz-shape').forEach(function(b){ b.classList.remove('on'); });
       btn.classList.add('on');
       updatePreview();
@@ -3424,6 +3444,7 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
 
   $$('.kz-app-opt').forEach(function(btn){
     btn.addEventListener('click', function(){
+      if(!btn.classList.contains('on')) state.tier = null;
       var grp = btn.getAttribute('data-grp');
       $$('.kz-app-opt[data-grp="' + grp + '"]').forEach(function(b){ b.classList.remove('on'); });
       btn.classList.add('on');
@@ -3432,11 +3453,18 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
   });
 
   [dim1Input,dim2Input].forEach(function(input){
-    if(input) input.addEventListener('input',function(){state.noDims=false;updatePreview();});
+    input.addEventListener('input',function(){
+      state.noDims = false;
+      state.tier = null;
+      input.removeAttribute('aria-invalid');
+      sizeStatus.hidden = true;
+      updatePreview();
+    });
   });
   if(noDimsBtn){
     noDimsBtn.addEventListener('click', function(){
       state.noDims = true;
+      state.tier = null;
       if(dim1Input) dim1Input.value = '';
       if(dim2Input) dim2Input.value = '';
       updatePreview();
@@ -3456,6 +3484,7 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
     nextBtn.addEventListener('click', function(e){
       e.preventDefault();
       if(cur < steps.length - 1){
+        if(cur === 2 && !validDimensions()) return;
         cur++;
         render(true);
       }
@@ -3475,6 +3504,7 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
   form.addEventListener('submit', function(e){
     e.preventDefault();
     if(cur < steps.length - 1){
+      if(cur === 2 && !validDimensions()) return;
       cur++;
       render(true);
       return;

@@ -108,6 +108,24 @@ class RequestFormTests(unittest.TestCase):
   self.page.locator('#mainForm [name=comment]').fill('В нишу')
   submit()
   self.assertEqual((sent[1]['furniture'],sent[1]['quiz']),('Шкаф',''))
+ def test_quiz_validates_dimensions_and_clears_sample_on_manual_edit(self):
+  self.page.locator('#kpCard2 [data-tier-idx="2"]').click()
+  self.page.locator('#kpCard2 .kp-card__cta').click()
+  self.page.locator('[data-shape=corner]').click()
+  self.page.locator('.kz-step.on[data-step="1"]').wait_for()
+  self.page.locator('#kzNext').click()
+  self.page.locator('#kzDim1').fill('-15')
+  self.page.locator('#kzNext').click()
+  self.assertIn('положительный размер',self.page.locator('#kz-size-status').inner_text())
+  self.assertEqual(self.page.locator('#kzDim1').get_attribute('aria-invalid'),'true')
+  self.page.locator('#kzDim1').fill('2,8 м')
+  self.page.locator('#kzDim2').fill('170 см')
+  self.page.locator('#kzNext').click()
+  self.assertEqual(self.page.locator('#waDims').text_content(),'2,8 м × 170 см')
+  self.page.locator('#kzSubmit').click()
+  project=self.page.locator('#projectText').input_value()
+  self.assertIn('2,8 м × 170 см',project)
+  self.assertNotIn('Образец из калькулятора',project)
  def test_mail_failure_keeps_fields_and_allows_retry_with_same_request_id(self):
   sent=[]
   def respond(route):
