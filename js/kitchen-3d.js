@@ -562,7 +562,7 @@
       s.finish[k] = own(options,value) ? value : k === 'upper-facade' ? 'same' : initial.finish[k];
     }
     if (Array.isArray(raw.notes)) {
-      const notes = raw.notes.filter(n => typeof n === 'string' && n.trim()).slice(0,20).map(n => n.trim().slice(0,300));
+      const notes = raw.notes.filter(n => typeof n === 'string' && n.trim()).slice(0,20).map(n => n.replace(/\s+/g,' ').trim().slice(0,300));
       if (notes.length) s.notes = notes;
     }
     const ids = new Set(), furniture = [];
@@ -648,7 +648,7 @@
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
     }) : []) : modules;
-    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,utilities,notes:Array.isArray(notes) ? notes.map(n => {try {return decodeURIComponent(n);} catch (_) {return '';}}) : undefined,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
+    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,utilities,notes:Array.isArray(notes) ? notes.map(n => {try {const text = decodeURIComponent(escape(n));return /^[\x00-\x7f]*$/.test(text) ? decodeURIComponent(text) : text;} catch (_) {return '';}}) : undefined,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
@@ -2120,7 +2120,7 @@
         placeAt(p.x,p.y);
         return;
       }
-      const target = e.target.closest('[data-module]');
+      const target = display.review ? null : e.target.closest('[data-module]');
       if (!target && e.pointerType !== 'touch') {deselect();return;}
       const id = Number(target?.dataset.module);
       const m = state.modules.find((item) => item.id === id);
@@ -2587,7 +2587,7 @@
     if (Object.keys(turns).length) data[13] = turns;
     const quarters = Object.fromEntries(modules.filter(m => m.turn).map(m => [m.id,m.turn]));
     if (Object.keys(quarters).length) data[14] = quarters;
-    if (project.notes?.length) data[15] = project.notes.map(encodeURIComponent);
+    if (project.notes?.length) data[15] = project.notes.map(n => unescape(encodeURIComponent(n)));
     return shareCode(data);
   }
   function projectURL() {
@@ -3331,7 +3331,9 @@
         const text = field.value.trim();
         if (!text) {field.focus();return;}
         if (notes.length >= 20) {notify('В проекте может быть до 20 комментариев.');return;}
-        commit({...state,notes:[...notes,text]});
+        const next = restore({...state,notes:[...notes,text]});
+        if (projectCode(next).length >= projectCodeLimit) {notify('Комментарии не помещаются в проект. Сократите текст или удалите старые.');return;}
+        commit(next);
         showNotes();
       });
       openInfo('Комментарии к проекту',notes.length ? list : element('p','Комментариев пока нет.'),field,add,

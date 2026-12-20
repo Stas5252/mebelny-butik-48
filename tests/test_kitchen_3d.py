@@ -156,6 +156,15 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#note-text').fill('Розетка под вытяжку')
         page.locator('#info .primary').click()
         expect(page.locator('#note-list li')).to_have_count(1)
+        page.locator('#note-text').fill('Высота\n=1+1')
+        page.locator('#info .primary').click()
+        expect(page.locator('#note-list li')).to_have_count(2)
+        for _ in range(12):
+            page.locator('#note-text').fill('я'*300)
+            page.locator('#info .primary').click()
+        count = page.locator('#note-list li').count()
+        self.assertGreater(count, 6)
+        self.assertLess(count, 14)
         page.keyboard.press('Escape')
         with page.expect_download() as saved:
             page.locator('#save-file').click()
@@ -173,10 +182,20 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#view2d').click()
         page.locator('#plan [data-module="2"]').click()
         expect(page.locator('#quick-edit')).to_be_hidden()
+        start = "JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules.find(m=>m.id===2).start"
+        before = page.evaluate(start)
+        box = page.locator('#plan [data-module="2"]').bounding_box()
+        page.mouse.move(box['x']+box['width']/2, box['y']+box['height']/2)
+        page.mouse.down()
+        page.mouse.move(box['x']+box['width']/2+200, box['y']+box['height']/2, steps=5)
+        page.mouse.up()
+        self.assertEqual(page.evaluate(start), before)
         other = context.new_page()
         other.goto(page.url.split('#')[0]+'#project='+code)
         other.locator('#estimate [data-info=notes]').click()
-        expect(other.locator('#note-list li')).to_contain_text('Розетка под вытяжку')
+        expect(other.locator('#note-list li').first).to_have_text(re.compile('Розетка под вытяжку'))
+        expect(other.locator('#note-list li').nth(1)).to_have_text(re.compile('Высота =1\\+1'))
+        expect(other.locator('#note-list li')).to_have_count(count)
         self.assertEqual(errors, [])
 
     def test_cabinet_turns_in_place_keeps_price_and_survives_share_link(self):
@@ -742,7 +761,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio47', url)
+                self.assertIn('?v=studio48', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
