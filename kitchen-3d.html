@@ -222,7 +222,7 @@
             <h3 id="selected-name"></h3>
             <div class="fields">
               <label>Ширина, мм<select id="module-width"></select></label>
-              <label>Ряд<select id="module-wall"></select></label>
+              <label>Переместить в ряд<select id="module-wall"></select></label>
             </div>
             <div class="move">
               <button type="button" id="move-back" aria-label="Сдвинуть назад на 50 мм">−50 мм</button>
@@ -230,13 +230,19 @@
               <button type="button" id="remove">Удалить</button>
             </div>
             <button type="button" class="wide" id="check-module">Проверить открывание</button>
+            <div class="fields" id="swap-controls" hidden>
+              <label>С каким модулем<select id="swap-target"></select></label>
+              <button type="button" id="swap-modules">Поменять местами</button>
+            </div>
             <details id="cabinet-front" hidden>
               <summary>Фасад выбранного шкафа</summary>
+              <p class="note">Меняется только выбранный шкаф.</p>
               <div class="fields">
                 <label>Рисунок<select id="cabinet-profile"></select></label>
                 <label>Материал<select id="cabinet-facade"></select></label>
                 <label>Цвет<select id="cabinet-color"></select></label>
               </div>
+              <div class="colors" id="cabinet-swatches" role="group" aria-label="Образцы цветов фасада"></div>
               <button type="button" class="wide" id="cabinet-apply-all">Применить ко всем фасадам</button>
               <button type="button" class="wide" id="cabinet-reset">Вернуть общую отделку</button>
             </details>

@@ -735,6 +735,10 @@
     if (!other) return null;
     const near = other.start < m.start;
     if (near ? center > other.start+other.width/2 : center < other.start+other.width/2) return null;
+    return exchangePositions(project,m,other);
+  }
+  function exchangePositions(project,m,other) {
+    const near = other.start < m.start;
     const starts = new Map([[m.id,near ? other.start : other.start+other.width-m.width],
       [other.id,near ? m.start+m.width-other.width : m.start]]);
     const next = {...project,modules:project.modules.map(n => starts.has(n.id) ? {...n,start:starts.get(n.id)} : n)};
@@ -876,6 +880,19 @@
   }
   function changeRoom(changes) {
     const next = {...copy(state),...changes};
+    function applyRoom(project) {
+      const resized = Object.keys(constraints).some(k => project[k] !== state[k]) ||
+        ['left','right'].some(wall => sideLength(project,wall) !== sideLength(state,wall));
+      const previous = new Map(state.modules.map(m => [m.id,m]));
+      const moved = resized && project.modules.filter(m => {
+        const old = previous.get(m.id);
+        if (!old) return false;
+        const a = box(state,old,moduleDepth(old)), b = box(project,m,moduleDepth(m));
+        return old.row !== m.row || a.x !== b.x || a.z !== b.z;
+      }).length;
+      commit(project);
+      if (moved) announce('После изменения размеров перемещено модулей: '+moved+'. Проверьте их положение или отмените изменение.');
+    }
     if (next.layout !== 'island') delete next.legacyIslandTop;
     if (next.walls) for (const k of ['left','right']) if (next.walls[k] > next.depth) next.walls[k] = next.depth;
     if (next.features && !changes.features) {
@@ -898,12 +915,12 @@
         if (reflow(packed,true)) {
           const byId = new Map(packed.modules.map(m => [m.id,m]));
           packed.modules = arranged.modules.map(m => byId.get(m.id));
-          commit(packed);
+          applyRoom(packed);
           return;
         }
       }
-      if (reflow(arranged)) {commit(arranged);return;}
-      if (arranged !== next && reflow(next)) {commit(next);return;}
+      if (reflow(arranged)) {applyRoom(arranged);return;}
+      if (arranged !== next && reflow(next)) {applyRoom(next);return;}
       renderEditor();
       announce('Модули не помещаются. Увеличьте помещение или удалите часть модулей.');
     }
@@ -1194,6 +1211,7 @@
       if (!$('cabinet-front').hidden) {
         const finish = frontFinish(m,state.finish);
         for (const k of Object.keys(cabinetFinishes)) $('cabinet-'+k).value = finish[k];
+        for (const b of $('cabinet-swatches').children) b.setAttribute('aria-pressed',String(b.dataset.cabinetColor === finish.color));
         $('cabinet-reset').hidden = !m.front;
       }
       const widths = [...new Set([...item[2],m.width])].sort((a,b) => a-b);
@@ -1214,6 +1232,10 @@
       const moduleRows = category(m) === 'furniture' ? ['furniture'] : m.type === 'cornerUpper' ? ['back'] :
         allowed.filter(r => r !== 'island' || category(m) === 'lower');
       options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
+      const partners = state.modules.filter(n => n.id !== m.id && n.row === m.row && category(n) === category(m) &&
+        n.type !== 'cornerUpper' && m.type !== 'cornerUpper');
+      $('swap-controls').hidden = !partners.length;
+      options($('swap-target'),partners.map(n => [n.id,moduleName(n,state.finish)+' · '+(n.start-rows(state)[n.row].start)+' мм']),partners[0]?.id);
     }
     $('module-list').replaceChildren(...state.modules.map(item => {
       const cost = standalone(item,state.finish) ? ' · техника не учтена' :
@@ -2552,6 +2574,21 @@
       field.onchange = () => edit({front:{...current().front,[k]:field.value}},current().start);
     }
     $('cabinet-reset').onclick = () => edit({front:undefined},current().start);
+    $('cabinet-swatches').replaceChildren(...Object.entries(colors).map(([id,[label,color]]) => {
+      const b = button(label,{'data-cabinet-color':id},() => edit({front:{...current().front,color:id}},current().start));
+      const swatch = element('span','',{class:'swatch','aria-hidden':'true'});
+      swatch.style.background = color;
+      b.prepend(swatch);
+      return b;
+    }));
+    $('swap-modules').onclick = () => {
+      const m = current(), target = state.modules.find(n => n.id === Number($('swap-target').value));
+      if (!m || !target) return;
+      const next = exchangePositions(state,m,target);
+      if (!next) return announce('Не хватает места для перестановки этих модулей.');
+      commit(next);
+      announce('Модули поменялись местами.');
+    };
     $('cabinet-apply-all').onclick = () => {
       const front = frontFinish(current(),state.finish);
       commit({...state,modules:state.modules.map(m => {

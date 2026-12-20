@@ -77,7 +77,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#quick-front').click()
         page.locator('#cabinet-profile').select_option('lattice')
         page.locator('#cabinet-facade').select_option('film')
-        page.locator('#cabinet-color').select_option('blue')
+        page.locator('[data-cabinet-color=blue]').click()
         self.assertEqual(page.evaluate(stored+'.modules.map(m=>m.front??null)'),
                          [{'profile':'lattice','facade':'film','color':'blue'},None])
         page.evaluate("""() => {
@@ -168,6 +168,30 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#plan [data-module]')).to_have_count(1)
         expect(page.locator('#quick-name')).to_contain_text('Тумба под посудомойку')
         expect(page.locator('#quick-dimensions')).to_contain_text('450 ×')
+
+    def test_explicit_swap_move_and_resize_warning(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=600,width=600),
+            dict(id=2,type='drawers',row='back',start=1200,width=600),
+            dict(id=3,type='base',row='back',start=3000,width=600),
+        ], layout='corner')
+        stored = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules'
+        page.locator('#plan [data-module="1"]').press('Enter')
+        page.locator('#swap-target').select_option('2')
+        page.locator('#swap-modules').press('Enter')
+        self.assertEqual(page.evaluate(stored+'.map(m=>m.start)'),[1200,600,3000])
+        page.locator('#module-wall').select_option('left')
+        self.assertEqual(page.evaluate(stored+'[0].row'),'left')
+        page.locator('[data-tab=room]').click()
+        page.locator('#room-width').fill('3300')
+        page.locator('#room-width').press('Tab')
+        expect(page.locator('#notice')).to_contain_text('перемещено модулей: 1')
+        self.assertEqual(page.evaluate(stored+'[2].start'),2700)
+        page.locator('#undo').click()
+        self.assertEqual(page.evaluate(stored+'[2].start'),3000)
 
     def test_scene_supports_cached_controller_without_individual_fronts(self):
         context = self.browser.new_context()
