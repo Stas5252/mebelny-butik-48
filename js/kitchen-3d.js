@@ -2065,8 +2065,11 @@
       !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b));
   }
   function sampleCode(project) {
-    const modules = project.modules.map(m => m.shelves != null && m.shelves === standardShelves(m)
-      ? {...m,shelves:undefined} : m);
+    const modules = project.modules.map(m => ({
+      ...m,
+      shelves:m.shelves === standardShelves(m) ? undefined : m.shelves,
+      front:solidFrontArea(m,project.finish) ? m.front : undefined
+    }));
     return projectCode({...project,modules});
   }
   function sampleReference() {

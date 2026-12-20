@@ -1872,6 +1872,26 @@ class KitchenPlannerTests(unittest.TestCase):
         page.reload()
         expect(page.locator('#top-total')).to_have_text('от 98 000 ₽')
 
+    def test_showroom_price_ignores_hidden_hood_cabinet_finish(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.on('dialog', lambda dialog: dialog.accept())
+        page.locator('#editor-tabs [data-samples]').click()
+        page.locator('[data-sample=soloStandard]').click()
+        page.locator('#sample-list .primary').first.click()
+        page.locator('[data-tab=finish]').click()
+        page.locator('#extractor').select_option('builtIn')
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').filter(has_text='Шкаф под вытяжку').click()
+        page.locator('#cabinet-front summary').click()
+        page.locator('#cabinet-color').select_option('blue')
+        page.locator('[data-tab=finish]').click()
+        page.locator('#extractor').select_option('angled')
+        expect(page.locator('#top-total')).to_have_text('от 98 000 ₽')
+        page.reload()
+        expect(page.locator('#top-total')).to_have_text('от 98 000 ₽')
+
     def test_showroom_edited_estimate_print_and_intercepted_lead(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
