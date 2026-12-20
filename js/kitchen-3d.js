@@ -1428,6 +1428,7 @@
       const moduleRows = category(m) === 'furniture' ? ['furniture'] : m.type === 'cornerUpper' ? ['back'] :
         allowed.filter(r => r !== 'island' || category(m) === 'lower');
       options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
+      $('turn-module').hidden = m.type !== 'table' && moduleRows.length < 2;
       const partners = state.modules.filter(n => n.id !== m.id && n.row === m.row && category(n) === category(m) &&
         n.type !== 'cornerUpper' && m.type !== 'cornerUpper');
       $('swap-controls').hidden = !partners.length;
@@ -3118,9 +3119,11 @@
     });
     $('turn-module').addEventListener('click',() => {
       const m = current();
-      if (m?.type !== 'table') return;
+      if (!m) return;
       if (m.locked) return announce(lockedMessage);
-      edit(turnedTo(tableLength(m),tableAngle(m)+90));
+      if (m.type === 'table') return edit(turnedTo(tableLength(m),tableAngle(m)+90));
+      const walls = ['back','left','island','right'].filter(r => [...$('module-wall').options].some(o => o.value === r));
+      if (walls.length > 1) edit({row:walls[(walls.indexOf(m.row)+1)%walls.length]});
     });
     $('module-angle').addEventListener('change',(e) => {
       const m = current(), angle = e.target.valueAsNumber;
