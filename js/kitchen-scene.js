@@ -463,6 +463,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         pendingSize = false;
       }
       updateWalls();
+      fitDepth();
       const start = performance.now();
       renderer.render(scene,camera);
       drawMeasurements();
@@ -535,6 +536,13 @@ window.createKitchenScene = function (host, onLost, edit) {
     controls.update();
     invalidate();
   }
+  // The elevation lens sits far from the room; keep the depth range tight around it at any zoom.
+  function fitDepth() {
+    if (camera.fov !== 9) return;
+    const distance = camera.position.distanceTo(controls.target);
+    Object.assign(camera,{near:Math.max(.08,distance-20),far:distance+40});
+    camera.updateProjectionMatrix();
+  }
   function setCamera(next, aspect = host.parentElement.clientWidth/Math.max(1,host.parentElement.clientHeight)) {
     // Clear any residual orbit momentum before applying an exact preset.
     if (moving) {
@@ -551,8 +559,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       const [x,z,nx,nz,span] = facing;
       Object.assign(controls,{minAzimuthAngle:-Infinity,maxAzimuthAngle:Infinity,maxPolarAngle:Math.PI/2});
       const reach = Math.max(span/aspect,h)*.64/Math.tan(T.MathUtils.degToRad(4.5));
-      Object.assign(camera,{fov:9,near:Math.max(.08,reach-20),far:reach+40});
-      camera.updateProjectionMatrix();
+      camera.fov = 9;
       controls.maxDistance = reach+2;
       controls.target.set(x,h/2,z);
       camera.position.set(x+nx*reach,h/2,z+nz*reach);
@@ -1278,6 +1285,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (outline) outline.visible = false;
       preview.visible = false;
       updateWalls();
+      fitDepth();
       renderer.render(scene,camera);
       return canvas.toDataURL('image/png');
     } finally {

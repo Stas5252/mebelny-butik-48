@@ -767,7 +767,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio48', url)
+                self.assertIn('?v=studio49', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
@@ -1480,6 +1480,25 @@ class KitchenPlannerTests(unittest.TestCase):
         }"""))
         self.save_screenshot(page,'window-above.png')
         context.close()
+
+    def test_wall_projection_keeps_wall_in_view_when_zooming(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 1050})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.locator('#room-width').fill('9000')
+        page.locator('#room-width').press('Tab')
+        self.watch_scene(page)
+        page.locator('#menu-projection summary').click()
+        page.locator('#menu-projection [data-camera=wall-back]').click()
+        page.wait_for_function('kitchenCamera.fov === 9 && kitchenCamera.near > 1')
+        initial = page.evaluate('kitchenCamera.position.z')
+        for _ in range(5):
+            page.locator('#camera-tools [data-motion=in]').click()
+        page.wait_for_function('z => kitchenCamera.position.z < z - 20', arg=initial)
+        page.wait_for_function('kitchenCamera.near < kitchenCamera.position.z - 0.6', timeout=5000)
+        self.assertTrue(page.evaluate('kitchenCamera.position.z < kitchenCamera.far'))
+        page.locator('#camera-tools [data-camera=studio]').click()
+        page.wait_for_function('kitchenCamera.near === .08 && kitchenCamera.far === 80')
 
     def test_aerial_camera_resize_and_wall_focus_with_island(self):
         context = self.browser.new_context(viewport={'width':1440,'height':900})
