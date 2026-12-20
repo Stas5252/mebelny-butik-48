@@ -35,7 +35,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   let aisleFocus;
   function setLens(aisle = null) {
     aisleFocus = aisle;
-    Object.assign(controls,{minDistance:aisle ? .55 : 1.6,minAzimuthAngle:aisle ? -Infinity : -1.33,maxAzimuthAngle:aisle ? Infinity : 1.33});
+    Object.assign(controls,{maxPolarAngle:Math.PI*.485,minDistance:aisle ? .55 : 1.6,minAzimuthAngle:aisle ? -Infinity : -1.33,maxAzimuthAngle:aisle ? Infinity : 1.33});
     // The near worktop edge is about 0.5 m from the lens. Fit it without backing into cabinets.
     const fit = aisle && Math.max(aisle.width*.56/(.5*camera.aspect),aisle.height*.56/.6);
     camera.fov = aisle ? Math.max(86,2*T.MathUtils.radToDeg(Math.atan(fit))) : 36;
@@ -338,16 +338,18 @@ window.createKitchenScene = function (host, onLost, edit) {
   let frame = 0, dirty = false, moving = false, lastFrame = 0, slowFrames = 0;
   let lowQuality = false, autoFrame = false, pendingSize = false;
   let wallGroups = {}, batches = [], viewportWidth, viewportHeight;
+  let hidden = {}, dimsMode = 'main', numbered = false;
   function updateWalls() {
     const [w,d,,h] = dims;
-    wallGroups.back.visible = camera.position.z > 0;
-    wallGroups.left.visible = camera.position.x > 0;
-    wallGroups.right.visible = camera.position.x < w-.15;
-    wallGroups.front.visible = camera.position.z < d-.15;
-    wallGroups.ceiling.visible = preset !== 'aerial' && camera.position.y < h-.06;
+    wallGroups.back.visible = !hidden.walls && camera.position.z > 0;
+    wallGroups.left.visible = !hidden.walls && camera.position.x > 0;
+    wallGroups.right.visible = !hidden.walls && camera.position.x < w-.15;
+    wallGroups.front.visible = !hidden.walls && camera.position.z < d-.15;
+    wallGroups.ceiling.visible = !hidden.ceiling && preset !== 'aerial' && camera.position.y < h-.06;
   }
   function drawMeasurements() {
     if (measures.hasAttribute('hidden')) return;
+    const all = dimsMode === 'all';
     const W = viewportWidth, H = viewportHeight;
     const compact = W < 600;
     const zoomWidth = zoom.offsetWidth, zoomHeight = zoom.offsetHeight;
@@ -414,11 +416,11 @@ window.createKitchenScene = function (host, onLost, edit) {
         const side = right ? half : -half;
         measure(m,'height',edge(m,side,y),edge(m,side,top),mm(m.height),right ? 24 : -24);
       }
-      if (m.id === focusId) measure(m,'depth',edge(m,half,top),edge(m,half,top,true),mm(m.depth),22);
+      if (m.id === focusId || all) measure(m,'depth',edge(m,half,top),edge(m,half,top,true),mm(m.depth),22);
     }
     const focus = measuredParts.find(m => m.id === focusId);
-    if (focus) dimensions(focus,true);
-    for (const group of groups.values()) {
+    if (focus && dimsMode !== 'none') dimensions(focus,true);
+    for (const group of dimsMode === 'none' ? [] : groups.values()) {
       group.sort((a,b) => a.start-b.start);
       const first = group[0], last = group.at(-1);
       if (group.length > 1 && first.kind !== 'furniture' && !pointer?.moved &&
@@ -438,10 +440,15 @@ window.createKitchenScene = function (host, onLost, edit) {
       for (const m of group) {
         if (m.id === 'corner' && m.row !== 'back') continue;
         if (m !== focus && (!compact || m.row === 'back' || m.row === 'island' || m.kind === 'tall')) {
-          dimensions(m,!heights.has(m.height) && (m.row === 'back' || m.kind === 'tall' || !groups.has('back:'+m.kind)));
+          dimensions(m,all || !heights.has(m.height) && (m.row === 'back' || m.kind === 'tall' || !groups.has('back:'+m.kind)));
         }
         heights.add(m.height);
       }
+    }
+    if (numbered) for (const m of measuredParts) {
+      if (!m.number) continue;
+      const at = project(new T.Vector3(m.x,(m.kind === 'upper' ? 1.455 : 0)+m.height/2,m.z));
+      if (at) labels.push(`<g class="number" data-number="${m.id}" transform="translate(${at[0]} ${at[1]})"><circle r="12"/><text y="4.5">${m.number}</text></g>`);
     }
     measures.innerHTML = lines.join('')+labels.join('');
   }
@@ -536,7 +543,24 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     setLens();
     preset = next;
-    const [w,d,layout] = dims;
+    const [w,d,layout,h] = dims;
+    const facing = {'wall-back':[w/2,0,0,1,w],'wall-front':[w/2,d,0,-1,w],'wall-left':[0,d/2,1,0,d],'wall-right':[w,d/2,-1,0,d]}[next];
+    if (facing) {
+      // A narrow lens far from the wall reads as a flat elevation.
+      const [x,z,nx,nz,span] = facing;
+      Object.assign(controls,{minAzimuthAngle:-Infinity,maxAzimuthAngle:Infinity,maxPolarAngle:Math.PI/2});
+      camera.fov = 9;
+      camera.updateProjectionMatrix();
+      const reach = Math.max(span/aspect,h)*.64/Math.tan(T.MathUtils.degToRad(4.5));
+      controls.maxDistance = reach+2;
+      controls.target.set(x,h/2,z);
+      camera.position.set(x+nx*reach,h/2,z+nz*reach);
+      autoFrame = false;
+      controls.update();
+      edit.cameraChanged(next);
+      invalidate();
+      return;
+    }
     const zoom = Math.max(1,1.15/Math.max(.65,aspect));
     const island = layout === 'island';
     const focus = next === 'studio' ? [w*.51,island ? .75 : 1.03,d*(island ? .43 : .30)] : next === 'front' ? [w*.5,1.13,.36] : [w*.5,.35,d*.45];
@@ -572,6 +596,14 @@ window.createKitchenScene = function (host, onLost, edit) {
   }
   function build(s, parts, palette, selected, corners) {
     focusId = selected;
+    hidden = s.hide || {};
+    dimsMode = s.dims || 'main';
+    numbered = !!s.numbers;
+    const appliances = new Set(['hood','freeFridge','fridge','oven','ovenOnly','ovenTower','duoTower','dishwasher','microwave','appliance','hob']);
+    const shown = m => !(m.kind === 'furniture' ? hidden.interior : m.kind === 'upper' ? hidden.upper : hidden.lower) &&
+      !(hidden.tech && appliances.has(m.type));
+    parts = parts.filter(shown);
+    if (hidden.lower) corners = [];
     measuredParts = [...parts];
     for (const {x,z,size} of corners) {
       const corner = {id:'corner',kind:'lower',x:x+size/2,z:z+size/2,width:size,depth:size,height:.888};
@@ -639,8 +671,10 @@ window.createKitchenScene = function (host, onLost, edit) {
       const e = new T.Mesh(g,m);
       e.position.set(x,y,z); e.castShadow=shadow;e.receiveShadow=true;parent.add(e);return e;
     }
+    let skipTop = hidden.worktop || hidden.lower;
     const box = (p,x,y,z,w,h,d,m,cast=true) => {
       const item = new T.Object3D();
+      if (skipTop && m === countertop) return item;
       item.position.set(x,y,z);item.scale.set(w,h,d);p.add(item);
       boxes.push({item,m,cast,root:Object.values(wallGroups).includes(p) ? p : room});
       return item;
@@ -654,7 +688,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     const floorTex = textures[s.finish.floor === 'tile' ? 'tile' : 'parquet'];
     floorTex.repeat.set(W/(s.finish.floor === 'tile' ? 1.15 : 1.47),D/(s.finish.floor === 'tile' ? 1.15 : 1.55));
-    slab(0,-.105,0,W,.105,D,mat('#ffffff',.72,{map:floorTex,bumpMap:floorTex,bumpScale:.016}),false);
+    if (!hidden.floor) slab(0,-.105,0,W,.105,D,mat('#ffffff',.72,{map:floorTex,bumpMap:floorTex,bumpScale:.016}),false);
     for (const [wall,length] of Object.entries({back:W,left:s.walls.left/1000,right:s.walls.right/1000,front:W})) {
       const side = wall === 'left' || wall === 'right';
       const far = wall === 'right' || wall === 'front';
@@ -674,7 +708,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       const openings = items.filter(f => !f.d);
       function wallSection(x,y,w,h) {
         panel(x,y,w,h,-.05,.10,paint);
-        if (s.finish.backsplash === 'none' || y >= 1.43) return;
+        if (s.finish.backsplash === 'none' || y >= 1.43 || hidden.lower) return;
         for (const m of parts) {
           if (m.row !== wall || m.kind !== 'lower') continue;
           const start = m.start/1000;
@@ -695,6 +729,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
       for (const {type,x,y,w,h,d} of items) {
         if (d) {
+          if (hidden.pipes) continue;
           const obstacle = panel(x,y,w,h,d/2,d,type === 'duct' ? pale : paint,room);
           hits.push({bounds:new T.Box3().setFromCenterAndSize(obstacle.position,obstacle.scale)});
         } else if (type === 'window') {
@@ -727,7 +762,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     const edgeColor = {dark:'#2b2b2b',light:'#ece7dc',steel:'#b9bdbd'}[s.finish.edge];
     const edging = edgeColor && mat(edgeColor,edgeColor === '#b9bdbd' ? .35 : .6);
     function rim(group,x,y,z,w,d) {
-      if (!edging || w <= 0 || d <= 0) return;
+      if (!edging || skipTop || w <= 0 || d <= 0) return;
       for (const sign of [-1,1]) {
         box(group,x,y,z+sign*(d/2+.0005),w,thick-.002,.003,edging,false);
         box(group,x+sign*(w/2+.0005),y,z,.003,thick-.002,d,edging,false);
@@ -825,7 +860,9 @@ window.createKitchenScene = function (host, onLost, edit) {
         if (type === 'table') {
           const tw = m.angle ? m.length/1000 : w, td = m.angle ? .75 : d;
           if (m.angle) cabinet.rotation.y += m.angle*Math.PI/180;
+          skipTop = false;
           box(cabinet,0,.725,0,tw,.05,td,countertop);
+          skipTop = hidden.worktop || hidden.lower;
           for (const xx of [-1,1]) for (const zz of [-1,1]) box(cabinet,xx*(tw/2-.08),.35,zz*(td/2-.08),.055,.70,.055,walnut);
         } else {
           part(cabinet,new T.CylinderGeometry(.21,.21,.045,24),walnut,0,.727,0);
@@ -1153,7 +1190,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
       if (type==='base' && row==='back' && d>=.45 && !panels.length) panels.push({cabinet,height:m.height});
     }
-    if (panels.length) {
+    if (panels.length && !hidden.interior) {
       const decor = new T.Group();
       decor.position.y = panels[0].height-.888;
       panels[0].cabinet.add(decor);
@@ -1182,6 +1219,39 @@ window.createKitchenScene = function (host, onLost, edit) {
       instances.forEach((matrix,i) => mesh.setMatrixAt(i,matrix));
       mesh.castShadow = cast;mesh.receiveShadow = true;root.add(mesh);batches.push(mesh);
     }
+    if (s.contour) {
+      // Technical drawing: white faces with every edge inked, or edges only.
+      const paper = new T.MeshBasicMaterial({color:0xffffff,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
+      const ink = new T.LineBasicMaterial({color:0x2a2a2a});
+      materials.push(paper,ink);
+      const edges = new Map(), meshes = [], v = new T.Vector3(), matrix = new T.Matrix4();
+      room.traverse(o => {if (o.isMesh) meshes.push(o);});
+      for (const o of meshes) {
+        if (!edges.has(o.geometry)) {
+          const e = new T.EdgesGeometry(o.geometry,25);
+          edges.set(o.geometry,e.attributes.position);
+          e.dispose();
+        }
+        const source = edges.get(o.geometry), points = [];
+        for (let i=0;i<(o.isInstancedMesh ? o.count : 1);i++) {
+          if (o.isInstancedMesh) o.getMatrixAt(i,matrix);
+          for (let j=0;j<source.count;j++) {
+            v.fromBufferAttribute(source,j);
+            if (o.isInstancedMesh) v.applyMatrix4(matrix);
+            points.push(v.x,v.y,v.z);
+          }
+        }
+        const g = new T.BufferGeometry();
+        g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+        geometry.push(g);
+        const lines = new T.LineSegments(g,ink);
+        lines.position.copy(o.position);lines.quaternion.copy(o.quaternion);lines.scale.copy(o.scale);
+        o.parent.add(lines);
+        if (s.contour === 'ghost') o.visible = false;
+        else {o.material = paper;o.castShadow = false;}
+      }
+    }
+    daylight.castShadow = s.shadows !== false && !s.contour;
     daylight.target.position.set(W*.43,.4,D*.32);
     daylight.position.copy(daylight.target.position).add(new T.Vector3(-1.5,5.4,3.4));
     renderer.shadowMap.needsUpdate = true;
@@ -1219,5 +1289,73 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
     }
   }
-  return {build,setCamera,moveCamera,snapshot,refresh:schedule,placeAtPointer,setPlacementPreview};
+  // Own writers for OBJ and binary glTF: geometry in metres with flat material colours, no textures.
+  function exportModel(format) {
+    room.updateMatrixWorld(true);
+    const groups = new Map(), v = new T.Vector3(), local = new T.Matrix4(), world = new T.Matrix4(), normal = new T.Matrix3();
+    room.traverse(o => {
+      if (!o.isMesh || !o.geometry.attributes.normal) return;
+      for (let p=o.parent;p && p !== room;p=p.parent) if (p === wallGroups.ceiling) return;
+      if (!groups.has(o.material)) groups.set(o.material,{positions:[],normals:[],indices:[]});
+      const group = groups.get(o.material), {position,normal:normals} = o.geometry.attributes, index = o.geometry.index;
+      for (let i=0;i<(o.isInstancedMesh ? o.count : 1);i++) {
+        world.copy(o.matrixWorld);
+        if (o.isInstancedMesh) {o.getMatrixAt(i,local);world.multiply(local);}
+        normal.getNormalMatrix(world);
+        const base = group.positions.length/3;
+        for (let j=0;j<position.count;j++) {
+          v.fromBufferAttribute(position,j).applyMatrix4(world);
+          group.positions.push(v.x,v.y,v.z);
+          v.fromBufferAttribute(normals,j).applyMatrix3(normal).normalize();
+          group.normals.push(v.x,v.y,v.z);
+        }
+        const flipped = world.determinant() < 0;
+        for (let j=0;j<(index ? index.count : position.count);j+=3) {
+          const [a,b,c] = [0,1,2].map(k => base+(index ? index.getX(j+k) : j+k));
+          group.indices.push(a,flipped ? c : b,flipped ? b : c);
+        }
+      }
+    });
+    const list = [...groups].filter(([,g]) => g.indices.length);
+    if (format === 'obj') {
+      const lines = ['# Мебельный бутик 48 — кухня, метры'];
+      let offset = 1;
+      list.forEach(([,g],n) => {
+        lines.push('g material_'+(n+1));
+        for (let i=0;i<g.positions.length;i+=3) lines.push('v '+g.positions.slice(i,i+3).map(x => +x.toFixed(4)).join(' '));
+        for (let i=0;i<g.normals.length;i+=3) lines.push('vn '+g.normals.slice(i,i+3).map(x => +x.toFixed(3)).join(' '));
+        for (let i=0;i<g.indices.length;i+=3) lines.push('f '+g.indices.slice(i,i+3).map(k => `${k+offset}//${k+offset}`).join(' '));
+        offset += g.positions.length/3;
+      });
+      return new Blob([lines.join('\n')],{type:'text/plain'});
+    }
+    const chunks = [], views = [], accessors = [];
+    let length = 0;
+    const add = (array,target,accessor) => {
+      views.push({buffer:0,byteOffset:length,byteLength:array.byteLength,target});
+      accessors.push({bufferView:views.length-1,...accessor});
+      chunks.push(array);
+      length += array.byteLength;
+      return accessors.length-1;
+    };
+    const primitives = list.map(([,g],n) => {
+      const min = [Infinity,Infinity,Infinity], max = [-Infinity,-Infinity,-Infinity];
+      g.positions.forEach((x,i) => {min[i%3] = Math.min(min[i%3],x);max[i%3] = Math.max(max[i%3],x);});
+      const count = g.positions.length/3;
+      return {material:n,indices:add(new Uint32Array(g.indices),34963,{componentType:5125,count:g.indices.length,type:'SCALAR'}),
+        attributes:{POSITION:add(new Float32Array(g.positions),34962,{componentType:5126,count,type:'VEC3',min,max}),
+          NORMAL:add(new Float32Array(g.normals),34962,{componentType:5126,count,type:'VEC3'})}};
+    });
+    const json = {asset:{version:'2.0',generator:'mebelbutik-48'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:'Кухня'}],
+      meshes:[{primitives}],
+      materials:list.map(([m]) => ({pbrMetallicRoughness:{baseColorFactor:[m.color.r,m.color.g,m.color.b,m.opacity ?? 1],
+        metallicFactor:m.metalness ?? 0,roughnessFactor:m.roughness ?? 1},...(m.transparent ? {alphaMode:'BLEND'} : {})})),
+      accessors,bufferViews:views,buffers:[{byteLength:length}]};
+    const text = new TextEncoder().encode(JSON.stringify(json));
+    const padded = new Uint8Array(Math.ceil(text.length/4)*4).fill(32);
+    padded.set(text);
+    const header = new Uint32Array([0x46546C67,2,28+padded.length+length,padded.length,0x4E4F534A]);
+    return new Blob([header,padded,new Uint32Array([length,0x004E4942]),...chunks],{type:'model/gltf-binary'});
+  }
+  return {build,setCamera,moveCamera,snapshot,exportModel,refresh:schedule,placeAtPointer,setPlacementPreview};
 };

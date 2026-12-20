@@ -114,6 +114,71 @@ class KitchenPlannerTests(unittest.TestCase):
         page.wait_for_timeout(500)
         self.assertEqual(errors,[])
 
+    def test_view_menus_materials_spec_notes_and_model_export(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=0,width=600),
+            dict(id=2,type='cabinet',row='back',start=0,width=600)
+        ])
+        page.locator('#dismiss-hint').click()
+        page.wait_for_selector('#view3d:not([disabled])', timeout=60000)
+        self.assertEqual(page.evaluate('document.documentElement.scrollWidth'), 1440)
+        page.locator('#menu-view summary').click()
+        page.locator('[data-display=numbers]').check()
+        page.locator('[data-display=contour][value=ghost]').check()
+        page.locator('[data-display=dims][value=all]').check()
+        expect(page.locator('#measures [data-number]')).to_have_count(2)
+        expect(page.locator('#measures [data-measure=depth]')).to_have_count(2)
+        page.locator('[data-display=dims][value=none]').check()
+        expect(page.locator('#measures [data-measure]')).to_have_count(0)
+        page.locator('#menu-filter summary').click()
+        page.locator('[data-hide=upper]').uncheck()
+        expect(page.locator('#measures [data-number]')).to_have_count(1)
+        page.locator('#menu-projection summary').click()
+        page.locator('#menu-projection [data-camera=wall-left]').click()
+        expect(page.locator('#menu-projection [data-camera=wall-left]')).to_have_attribute('aria-pressed', 'true')
+        page.locator('#menu-more summary').click()
+        page.locator('#menu-more [data-info=materials]').click()
+        expect(page.locator('#info')).to_contain_text('Столешница')
+        expect(page.locator('#info')).to_contain_text('0,6 п. м')
+        page.keyboard.press('Escape')
+        page.locator('#menu-more summary').click()
+        page.locator('#menu-more [data-info=spec]').click()
+        expect(page.locator('#info tr')).to_have_count(3)
+        expect(page.locator('#info td svg')).to_have_count(2)
+        page.keyboard.press('Escape')
+        page.locator('#menu-more summary').click()
+        page.locator('#menu-more [data-info=notes]').click()
+        page.locator('#note-text').fill('Розетка под вытяжку')
+        page.locator('#info .primary').click()
+        expect(page.locator('#note-list li')).to_have_count(1)
+        page.keyboard.press('Escape')
+        with page.expect_download() as saved:
+            page.locator('#save-file').click()
+        code = json.loads(Path(saved.value.path()).read_text())['project']
+        for kind, head in (('obj', b'# '), ('glb', b'glTF')):
+            page.locator('#menu-more summary').click()
+            with page.expect_download() as model:
+                page.locator(f'#menu-more [data-model={kind}]').click()
+            data = Path(model.value.path()).read_bytes()
+            self.assertTrue(data.startswith(head))
+            self.assertGreater(len(data), 20000)
+        page.locator('#menu-view summary').click()
+        page.locator('[data-display=review]').check()
+        page.keyboard.press('Escape')
+        page.locator('#view2d').click()
+        page.locator('#plan [data-module="2"]').click()
+        expect(page.locator('#quick-edit')).to_be_hidden()
+        other = context.new_page()
+        other.goto(page.url.split('#')[0]+'#project='+code)
+        other.locator('#estimate [data-info=notes]').click()
+        expect(other.locator('#note-list li')).to_contain_text('Розетка под вытяжку')
+        self.assertEqual(errors, [])
+
     def test_cabinet_turns_in_place_keeps_price_and_survives_share_link(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         self.addCleanup(context.close)
@@ -677,7 +742,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio46', url)
+                self.assertIn('?v=studio47', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
@@ -1395,7 +1460,7 @@ class KitchenPlannerTests(unittest.TestCase):
         context = self.browser.new_context(viewport={'width':1440,'height':900})
         page = self.open_planner(context)
         self.watch_scene(page)
-        page.locator('[data-camera=aerial]').click()
+        page.locator('#camera-tools [data-camera=aerial]').click()
         page.set_viewport_size({'width':390,'height':844})
         page.wait_for_function('kitchenCamera.aspect < .65')
         self.assertTrue(page.evaluate("""() => {
@@ -1660,7 +1725,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 page.wait_for_function('kitchenCamera.aspect > 1')
                 self.assertEqual(page.evaluate('kitchenCamera.fov'), 86)
                 page.locator('#module-list button').nth(1).click()
-            page.locator('[data-camera=studio]').click()
+            page.locator('#camera-tools [data-camera=studio]').click()
             self.assertEqual(page.evaluate('kitchenCamera.fov'), 36)
         context.close()
 
@@ -1680,7 +1745,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('[data-tab=finish]').click()
         page.locator('#view3d').click()
         page.locator('#dimensions').click()
-        page.locator('[data-camera=front]').click()
+        page.locator('#camera-tools [data-camera=front]').click()
         def amount(locator):
             return int(''.join(filter(str.isdecimal, locator.inner_text())))
         total = page.locator('#top-total')
@@ -1763,10 +1828,10 @@ class KitchenPlannerTests(unittest.TestCase):
             page.locator('#module-list button').nth(index).click()
             page.locator('#fold').click()
             page.locator('#focus-module').click()
-            expect(page.locator('[data-camera=studio]')).to_have_attribute('aria-pressed','false')
+            expect(page.locator('#camera-tools [data-camera=studio]')).to_have_attribute('aria-pressed','false')
             expect(page.locator('#scene canvas')).to_be_visible()
             self.save_screenshot(page, f'appliance-{name}.png')
-            page.locator('[data-camera=studio]').click()
+            page.locator('#camera-tools [data-camera=studio]').click()
         self.assertEqual(errors, [])
         context.close()
 
@@ -1776,7 +1841,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page = self.open_planner(context, first_visit=True)
         page.locator('#dismiss-hint').tap()
         for view in ('front', 'aerial', 'studio'):
-            page.locator(f'[data-camera={view}]').tap()
+            page.locator(f'#camera-tools [data-camera={view}]').tap()
             page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))')
             expect(page.locator('#measures [data-measure=width]').first).to_be_visible()
             self.assertTrue(page.locator('#measures rect').evaluate_all("""els => {
@@ -1842,8 +1907,8 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#dismiss-hint').click()
         self.save_screenshot(page, 'studio-home.png')
         page.locator('[data-motion=right]').click()
-        expect(page.locator('[data-camera=studio]')).to_have_attribute('aria-pressed', 'false')
-        page.locator('[data-camera=studio]').click()
+        expect(page.locator('#camera-tools [data-camera=studio]')).to_have_attribute('aria-pressed', 'false')
+        page.locator('#camera-tools [data-camera=studio]').click()
         page.locator('[data-tab=modules]').click()
         expect(page.locator('[data-add=base] svg')).to_be_visible()
         self.save_screenshot(page, 'studio-modules.png')
@@ -2548,7 +2613,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#precise summary').click()
         page.locator('#view3d').click()
         page.locator('#dimensions').click()
-        page.locator('[data-camera=front]').click()
+        page.locator('#camera-tools [data-camera=front]').click()
         self.save_screenshot(page, 'storage-catalog.png')
         page.locator('#view-storage').click()
         expect(page.locator('#inside')).to_have_attribute('aria-pressed', 'true')
@@ -2781,7 +2846,7 @@ class KitchenPlannerTests(unittest.TestCase):
         }""")
         page.locator('#view3d').click()
         page.wait_for_function('window.point')
-        page.locator('[data-camera=aerial]').click()
+        page.locator('#camera-tools [data-camera=aerial]').click()
         page.locator('#scene canvas').scroll_into_view_if_needed()
         start, blocked, end = page.evaluate('[point(1.9),point(1.3),point(2.3)]')
         page.mouse.click(*start)
@@ -2883,7 +2948,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#dismiss-hint').tap()
         bounds = page.locator('#scene canvas').bounding_box()
         cdp = context.new_cdp_session(page)
-        studio = page.locator('[data-camera=studio]')
+        studio = page.locator('#camera-tools [data-camera=studio]')
         for start, end in [([100], [190]), ([100, 220], [60, 270])]:
             expect(studio).to_have_attribute('aria-pressed', 'true')
             for action, xs in [('touchStart', start), ('touchMove', end), ('touchEnd', [])]:
@@ -2912,7 +2977,7 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#scene canvas')).to_be_visible()
         for width,height in [(390,844),(844,390),(568,320)]:
             page.set_viewport_size(dict(width=width,height=height))
-            page.locator('[data-camera=studio]').tap()
+            page.locator('#camera-tools [data-camera=studio]').tap()
             expect(page.locator('#measures rect').first).to_be_visible()
             self.assertTrue(page.locator('#zoom').evaluate("""el=>{
               const z = el.getBoundingClientRect();
@@ -2927,7 +2992,7 @@ class KitchenPlannerTests(unittest.TestCase):
             before = page.evaluate('distance()')
             page.locator('[data-zoom=in]').tap()
             self.assertLess(page.evaluate('distance()'),before)
-            expect(page.locator('[data-camera=studio]')).to_have_attribute('aria-pressed','false')
+            expect(page.locator('#camera-tools [data-camera=studio]')).to_have_attribute('aria-pressed','false')
             page.locator('[data-zoom=out]').tap()
             self.assertAlmostEqual(page.evaluate('distance()'),before,places=3)
             self.assertEqual(page.evaluate('visualViewport.scale'),1)
@@ -3023,7 +3088,7 @@ class KitchenPlannerTests(unittest.TestCase):
             cdp.send('Input.dispatchTouchEvent',dict(type=kind,touchPoints=[
                 dict(id=i,x=x,y=y) for i,(x,y) in enumerate(points)]))
         for pinch in (True,False):
-            page.locator('[data-camera=front]').tap()
+            page.locator('#camera-tools [data-camera=front]').tap()
             start,end = canvas.evaluate("""el => {
                 const b = el.getBoundingClientRect();
                 camera.updateMatrixWorld();
@@ -3139,7 +3204,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#dismiss-hint').click()
         page.locator('#view3d').click()
         expect(page.locator('#scene canvas')).to_be_visible()
-        page.locator('[data-camera=front]').click()
+        page.locator('#camera-tools [data-camera=front]').click()
         page.locator('#scene canvas').click()
         expect(page.locator('#quick-edit')).to_be_hidden()
         page.locator('.room-details summary').click()
@@ -3167,7 +3232,7 @@ class KitchenPlannerTests(unittest.TestCase):
                     if (camera.isPerspectiveCamera && scene.environment) {
                         window.sceneRendered = true;
                         window.ceilingVisible = scene.getObjectByName('ceiling').visible;
-                        if (document.querySelector('[data-camera=front]').getAttribute('aria-pressed') === 'true') {
+                        if (document.querySelector('#camera-tools [data-camera=front]').getAttribute('aria-pressed') === 'true') {
                             window.frontPoints = [1.5, 2.1].map(x => {
                                 const b = renderer.domElement.getBoundingClientRect();
                                 const p = new THREE.Vector3(x,camera.position.y,.34).project(camera);
@@ -3182,7 +3247,7 @@ class KitchenPlannerTests(unittest.TestCase):
         }""")
         page.locator('#view3d').click(timeout=75000)
         page.wait_for_function('window.sceneRendered', timeout=75000)
-        page.locator('[data-camera=front]').click()
+        page.locator('#camera-tools [data-camera=front]').click()
         start, end = page.wait_for_function('window.frontPoints', timeout=75000).json_value()
         page.mouse.move(*start)
         page.mouse.down()
@@ -3191,7 +3256,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.wait_for_function("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
             .modules[0].start === 1800""")
         page.wait_for_function('window.ceilingVisible === true', timeout=75000)
-        page.locator('[data-camera=aerial]').click()
+        page.locator('#camera-tools [data-camera=aerial]').click()
         page.wait_for_function('window.ceilingVisible === false', timeout=75000)
         context.close()
 

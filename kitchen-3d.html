@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio46">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio47">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio46"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio47"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
-  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio46">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio46">
+  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio47">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio47">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -84,6 +84,48 @@
             <button id="measure-plan" type="button" data-icon="ruler" aria-pressed="false" aria-label="Измерить между точками на плане" title="Измерить между точками на плане"><span>Рулетка</span></button>
             <button id="fullscreen" type="button" data-icon="screen" title="На весь экран" aria-label="На весь экран" aria-pressed="false" hidden></button>
             <button type="button" data-guide title="О конструкторе" aria-label="О конструкторе" aria-haspopup="dialog">?</button>
+          </div>
+          <div class="segmented view-tools" role="group" aria-label="Отображение 3D">
+            <details class="menu" id="menu-view"><summary data-icon="eye" title="Вид" aria-label="Вид"></summary><div class="menu-list">
+              <label><input type="checkbox" data-display="contour" value="solid"> Контуры</label>
+              <label><input type="checkbox" data-display="contour" value="ghost"> Прозрачные контуры</label>
+              <label><input type="checkbox" data-display="numbers"> Номера объектов</label>
+              <hr>
+              <label><input type="radio" name="dims" data-display="dims" value="none"> Без размеров</label>
+              <label><input type="radio" name="dims" data-display="dims" value="main" checked> Основные размеры</label>
+              <label><input type="radio" name="dims" data-display="dims" value="all"> Все размеры</label>
+              <hr>
+              <label><input type="checkbox" data-display="shadows" checked> Тени</label>
+              <label><input type="checkbox" data-display="review"> Режим просмотра</label>
+            </div></details>
+            <details class="menu" id="menu-projection"><summary data-icon="projection" title="Проекции" aria-label="Проекции"></summary><div class="menu-list">
+              <button type="button" data-camera="studio" aria-pressed="true">3D режим</button>
+              <button type="button" data-camera="aerial" aria-pressed="false">Проекция сверху</button>
+              <button type="button" data-camera="wall-back" aria-pressed="false">Основная стена</button>
+              <button type="button" data-camera="wall-front" aria-pressed="false">Стена напротив</button>
+              <button type="button" data-camera="wall-left" aria-pressed="false">Левая стена</button>
+              <button type="button" data-camera="wall-right" aria-pressed="false">Правая стена</button>
+            </div></details>
+            <details class="menu" id="menu-filter"><summary data-icon="filter" title="Что показывать" aria-label="Что показывать"></summary><div class="menu-list">
+              <label><input type="checkbox" data-hide="worktop" checked> Столешница</label>
+              <label><input type="checkbox" data-hide="facades" checked> Фасады</label>
+              <label><input type="checkbox" data-hide="upper" checked> Верхние модули</label>
+              <label><input type="checkbox" data-hide="lower" checked> Нижние модули</label>
+              <label><input type="checkbox" data-hide="pipes" checked> Короба и колонны</label>
+              <label><input type="checkbox" data-hide="interior" checked> Стол, стулья, декор</label>
+              <label><input type="checkbox" data-hide="tech" checked> Техника</label>
+              <label><input type="checkbox" data-hide="ceiling" checked> Потолок</label>
+              <label><input type="checkbox" data-hide="walls" checked> Стены</label>
+              <label><input type="checkbox" data-hide="floor" checked> Пол</label>
+            </div></details>
+            <details class="menu" id="menu-more"><summary data-icon="layers" title="Материалы, спецификация, 3D-модель" aria-label="Материалы, спецификация, 3D-модель"></summary><div class="menu-list">
+              <button type="button" data-info="materials">Используемые материалы</button>
+              <button type="button" data-info="spec">Спецификация</button>
+              <button type="button" data-info="notes">Комментарии к проекту</button>
+              <hr>
+              <button type="button" data-model="obj">Скачать 3D-модель OBJ</button>
+              <button type="button" data-model="glb">Скачать 3D-модель GLB</button>
+            </div></details>
           </div>
           <div class="project-links">
             <button type="button" class="send" data-estimate>Отправить на проверку</button>
@@ -362,6 +404,13 @@
         <div id="sample-list"></div>
         <p>Цены за мебель без техники, мойки, доставки и монтажа. <a href="./#calc" target="_blank" rel="noopener">Фото и чертежи на сайте ↗</a></p>
       </dialog>
+      <dialog id="info" aria-labelledby="info-title">
+        <div class="check-header">
+          <h2 id="info-title"></h2>
+          <button id="info-close" type="button" aria-label="Закрыть">✕</button>
+        </div>
+        <div id="info-body"></div>
+      </dialog>
       <dialog id="opening-check" aria-labelledby="check-title" aria-describedby="check-note">
         <div class="check-header">
           <h2 id="check-title">Открывание фасадов</h2>
@@ -405,6 +454,11 @@
           <button type="button" id="print">Печать / PDF</button>
           <button type="button" id="scene-shot">Вид 3D PNG</button>
           <button type="button" id="spec-file">Спецификация для Excel</button>
+          <button type="button" data-info="spec">Спецификация с картинками</button>
+          <button type="button" data-info="materials">Используемые материалы</button>
+          <button type="button" data-info="notes">Комментарии к проекту</button>
+          <button type="button" data-model="obj">3D-модель OBJ</button>
+          <button type="button" data-model="glb">3D-модель GLB</button>
           <button type="button" id="save-file">Сохранить в файл</button>
           <button type="button" id="open-file">Открыть из файла</button>
           <input id="project-file" type="file" accept=".json,application/json" hidden>
