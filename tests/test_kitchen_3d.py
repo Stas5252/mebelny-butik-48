@@ -22,7 +22,7 @@ class KitchenPlannerTests(unittest.TestCase):
         cls.playwright.stop()
 
     def guarded_page(self, context):
-        context.route('**/*', lambda route: route.abort() if route.request.method == 'POST' else route.continue_())
+        context.route('**/*', lambda route: route.abort() if route.request.method == 'POST' else route.fallback())
         return context.new_page()
 
     def open_planner(self, context, first_visit=False):
