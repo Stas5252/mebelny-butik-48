@@ -295,12 +295,37 @@
     (Math.abs(a.u[0])*a.w+Math.abs(a.v[0])*a.d)/2,
     (Math.abs(a.u[1])*a.w+Math.abs(a.v[1])*a.d)/2
   ];
+  const dot = ([x,z],[u,v]) => x*u+z*v;
+  const radius = (box,axis) => (Math.abs(dot(box.u,axis))*box.w+Math.abs(dot(box.v,axis))*box.d)/2;
+  const overlappingHeight = (a,b) => a.bottom < b.top && b.bottom < a.top;
   function intersects(a,b) {
-    if (a.bottom >= b.top || b.bottom >= a.top) return false;
-    const dot = ([x,z],[u,v]) => x*u+z*v;
-    const radius = (box,axis) => (Math.abs(dot(box.u,axis))*box.w+Math.abs(dot(box.v,axis))*box.d)/2;
+    if (!overlappingHeight(a,b)) return false;
     return [a.u,a.v,b.u,b.v].every(axis =>
       Math.abs(dot([a.x-b.x,a.z-b.z],axis)) < radius(a,axis)+radius(b,axis)-.001);
+  }
+  function excludeFreeModules(s,module,row,ranges) {
+    const blockers = s.modules.filter(n => n.pose && n.id !== module.id);
+    if (!blockers.length || !ranges.length) return ranges;
+    const a = oriented(s,{...module,start:0});
+    for (const m of blockers) {
+      const b = oriented(s,m);
+      if (!overlappingHeight(a,b)) continue;
+      let lo = -Infinity, hi = Infinity;
+      for (const axis of [a.u,a.v,b.u,b.v]) {
+        const offset = dot([b.x-a.x,b.z-a.z],axis), reach = radius(a,axis)+radius(b,axis)-.001;
+        const speed = axis[row.axis === 'x' ? 0 : 1];
+        if (Math.abs(speed) < 1e-9) {
+          if (Math.abs(offset) >= reach) {hi = lo;break;}
+        } else {
+          const first = (offset-reach)/speed, last = (offset+reach)/speed;
+          lo = Math.max(lo,Math.min(first,last));
+          hi = Math.min(hi,Math.max(first,last));
+        }
+      }
+      if (lo < hi) ranges = ranges.flatMap(([x,y]) =>
+        [[x,Math.min(y,Math.floor(lo))],[Math.max(x,Math.ceil(hi)),y]].filter(([l,r]) => l <= r));
+    }
+    return ranges;
   }
   function freeBlocker(s,m) {
     const a = oriented(s,m), [x,z] = extent(a);
@@ -444,9 +469,10 @@
       }
     }
     if (module.type === 'cornerUpper') {
-      return [0,...(s.layout === 'u' ? [s.width-module.width] : [])]
+      const slots = [0,...(s.layout === 'u' ? [s.width-module.width] : [])]
         .filter(start => !occupied.some(m => start < m.start+m.width && m.start < start+module.width))
         .map(start => [start,start]);
+      return excludeFreeModules(s,module,row,slots);
     }
     occupied.sort((a,b) => a.start-b.start);
     let ranges = [];
@@ -476,7 +502,7 @@
           .filter(([a,b]) => a <= b);
       }
     }
-    return ranges;
+    return excludeFreeModules(s,module,row,ranges);
   }
   function snapInGap(row, [a,b], desired) {
     const first = row.start+Math.ceil((a-row.start)/50)*50;
@@ -1102,19 +1128,20 @@
     if (undo.length > 50) undo.shift();
   }
   function commit(next, before = state, checkpoint = false) {
-    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    if (JSON.stringify(next) === JSON.stringify(before)) return false;
     const reason = next.modules.filter(m => m.pose).map(m => freeBlocker(next,m)).find(Boolean);
     if (reason) {
       state = before;
       render();
       announce(reason);
-      return;
+      return false;
     }
     remember(before,checkpoint);
     state = next;
     announce('');
     render();
     save(checkpoint);
+    return true;
   }
   function reflow(next, packBack = false, compact = false) {
     const list = next.modules;
@@ -1263,7 +1290,7 @@
       module.start = pos;
       next.modules.push(module);
       selected = id;
-      commit(next);
+      if (!commit(next)) return false;
       announce('Добавлено: '+moduleName(module,state.finish)+'. Ширина: '+shownWidth(module)+' мм.');
       return true;
     }
@@ -1275,7 +1302,7 @@
     const block = freeBlocker(state,m);
     if (block || state.modules.length >= 48) return announce(block || 'В проект можно добавить до 48 модулей.');
     selected = m.id;
-    commit({...state,modules:[...state.modules,m]});
+    if (!commit({...state,modules:[...state.modules,m]})) return false;
     announce(mountingWarning(state,m) || 'Добавлено: '+moduleName(m,state.finish)+'.');
     return true;
   }

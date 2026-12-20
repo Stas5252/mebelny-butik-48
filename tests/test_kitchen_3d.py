@@ -121,6 +121,21 @@ class KitchenPlannerTests(unittest.TestCase):
         project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
         self.assertAlmostEqual(project['modules'][0]['pose']['x'],1250,delta=5)
 
+    def test_catalog_row_add_skips_free_module_at_first_slot(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='free',start=0,width=600,pose=dict(x=350,z=305,angle=0)),
+        ])
+        page.locator('[data-tab=modules]').click()
+        page.locator('#search').fill('ПММ')
+        page.locator('[data-add=dishwasher]').click()
+        project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(len(project['modules']),2)
+        self.assertGreaterEqual(project['modules'][1]['start'],650)
+        expect(page.locator('#notice')).to_contain_text('Добавлено:')
+
     def test_free_bases_snap_and_block_overlap_but_allow_upper_above(self):
         context = self.browser.new_context(viewport={'width':1440,'height':960})
         self.addCleanup(context.close)
