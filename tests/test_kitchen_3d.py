@@ -264,7 +264,8 @@ class KitchenPlannerTests(unittest.TestCase):
         project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
         self.assertEqual(len(project['modules']),6)
         self.assertEqual(project['modules'][-1]['row'],'island')
-        self.assertGreaterEqual(project['modules'][-1]['start'],620)
+        island_origin = (project['width'] - min(2400,project['width']-1400)) / 2
+        self.assertGreaterEqual(island_origin + project['modules'][-1]['start'] - 20,1200)
 
     def test_free_bases_snap_and_block_overlap_but_allow_upper_above(self):
         context = self.browser.new_context(viewport={'width':1440,'height':960})
