@@ -1925,6 +1925,18 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#clearance-warning')).to_be_visible()
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules"),[sink])
 
+    def test_room_resize_preserves_an_unchanged_free_sink_warning(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        sink = self.open_saved_free_sink_conflict(page)
+        page.locator('[data-tab=room]').click()
+        page.locator('#room-width').fill('4000')
+        page.locator('#room-width').press('Tab')
+        expect(page.locator('#room-width')).to_have_value('4000')
+        expect(page.locator('#clearance-warning')).to_be_visible()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules"),[sink])
+
     def test_restore_duct_over_tap_preserves_both_and_warns_until_moved(self):
         context = self.browser.new_context()
         page = self.open_planner(context)

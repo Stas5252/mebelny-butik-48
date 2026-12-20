@@ -335,6 +335,13 @@
     const tap = {...a,x:a.x+a.v[0]*offset,z:a.z+a.v[1]*offset,w:110,d:245,bottom:a.top,top:a.top+292};
     return features(s).find(f => f.depth && intersects(tap,rectangle(featureBox(s,f),f.sill,f.sill+f.height)));
   }
+  function unchangedFreeTap(before,next,m) {
+    const old = before.modules.find(n => n.id === m.id);
+    const oldTap = old && freeTapBlocker(before,old), tap = freeTapBlocker(next,m);
+    return oldTap && tap && JSON.stringify(oldTap) === JSON.stringify(tap) &&
+      JSON.stringify(featureBox(before,oldTap)) === JSON.stringify(featureBox(next,tap)) &&
+      JSON.stringify(oriented(before,old)) === JSON.stringify(oriented(next,m));
+  }
   function freeBlocker(s,m,allowOldTap = false) {
     const a = oriented(s,m), [x,z] = extent(a);
     if (a.x-x < -.001 || a.x+x > s.width+.001 || a.z-z < -.001 || a.z+z > s.depth+.001 || a.top > s.height)
@@ -1185,13 +1192,8 @@
   }
   function commit(next, before = state, checkpoint = false, {restoreDraft = false} = {}) {
     if (JSON.stringify(next) === JSON.stringify(before)) return false;
-    const reason = next.modules.filter(m => m.pose).map(m => {
-      const old = before.modules.find(n => n.id === m.id);
-      const oldTap = old && freeTapBlocker(before,old), tap = freeTapBlocker(next,m);
-      const unchanged = oldTap && tap && JSON.stringify(oldTap) === JSON.stringify(tap) &&
-        JSON.stringify(oriented(before,old)) === JSON.stringify(oriented(next,m));
-      return freeBlocker(next,m,restoreDraft || unchanged);
-    }).find(Boolean);
+    const reason = next.modules.filter(m => m.pose)
+      .map(m => freeBlocker(next,m,restoreDraft || unchangedFreeTap(before,next,m))).find(Boolean);
     if (reason) {
       state = before;
       render();
@@ -1242,7 +1244,7 @@
       if (!next.modules.some(n => n.id === m.id)) failures.push([m,'нет места в рядах']);
     }
     for (const m of next.modules.filter(m => m.pose)) {
-      const reason = freeBlocker(next,m) || (!validSize(next,m) && 'габариты не подходят');
+      const reason = freeBlocker(next,m,unchangedFreeTap(state,next,m)) || (!validSize(next,m) && 'габариты не подходят');
       if (reason) failures.push([m,reason]);
     }
     if (list.length !== next.modules.length || failures.length) {
