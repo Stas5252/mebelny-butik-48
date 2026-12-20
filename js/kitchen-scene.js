@@ -39,6 +39,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     // The near worktop edge is about 0.5 m from the lens. Fit it without backing into cabinets.
     const fit = aisle && Math.max(aisle.width*.56/(.5*camera.aspect),aisle.height*.56/.6);
     camera.fov = aisle ? Math.max(86,2*T.MathUtils.radToDeg(Math.atan(fit))) : 36;
+    Object.assign(camera,{near:.08,far:80});
     camera.updateProjectionMatrix();
   }
   setLens();
@@ -549,9 +550,9 @@ window.createKitchenScene = function (host, onLost, edit) {
       // A narrow lens far from the wall reads as a flat elevation.
       const [x,z,nx,nz,span] = facing;
       Object.assign(controls,{minAzimuthAngle:-Infinity,maxAzimuthAngle:Infinity,maxPolarAngle:Math.PI/2});
-      camera.fov = 9;
-      camera.updateProjectionMatrix();
       const reach = Math.max(span/aspect,h)*.64/Math.tan(T.MathUtils.degToRad(4.5));
+      Object.assign(camera,{fov:9,near:Math.max(.08,reach-20),far:reach+40});
+      camera.updateProjectionMatrix();
       controls.maxDistance = reach+2;
       controls.target.set(x,h/2,z);
       camera.position.set(x+nx*reach,h/2,z+nz*reach);
