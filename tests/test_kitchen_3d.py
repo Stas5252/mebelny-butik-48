@@ -245,6 +245,27 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(shared.locator('#plan [data-utility=water] title')).to_contain_text('Левая стена: 925 мм')
         expect(shared.locator('#plan [data-measurement]')).to_have_count(0)
 
+    def test_utilities_at_same_wall_offset_are_visible_in_plan_and_print(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [])
+        page.get_by_text('Коммуникации',exact=True).click()
+        for index,kind in enumerate(['water','drain','gas','socket']):
+            page.locator('#utility-type').select_option(kind)
+            page.locator('#add-utility').click()
+            position = page.locator(f'[data-utility-start="{index}"]')
+            position.fill('900')
+            position.press('Tab')
+        def marks(selector):
+            return page.locator(selector+' [data-utility] circle').evaluate_all(
+                'items => items.map(c => [c.cx.baseVal.value,c.cy.baseVal.value])')
+        points = marks('#plan')
+        self.assertEqual(len(points),4)
+        self.assertEqual(len(set(map(tuple,points))),4)
+        page.evaluate("dispatchEvent(new Event('beforeprint'))")
+        self.assertEqual(marks('#print-plan'),points)
+
     def test_phone_3d_touch_previews_before_confirming(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         if engine is not self.browser:

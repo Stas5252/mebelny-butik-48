@@ -1801,13 +1801,32 @@
       svg.append(g);
     }
     svg.append(...openings);
+    const utilityGroups = new Map();
     for (const u of state.utilities ?? []) {
-      const [label,symbol,fill] = utilityTypes[u.type];
-      const [x,y] = {back:[u.start,0],front:[u.start,state.depth],left:[0,u.start],right:[state.width,u.start]}[u.wall];
-      const mark = shape('g',{'data-utility':u.type,'aria-label':label,'pointer-events':'none'});
-      mark.append(shape('title',{},utilityDescription(u)),shape('circle',{cx:x,cy:y,r:65,fill,stroke:'#fff','stroke-width':13}),
-        text(x,y,symbol,{fill:'#fff','font-size':84,'font-weight':700}));
-      svg.append(mark);
+      const key = u.wall+':'+u.start;
+      if (!utilityGroups.has(key)) utilityGroups.set(key,[]);
+      utilityGroups.get(key).push(u);
+    }
+    for (const group of utilityGroups.values()) {
+      const {wall,start} = group[0];
+      const side = wall === 'left' || wall === 'right';
+      const point = (along,inset) => ({
+        back:[along,inset],front:[along,state.depth-inset],left:[inset,along],right:[state.width-inset,along]
+      })[wall];
+      const [anchorX,anchorY] = point(start,0);
+      const columns = Math.ceil(group.length/6);
+      const base = columns > 1 ? clamp(start-75*(columns-1),0,(side ? state.depth : state.width)-150*(columns-1)) : start;
+      const marks = group.map((u,i) => {
+        const [label,symbol,fill] = utilityTypes[u.type];
+        const [x,y] = point(base+150*Math.floor(i/6),150*(i%6));
+        const mark = shape('g',{'data-utility':u.type,'aria-label':label,'pointer-events':'none'});
+        mark.append(shape('title',{},utilityDescription(u)),shape('circle',{cx:x,cy:y,r:65,fill,stroke:'#fff','stroke-width':13}),
+          text(x,y,symbol,{fill:'#fff','font-size':84,'font-weight':700}));
+        if (x !== anchorX || y !== anchorY) svg.append(shape('line',{x1:anchorX,y1:anchorY,x2:x,y2:y,
+          stroke:'#766d60','stroke-width':12,'pointer-events':'none'}));
+        return mark;
+      });
+      svg.append(...marks);
     }
     if (interactive) drawPlacementPreview(svg);
     if (interactive) drawMeasurement();
