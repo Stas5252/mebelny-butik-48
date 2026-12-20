@@ -68,6 +68,19 @@ class RequestFormTests(unittest.TestCase):
   self.assertEqual(planner.get_attribute('href'),'kitchen-3d.html')
   menu.click()
   self.assertEqual(menu.get_attribute('aria-expanded'),'true')
+ def test_home_actions_and_copy_number(self):
+  self.assertEqual([' '.join(text.split()) for text in self.page.locator('.hero__act a').all_inner_texts()],
+                   ['Заказать замер →','Рассчитать кухню','Позвонить','Написать в MAX'])
+  self.assertTrue(self.page.locator('.hero__act a:has-text("Позвонить")').get_attribute('href').startswith('tel:'))
+  self.assertTrue(self.page.locator('.hero__act [data-max-link]').get_attribute('href').startswith('https://max.ru/'))
+  self.assertEqual(self.page.locator('.hero + section').get_attribute('id'),'kitchen-configurator')
+  self.page.evaluate("""() => {
+   window.copiedPhone = null;
+   Object.defineProperty(navigator,'clipboard',{value:{writeText:async number => { window.copiedPhone=number; }}});
+  }""")
+  self.page.locator('#copy-contact-phone').click()
+  self.page.wait_for_function("document.querySelector('#copy-contact-phone-status').textContent === 'Номер скопирован'")
+  self.assertEqual(self.page.evaluate('window.copiedPhone'),'+79042822376')
  def test_corner_keeps_the_one_known_wall(self):
   self.page.locator('[data-shape=corner]').click()
   self.page.locator('.kz-step.on[data-step="1"]').wait_for()

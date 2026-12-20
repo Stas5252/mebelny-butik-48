@@ -5,11 +5,12 @@ namespace MB48Requests;
 const CONSENT_VERSION = '2026-11-03-2';
 const FURNITURE = ['Кухня','Шкаф','Гардеробная','Спальня','Детская','Прихожая','Мебель под лестницу','Мебель для ванной','Другое'];
 
-function request_message(array $lead, string $id, string $consent, int $now): array {
+function request_message(array $lead): array {
     $project = $lead['project'];
     $source = $project ? '3D-конструктор' : ($lead['quiz'] !== '' ? 'Подбор кухни' : 'Главная страница');
     $subject = "Заявка: {$lead['furniture']} — {$lead['channel']}";
-    $body = "Вид мебели: {$lead['furniture']}\nИмя: {$lead['name']}\nТелефон: {$lead['phone']}\nСпособ связи: {$lead['channel']}\nИсточник: {$source}";
+    $maxPhone = in_array($lead['channel'], ['MAX','MAX, Звонок'], true) ? "\nТелефон для связи в MAX: {$lead['phone']}" : '';
+    $body = "Вид мебели: {$lead['furniture']}\nИмя: {$lead['name']}\nТелефон: {$lead['phone']}\nСпособ связи: {$lead['channel']}{$maxPhone}\nИсточник: {$source}";
     if ($lead['comment'] !== '') $body .= "\n\nКомментарий клиента:\n".$lead['comment'];
     if ($lead['quiz'] !== '') $body .= "\n\n".$lead['quiz'];
     $attachments = [];
@@ -19,8 +20,6 @@ function request_message(array $lead, string $id, string $consent, int $now): ar
         $link = 'https://mebelbutik-48.online/kitchen-3d.html#project='.$project['code'];
         $attachments['kitchen.txt'] = $project['details']."\n\nСсылка на проект: ".$link;
     }
-    $attachments['consent.txt'] = "Согласие подтверждено\nРедакция: ".CONSENT_VERSION."\nДата: ".gmdate('c',$now).
-        "\nНомер заявки: {$id}\nТекст: https://mebelbutik-48.online/consent.html\nSHA-256: {$lead['consentHash']}\n\n".$consent;
     return compact('subject','body','link','attachments');
 }
 
@@ -188,7 +187,7 @@ function handle_request(array $server, string $input, array $config, callable $s
         if (count($attempts) >= ($config['rate_limit'] ?? 5)) return result(429, 'Слишком много попыток. Попробуйте позже или позвоните в салон.');
         if (count($state['requests']) >= 2000 || (count($state['limits']) >= 2000 && !isset($state['limits'][$ip]))) return result(503, 'Отправка временно недоступна. Позвоните в салон.');
         $attempts[] = $now; $state['limits'][$ip] = $attempts;
-        $mail = request_message($clean,$id,$config['consent_text'],$now);
+        $mail = request_message($clean);
         try { $accepted = $send('mebelbutik.48@yandex.ru', $mail['subject'], $mail['body'], $from, $mail['link'], $mail['attachments']) === true; }
         catch (\Throwable $e) { $accepted = false; }
         if ($accepted) $state['requests'][$key] = ['hash'=>$fingerprint, 'time'=>$now];

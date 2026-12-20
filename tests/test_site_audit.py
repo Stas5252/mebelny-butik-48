@@ -71,7 +71,8 @@ class AuditFixTests(unittest.TestCase):
   self.assertTrue(draft.startswith('mailto:mebelbutik.48@yandex.ru?'))
   from urllib.parse import parse_qs,urlparse
   body=parse_qs(urlparse(draft).query)['body'][0]
-  self.assertIn('Тест аудита',body);self.assertIn('+7 (900) 000-00-00',body);self.assertIn('Согласие',body)
+  self.assertIn('Тест аудита',body);self.assertIn('+7 (900) 000-00-00',body)
+  self.assertNotIn('Согласие',body);self.assertNotIn('2026-11-03-2',body)
   self.assertIn('Кухня & остров, 270 см',body)
   self.assertEqual(parse_qs(urlparse(draft).query)['subject'][0],'Заявка: Кухня — MAX')
   with self.page.expect_download() as result:self.page.locator('#downloadContactDraft').click()

@@ -37,13 +37,13 @@ class RequestEmailTests(unittest.TestCase):
                         except OSError:
                             time.sleep(.05)
                     code = base64.urlsafe_b64encode(b'["line",3600,3000,2700,{},"1,base,back,0,go",null,[]]').decode().rstrip('=')
-                    for furniture, extra in [
-                        ('Мебель под лестницу', {}),
-                        ('Кухня', {'quiz':'Подбор кухни:\n• Форма: Угловая'}),
-                        ('Кухня', {'project':{'overview':'Модулей: 1', 'code':code, 'details':'Тумба 600 мм'}})
+                    for furniture, channel, extra in [
+                        ('Мебель под лестницу', 'Звонок', {}),
+                        ('Кухня', 'MAX', {'quiz':'Подбор кухни:\n• Форма: Угловая'}),
+                        ('Кухня', 'MAX, Звонок', {'project':{'overview':'Модулей: 1', 'code':code, 'details':'Тумба 600 мм'}})
                     ]:
                         payload = dict(requestId=str(uuid.uuid4()), name='Тест', phone='+79000000000',
-                                       comment='Рама <b> & зеркало', furniture=furniture, channel='Звонок',
+                                       comment='Рама <b> & зеркало', furniture=furniture, channel=channel,
                                        consent=True, consentVersion='2026-11-03-2', **extra)
                         request = Request('http://'+address+'/request.php', json.dumps(payload).encode(), {
                             'Content-Type':'application/json', 'Host':'salon.example', 'Origin':'http://salon.example'
@@ -51,7 +51,7 @@ class RequestEmailTests(unittest.TestCase):
                         with urlopen(request, timeout=5) as response:
                             self.assertTrue(json.load(response)['ok'])
                         message = BytesParser(policy=policy.default).parsebytes((root / 'capture.eml').read_bytes())
-                        self.assertEqual(message['Subject'], f'Заявка: {furniture} — Звонок')
+                        self.assertEqual(message['Subject'], f'Заявка: {furniture} — {channel}')
                         self.assertEqual(message['To'], 'mebelbutik.48@yandex.ru')
                         self.assertFalse(any(part.defects for part in message.walk()))
                         text = message.get_body(['plain']).get_content()
@@ -62,8 +62,9 @@ class RequestEmailTests(unittest.TestCase):
                             self.assertNotIn('SHA-256', body)
                             self.assertNotIn(payload['requestId'], body)
                             self.assertNotIn('Согласие', body)
+                            self.assertEqual(f'Телефон для связи в MAX: {payload["phone"]}' in body, 'MAX' in channel)
                         files = {a.get_filename():a.get_content() for a in message.iter_attachments()}
-                        self.assertIn(payload['requestId'], files['consent.txt'])
+                        self.assertEqual(set(files), {'kitchen.txt'} if 'project' in extra else set())
                         if 'quiz' in extra:
                             self.assertIn('Угловая', html)
                         if 'project' in extra:

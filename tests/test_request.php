@@ -47,12 +47,9 @@ try {
     check(str_contains($sent[0]['body'],'Татьяна') && str_contains($sent[0]['body'],'Кухня & остров'),'data missing from email');
     $mail=$sent[0];
     check($mail['subject']==='Заявка: Кухня — MAX','unclear subject');
-    check(str_starts_with($mail['body'],"Вид мебели: Кухня\nИмя: Татьяна\nТелефон: +79001234567\nСпособ связи: MAX\nИсточник: Главная страница"),'contact details missing');
+    check(str_starts_with($mail['body'],"Вид мебели: Кухня\nИмя: Татьяна\nТелефон: +79001234567\nСпособ связи: MAX\nТелефон для связи в MAX: +79001234567\nИсточник: Главная страница"),'contact details missing');
     check(!preg_match('/Согласие|SHA-256|2026-11-03|WhatsApp|11111111/u',$mail['body']),'unexpected details in message');
-    $audit=$mail['attachments']['consent.txt'];
-    foreach ([$good['requestId'], $good['consentVersion'], 'Дата:', $config['consent_text'],hash('sha256',$config['consent_text'])] as $value) {
-        check(str_contains($audit,$value),'consent evidence missing');
-    }
+    check($mail['attachments']===[],'non-project lead has unexpected attachments');
     check(run_case($good,$server,$config,$mailer)['body']['ok']===true && count($sent)===1,'duplicate sent twice');
     $changed=$good;$changed['comment']='Другой проект';
     check(run_case($changed,$server,$config,$mailer)['status']===409,'changed request reused token');
@@ -67,7 +64,7 @@ try {
     $quiz['channel']='MAX, Звонок';
     $quiz['quiz']="Подбор кухни:\n• Форма: Прямая\n• Размеры кухни: 270 см";
     check(run_case($quiz,$server,$config,$mailer)['status']===200 && str_contains($sent[2]['body'],$quiz['quiz']),'quiz missing');
-    check($sent[2]['subject']==='Заявка: Кухня — MAX, Звонок' && str_contains($sent[2]['body'],'Способ связи: MAX, Звонок'),'missing combined channels');
+    check($sent[2]['subject']==='Заявка: Кухня — MAX, Звонок' && str_contains($sent[2]['body'],"Способ связи: MAX, Звонок\nТелефон для связи в MAX: +79001234567"),'missing combined channels');
     $project=payload('55555555-5555-4555-8555-555555555555');
     $code = rtrim(strtr(base64_encode('["line",3600,3000,2700,{},"1,base,back,0,go",null,[]]'), '+/', '-_'), '=');
     $project['project']=['code'=>$code,'details'=>'Шкаф 600 мм','overview'=>'Ориентир: 120 000 ₽'];
@@ -78,7 +75,7 @@ try {
     check(run_case($project,$server,$config,$mailer)['status']===200,'planner submission failed');
     $mail=$sent[3];
     check(str_contains($mail['body'],'3D-конструктор') && str_contains($mail['body'],'Ориентир: 120 000 ₽'),'planner summary missing');
-    check($mail['link']==='https://mebelbutik-48.online/kitchen-3d.html#project='.$code && str_contains($mail['attachments']['kitchen.txt'],'Шкаф 600 мм'),'planner details missing');
+    check($mail['link']==='https://mebelbutik-48.online/kitchen-3d.html#project='.$code && array_keys($mail['attachments'])===['kitchen.txt'] && str_contains($mail['attachments']['kitchen.txt'],'Шкаф 600 мм'),'planner details or attachments incorrect');
     $stored=file_get_contents($state);
     check(!str_contains($stored,'Татьяна') && !str_contains($stored,'Кухня') && !str_contains($stored,'192.0.2.5'),'contact data persisted in limiter');
     echo "PASS: validation, consent, origin, recipient, duplicate prevention, failures, retry and rate limit\n";

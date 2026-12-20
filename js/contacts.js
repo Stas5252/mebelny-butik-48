@@ -139,9 +139,7 @@
       var quiz=description;
       var body='Мебель: '+furniture.value+'\nСпособ связи: '+channel+'\nИмя: '+name.value.trim()+'\nТелефон: '+phone.value.trim()+
         (comment.value.trim()?'\n\nКомментарий: '+comment.value.trim():'')+(quiz?'\n\n'+quiz:'')+
-        (email?'\n\nСогласие на обработку персональных данных для ответа на обращение: подтверждено.':'\n\nЛокальный черновик. Получатель не настроен; временные документы необходимо дополнить. Ознакомление с проектом согласия: отмечено.')+
-        '\nРедакция согласия: '+settings.consentVersion+'.\nТекст: '+new URL('consent.html',location.href).href+
-        '\nДата подготовки письма: '+new Date().toISOString();
+        (email?'':'\n\nЛокальный черновик. Получатель не настроен; временные документы необходимо дополнить. Ознакомление с проектом согласия: отмечено.');
       contactDraft=(email?'Кому: '+email+'\nТема: '+subject+'\n\n':'')+body;
       document.getElementById('downloadContactDraft').hidden=false;
       if(!email){
@@ -198,6 +196,21 @@
     if(!description) return;
     saveText(projectText(),'mebelny-butik-48-project.txt');
   });
+  var copyPhone=document.getElementById('copy-contact-phone');
+  var copyStatus=document.getElementById('copy-contact-phone-status');
+  var phoneLink=copyPhone?.previousElementSibling;
+  if(copyStatus && phoneLink?.protocol==='tel:'){
+    copyPhone.hidden=false;
+    copyPhone.addEventListener('click',async function(){
+      var number=phoneLink.pathname;
+      try {
+        await navigator.clipboard.writeText(number);
+        copyStatus.textContent='Номер скопирован';
+      } catch {
+        copyStatus.textContent='Номер для звонка: '+number;
+      }
+    });
+  }
   var draftDownload=document.getElementById('downloadContactDraft');
   if(draftDownload) draftDownload.addEventListener('click',function(){
     if(contactDraft) saveText(contactDraft,'mebelny-butik-48-request.txt');
