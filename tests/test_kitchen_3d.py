@@ -102,8 +102,14 @@ class KitchenPlannerTests(unittest.TestCase):
         canvas = page.locator('#scene canvas')
         p = page.evaluate('testPoint(2.1,.5,.35)')
         bounds = canvas.bounding_box()
+        page.locator('[data-add=dishwasher]').evaluate("""button => {
+          button.addEventListener('dragstart',() => {
+            window.dragSceneHeight = document.querySelector('#scene canvas').getBoundingClientRect().height;
+          },{once:true});
+        }""")
         page.locator('[data-add=dishwasher]').drag_to(
             canvas,target_position={'x':p[0]-bounds['x'],'y':p[1]-bounds['y']})
+        self.assertEqual(page.evaluate('dragSceneHeight'),bounds['height'])
         expect(page.locator('#placement')).to_be_hidden()
         self.assertEqual(page.evaluate(stored+'.modules.at(-1).type'),'dishwasher')
         self.assertEqual(page.evaluate(stored+'.modules.at(-1).start'),1800)
@@ -354,6 +360,66 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#placement')).to_be_hidden()
         expect(page.locator('#quick-name')).to_contain_text('Тумба под посудомойку')
 
+    def test_short_landscape_catalog_and_back_wall_tools(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine is not self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(viewport={'width':568,'height':320},has_touch=True,is_mobile=True)
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [dict(id=i,type='base',row='back',start=x,width=600)
+                                 for i,x in enumerate((600,1200,3000),1)], layout='corner')
+        page.locator('#dismiss-hint').tap()
+
+        def tap_plan(x,y):
+            point = page.locator('#plan').evaluate("""(svg,[x,y]) => {
+                const p = new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());
+                return [p.x,p.y];
+            }""",[x,y])
+            page.touchscreen.tap(*point)
+
+        def assert_label_fits(selector):
+            sizes = page.locator(selector).evaluate("""el => {
+                const style = getComputedStyle(el);
+                const ctx = document.createElement('canvas').getContext('2d');
+                ctx.font = style.font;
+                const label = el.selectedOptions?.[0].text ?? el.placeholder;
+                return [ctx.measureText(label).width, el.clientWidth -
+                    parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) -
+                    (style.appearance === 'none' ? 0 : 20)];
+            }""")
+            self.assertLessEqual(*sizes,selector)
+
+        page.locator('#open-modules').tap()
+        expect(page.locator('#add-wall').locator('..')).not_to_have_css('font-size','0px')
+        assert_label_fits('#add-wall')
+        assert_label_fits('#category')
+        assert_label_fits('#search')
+        self.save_screenshot(page,'phone-landscape-catalog.png')
+        page.locator('#search').fill('ПММ')
+        page.locator('[data-catalog-width=dishwasher]').select_option('450')
+        page.locator('#place-manually').check()
+        page.locator('[data-add=dishwasher]').tap()
+        tap_plan(2100,420)
+        expect(page.locator('#plan [data-placement-preview]')).to_have_count(1)
+        self.save_screenshot(page,'phone-landscape-back-wall-preview.png')
+        page.locator('#confirm-placement').tap()
+        expect(page.locator('#notice')).to_contain_text('Добавлено:')
+        self.assertTrue(page.locator('#notice').evaluate("""notice => {
+            const quick = document.querySelector('#quick-edit').getBoundingClientRect();
+            const hint = notice.getBoundingClientRect();
+            return hint.bottom <= quick.top || quick.bottom <= hint.top;
+        }"""))
+        page.locator('#quick-front').tap()
+        page.locator('#cabinet-facade').select_option('film')
+        assert_label_fits('#cabinet-profile')
+        assert_label_fits('#cabinet-facade')
+        self.save_screenshot(page,'phone-landscape-cabinet-facade.png')
+
+        page.locator('#measure-plan').tap()
+        tap_plan(1800,420)
+        expect(page.locator('#measure-result')).to_contain_text('вторую точку')
+
     def test_scene_supports_cached_controller_without_individual_fronts(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
@@ -371,12 +437,12 @@ class KitchenPlannerTests(unittest.TestCase):
         canvas = page.locator('#scene canvas')
         expect(canvas).to_be_visible(timeout=30000)
         expect(page.locator('#view3d')).to_have_attribute('aria-pressed','true')
-        for path in ('kitchen-3d.css', 'kitchen-3d.js', 'kitchen-scene.js'):
+        for path in ('kitchen-3d.css', 'kitchen-3d.js', 'kitchen-scene.js', 'OrbitControls.js'):
             urls = page.locator(f'[href*="{path}"],[src*="{path}"]').evaluate_all(
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio27', url)
+                self.assertIn('?v=studio28', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
@@ -545,9 +611,17 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#scene canvas')).to_be_visible(timeout=30000)
         page.wait_for_load_state('load', timeout=10000)
         self.assertTrue(pending)
-        page.evaluate("() => window.addEventListener('beforeprint', () => { window.printed = true; })")
+        page.evaluate("""() => {
+            window.print = () => {
+                window.printed = {
+                    textureLoaded: document.querySelector('#material-parquet').naturalWidth > 0,
+                    snapshotReady: document.querySelector('#print-plan img')?.naturalWidth > 0
+                };
+            };
+        }""")
         page.locator('[data-action=print]').click()
-        page.wait_for_function('window.printed', timeout=6000)
+        page.wait_for_function('window.printed')
+        self.assertEqual(page.evaluate('window.printed'),{'textureLoaded':False,'snapshotReady':True})
         expect(page.locator('#print-plan img')).to_have_count(1)
         expect(page.locator('#print-plan svg')).to_have_count(1)
         for route in pending:
@@ -1739,6 +1813,7 @@ class KitchenPlannerTests(unittest.TestCase):
 
     def test_desktop_layout_drag_resize_3d_and_share(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
         context.grant_permissions(['clipboard-read', 'clipboard-write'])
         page = self.open_planner(context)
         expect(page.locator('#onboarding')).to_be_visible()
@@ -1753,7 +1828,8 @@ class KitchenPlannerTests(unittest.TestCase):
         self.save_screenshot(page, 'kitchen-desktop-3d.png')
         page.get_by_role('button', name='На весь экран').click()
         expect(page.get_by_role('button', name='Выйти из полноэкранного режима')).to_have_attribute('aria-pressed', 'true')
-        page.get_by_role('button', name='Выйти из полноэкранного режима').click()
+        page.get_by_role('button', name='Выйти из полноэкранного режима').press('Enter')
+        page.wait_for_function('document.fullscreenElement === null')
         expect(page.get_by_role('button', name='На весь экран')).to_have_attribute('aria-pressed', 'false')
         page.locator('#view2d').click()
         page.locator('[data-layout=u]').click()
@@ -1797,6 +1873,7 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#project-status')).to_contain_text('скопирована')
         url = page.evaluate('navigator.clipboard.readText()')
         fresh = self.browser.new_context()
+        self.addCleanup(fresh.close)
         shared = self.guarded_page(fresh)
         shared.goto(url)
         expect(shared.locator('[data-layout=u]')).to_have_attribute('aria-pressed', 'true')
@@ -1817,8 +1894,6 @@ class KitchenPlannerTests(unittest.TestCase):
         pdf = page.pdf(format='A4')
         self.assertEqual(len(re.findall(rb'/Type\s*/Page\b', pdf)), 1)
         self.assertEqual(errors, [])
-        fresh.close()
-        context.close()
 
     def test_legacy_compact_sizes_and_storage_reset(self):
         context = self.browser.new_context()
@@ -2497,13 +2572,16 @@ class KitchenPlannerTests(unittest.TestCase):
 
     def test_landscape_fullscreen_keeps_quick_actions_above_dock(self):
         context = self.browser.new_context(viewport={'width': 667, 'height': 375}, has_touch=True)
+        self.addCleanup(context.close)
         page = self.open_planner(context)
         page.locator('#dismiss-hint').tap()
         page.locator('#view3d').tap()
         page.locator('#fullscreen').tap()
         expect(page.locator('#fullscreen')).to_have_attribute('aria-pressed', 'true')
         page.locator('#view2d').tap()
-        module = page.locator('#plan [data-module="5"]').bounding_box()
+        cabinet = page.locator('#plan [data-module="5"]')
+        expect(cabinet).to_be_visible()
+        module = cabinet.bounding_box()
         x, y = module['x']+module['width']/2, module['y']+module['height']/2
         page.mouse.move(x, y)
         page.mouse.down()
@@ -2511,10 +2589,9 @@ class KitchenPlannerTests(unittest.TestCase):
         page.mouse.up()
         copy = page.locator('#quick-copy')
         expect(copy).to_be_in_viewport(ratio=1)
-        copy.tap(trial=True, timeout=3000)
+        copy.tap(trial=True)
         box = copy.bounding_box()
         self.assertLessEqual(box['y']+box['height'], page.locator('.dock').bounding_box()['y'])
-        context.close()
 
     def test_phone_camera_gestures_clear_preset(self):
         context = self.browser.new_context(viewport={'width': 390, 'height': 844},
@@ -2643,6 +2720,9 @@ class KitchenPlannerTests(unittest.TestCase):
         context = self.browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
         self.addCleanup(context.close)
         page = self.open_planner(context)
+        errors = []
+        page.on('console', lambda msg: errors.append(msg.text)
+                if msg.type == 'error' and 'cancel a touchmove event' in msg.text else None)
         self.load_project(page,[dict(id=1,type='cabinet',row='back',start=1200,width=600)])
         expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
         page.locator('#dismiss-hint').tap()
@@ -2685,6 +2765,7 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#quick-edit')).to_be_visible()
         page.wait_for_function("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
             .modules[0].start === 1800""",timeout=5000)
+        self.assertEqual(errors, [])
 
     def test_mobile_zoom_guard_is_scoped_to_studio(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser

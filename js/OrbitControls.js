@@ -945,7 +945,7 @@
 			function onTouchMove( event ) {
 
 				if ( scope.enabled === false ) return;
-				event.preventDefault(); // prevent scrolling
+				if ( event.cancelable ) event.preventDefault(); // prevent scrolling
 
 				switch ( state ) {
 

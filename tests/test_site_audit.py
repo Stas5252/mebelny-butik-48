@@ -174,7 +174,7 @@ class AuditFixTests(unittest.TestCase):
   expect(self.page.locator('#lead-status')).to_contain_text('Позвоните')
 
  def test_configurator_with_unavailable_library_keeps_order_navigation(self):
-  self.page.route('**/js/OrbitControls.js',lambda route:route.abort())
+  self.page.route('**/js/OrbitControls.js*',lambda route:route.abort())
   self.page.goto('http://localhost:3000/configurator.html',wait_until='networkidle')
   expect(self.page.locator('#plan-tip')).to_contain_text('Не удалось загрузить 3D')
   self.page.locator('#dock-total').click()

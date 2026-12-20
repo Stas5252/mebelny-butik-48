@@ -973,11 +973,11 @@
     announce(rowNames[row]+': '+placementBlocker({id,type,row,width,start:0},next)+' Выберите другой ряд.');
     return false;
   }
-  function setPlacement(type = null) {
+  function setPlacement(type = null, dragging = false) {
     placement = type;
     placementPreview = null;
     drawPlacementPreview($('plan'));
-    $('placement').hidden = !type;
+    $('placement').hidden = !type || dragging;
     $('confirm-placement').hidden = true;
     $('viewport').classList.toggle('placing',!!type);
     if (type) {
@@ -1380,7 +1380,7 @@
         if (b.disabled) {e.preventDefault();return;}
         e.dataTransfer.setData('application/x-mb48-cabinet',type);
         e.dataTransfer.effectAllowed = 'copy';
-        setPlacement(type);
+        setPlacement(type,true);
       };
       b.ondragend = () => {if (placement === type) setPlacement();};
       b.prepend(moduleIcon(type,item[1]));

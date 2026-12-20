@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio27">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio28">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio27"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio28"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
-  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio27">
+  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio28">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio28">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -97,7 +97,6 @@
           <div id="scene" role="region" aria-label="Трёхмерная модель кухни" hidden>
             <svg id="measures" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
           </div>
-          <div id="placement" hidden><span id="placement-name" role="status"></span><button type="button" id="confirm-placement" hidden>Установить</button><button type="button" id="cancel-placement">Отмена</button></div>
           <div id="zoom" role="group" aria-label="Масштаб кухни">
             <button type="button" data-zoom="in" aria-label="Приблизить кухню">+</button>
             <button type="button" data-zoom="out" aria-label="Отдалить кухню">−</button>
@@ -116,6 +115,7 @@
             <button type="button" id="inside" data-icon="inside" aria-label="Показать наполнение шкафов" title="Показать наполнение шкафов" aria-pressed="false"><span>Внутри</span></button>
           </div>
         </div>
+        <div id="placement" hidden><span id="placement-name" role="status"></span><button type="button" id="confirm-placement" hidden>Установить</button><button type="button" id="cancel-placement">Отмена</button></div>
         <div id="measure-guide" hidden><div><span id="measure-result" role="status"></span><small id="measure-instructions">Клавиатура: стрелки — 50 мм, Enter или пробел — точка.</small></div><button type="button" id="cancel-measure">Готово</button></div>
         <div id="wall-guide" hidden>Потяните от стены внутрь комнаты
           <button type="button" id="auto-wall">Поставить автоматически</button>
@@ -287,13 +287,13 @@
           </div>
           <section id="module-catalog" aria-labelledby="catalog-title">
           <h3 id="catalog-title">Каталог</h3>
-          <div class="fields">
+          <div class="fields catalog-fields">
             <label>Куда поставить<select id="add-wall"></select></label>
             <label>Категория<select id="category"><option value="lower">Нижние</option><option value="upper">Навесные</option><option value="tall">Высокие</option><option value="furniture">Мебель</option><option value="shelves">Полки</option><option value="equipment">Техника</option><option value="all">Все</option></select></label>
           </div>
           <div class="catalog-actions">
             <input id="search" type="search" placeholder="Поиск по каталогу" aria-label="Поиск по каталогу">
-            <label class="placement-mode"><input type="checkbox" id="place-manually"> Указать место на сцене</label>
+            <label class="placement-mode"><input type="checkbox" id="place-manually"> Место вручную</label>
           </div>
           <p class="note catalog-drag-help">Карточку можно перетащить на сцену.</p>
           <div id="catalog" class="catalog"></div>
