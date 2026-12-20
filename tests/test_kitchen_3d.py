@@ -206,6 +206,41 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(other.locator('#note-list li')).to_have_count(count)
         self.assertEqual(errors, [])
 
+    def test_blender_collection_in_scene_and_shared_project(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.watch_scene(page)
+        page.wait_for_function("kitchenScene.getObjectByName('herbs') && kitchenScene.getObjectByName('tap_steel')")
+        page.locator('[data-tab=objects]').click()
+        expect(page.locator('#object-grid button')).to_have_count(15)
+        page.locator('#object-module').select_option('1')
+        page.locator('[data-object=espresso]').click()
+        for family, option in [('basin','double'), ('tap','flex'), ('handles','wood'), ('pendant','opal')]:
+            page.locator('#object-family').select_option(family)
+            page.locator(f'[data-object={option}]').click()
+        page.wait_for_function("['espresso','double','tap_flex','wood','opal'].every(k => kitchenScene.getObjectByName(k))")
+        with page.expect_download() as saved:
+            page.locator('#save-file').click()
+        code = json.loads(Path(saved.value.path()).read_text())['project']
+        other = self.guarded_page(context)
+        other.goto(page.url.split('#')[0]+'#project='+code)
+        other.locator('[data-tab=objects]').click()
+        other.locator('#object-module').select_option('1')
+        expect(other.locator('[data-object=espresso]')).to_have_attribute('aria-pressed','true')
+        expect(other.locator('#basin')).to_have_value('double')
+        other.locator('#object-remove').click()
+        expect(other.locator('[data-object=espresso]')).to_have_attribute('aria-pressed','false')
+
+    def test_missing_blender_file_keeps_3d_available(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        context.route('**/kitchen-models.glb*', lambda route: route.abort())
+        page = self.open_planner(context)
+        self.watch_scene(page)
+        expect(page.locator('#object-status')).to_contain_text('упрощённая кухня')
+        expect(page.locator('#scene canvas')).to_be_visible()
+
     def test_import_legacy_uri_notes_before_applying_length_limit(self):
         from urllib.parse import quote
         context = self.browser.new_context()
@@ -1675,6 +1710,7 @@ class KitchenPlannerTests(unittest.TestCase):
                     this.render = function(scene,camera) {
                         const result = render.call(this,scene,camera);
                         if (scene.environment && camera.isPerspectiveCamera) {
+                            window.kitchenScene=scene;
                             window.kitchenCamera=camera;
                             window.blocks=[];
                             scene.traverse(o=>{
