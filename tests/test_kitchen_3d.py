@@ -1645,6 +1645,28 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(saved[1], dict(id=2, type='cabinet', width=600, depth=420, start=0, row='back'))
         context.close()
 
+    def test_module_replacement_preserves_size_or_asks_before_changing_it(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [dict(id=1,type='base',row='back',start=300,width=600),
+                                 dict(id=2,type='base',row='back',start=900,width=600)])
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').first.click()
+        page.locator('#quick-type').select_option('drawers')
+        def first_module():
+            return page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules[0]")
+        self.assertEqual((first_module()['type'],first_module()['width'],first_module()['start']),('drawers',600,300))
+        messages = []
+        def decline(dialog):
+            messages.append(dialog.message)
+            dialog.dismiss()
+        page.once('dialog',decline)
+        page.locator('#quick-type').select_option('bottle')
+        self.assertIn('ширина: 600 →',messages[0])
+        expect(page.locator('#quick-type')).to_have_value('drawers')
+        self.assertEqual(first_module()['width'],600)
+
     def test_tiers_label_preserved_individual_materials(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         self.addCleanup(context.close)
@@ -2243,7 +2265,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#quick-copy').click()
         expect(page.locator('#plan [data-module]')).to_have_count(14)
         page.locator('#quick-type').select_option('base')
-        expect(page.locator('#quick-name')).to_have_text('Тумба · 500 мм')
+        expect(page.locator('#quick-name')).to_have_text('Тумба · 300 мм')
         page.locator('#quick-remove').click()
         expect(page.locator('#plan [data-module]')).to_have_count(13)
         page.evaluate('() => { window.print = () => { window.printed = true; }; }')

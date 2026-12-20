@@ -963,15 +963,35 @@
   }
   function swap(type) {
     const m = current();
-    if (!m || !own(catalog,type)) return;
-    const widths = catalog[type][2];
-    const width = [...widths].reverse().find((width) => locate(state,{...m,type,width,height:undefined,depth:undefined},m.start) !== null);
-    if (!width) {
+    if (!m || !own(catalog,type) || type === m.type) return;
+    const replacement = {...m,type,shelves:undefined,divider:undefined};
+    const widths = [...new Set([m.width,...catalog[type][2]])].sort((a,b) => Math.abs(a-m.width)-Math.abs(b-m.width));
+    const choices = widths.flatMap(width => {
+      const n = {...replacement,width};
+      const limits = sizeLimits(state,n);
+      for (const key of ['height','depth']) {
+        if (n[key] < limits[key][0] || n[key] > limits[key][1]) n[key] = undefined;
+      }
+      if (!validSize(state,n)) return [];
+      const position = locate(state,n,m.start);
+      return position === null ? [] : [{n,position}];
+    });
+    const choice = choices.find(({position}) => position === m.start) ?? choices[0];
+    if (!choice) {
       renderEditor();
       announce('В этом ряду не хватает места.');
       return;
     }
-    edit({type,width,height:undefined,depth:undefined,shelves:undefined,divider:undefined});
+    const {n,position} = choice;
+    const changes = [['ширина',m.width,n.width],['высота',moduleHeight(m),moduleHeight(n)],
+      ['глубина',moduleDepth(m),moduleDepth(n)],['отступ от начала ряда',m.start-rows(state)[m.row].start,position-rows(state)[m.row].start]]
+      .filter(([,before,after]) => before !== after);
+    if (changes.length && !confirm('Для замены изменятся размеры или положение:\n'+
+      changes.map(([name,before,after]) => name+': '+before+' → '+after+' мм').join('\n')+'\nПрименить замену?')) {
+      renderEditor();
+      return;
+    }
+    edit(n,position);
   }
   function deleteSelected() {
     commit({...state,modules:state.modules.filter((m) => m.id !== selected)});
