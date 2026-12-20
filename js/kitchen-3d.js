@@ -180,7 +180,7 @@
   // A cabinet turned sideways stores its footprint: width runs along the wall, depth is the cabinet's own width.
   const sideways = m => m.turn === 90 || m.turn === 270;
   const real = m => sideways(m) ? {...m,width:moduleDepth(m),depth:m.width,turn:undefined} : m;
-  const canTurn = m => ['lower','tall'].includes(category(m)) && m.row !== 'island';
+  const canTurn = m => category(m) !== 'furniture';
   const quarterTurn = m => {
     const turn = ((m.turn || 0)+90)%360, depth = m.width;
     return {width:moduleDepth(m),depth:turn%180 || depth !== standardDepth(m) ? depth : undefined,turn:turn || undefined};
@@ -289,7 +289,8 @@
     const row = rows(s).island;
     const start = Math.min(...modules.map(m => m.start));
     const end = Math.max(...modules.map(m => m.start+m.width));
-    return {x:row.x+start-islandLip,z:row.z-islandLip,w:end-start+2*islandLip,d:baseDepth+islandOverhang+islandLip};
+    const depth = Math.max(...modules.map(moduleDepth));
+    return {x:row.x+start-islandLip,z:row.z-islandLip,w:end-start+2*islandLip,d:depth+islandOverhang+islandLip};
   }
   const overlap = (a,b) => a === b || a === 'tall' || b === 'tall';
   const upperColor = (finish) => finish['upper-facade'] === 'same' ? finish.color : finish['upper-facade'];
@@ -313,7 +314,7 @@
     if (!row || !validSize(s,module) || (module.row === 'island' && kind !== 'lower') || ((module.row === 'furniture') !== (kind === 'furniture'))) return [];
     const occupied = s.modules.filter((m) => m.id !== module.id && m.row === module.row && overlap(category(m),kind));
     if (module.type === 'cornerUpper' && (s.layout === 'line' || s.layout === 'island' || module.row !== 'back')) return [];
-    const footprint = box(s,module,moduleDepth(module)+(module.row === 'island' && !s.legacyIslandTop ? islandOverhang : 0));
+    const footprint = box(s,module,moduleDepth(module));
     const crossRow = s.modules.filter(m => m.id !== module.id && m.row !== module.row &&
       ((kind === 'furniture' && category(m) !== 'upper') ||
        (category(m) === 'furniture' && kind !== 'upper') ||
@@ -321,20 +322,24 @@
        (m.type === 'cornerUpper' && ['upper','tall'].includes(kind)) ||
        ((m.turn || module.turn) && overlap(category(m),kind))));
     const obstacles = [...blockingFeatures(s,kind,keepLegacy,moduleHeight(module)),...crossRow.filter(m => s.legacyIslandTop || m.row !== 'island').map(m => box(s,m,moduleDepth(m)))];
-    const top = islandTop(s);
+    const sharedTop = module.row === 'island' && !s.legacyIslandTop;
+    const top = islandTop(sharedTop ? {...s,modules:s.modules.filter(m => m.id !== module.id)} : s);
     if (kind === 'furniture' && top) obstacles.push(top);
     const occupy = (start,end) => occupied.push({start:Math.floor(start),width:Math.ceil(end)-Math.floor(start)});
-    for (const b of obstacles) {
-      if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z &&
-          (module.row !== 'island' || s.legacyIslandTop)) occupy(b.x-row.x,b.x+b.w-row.x);
-      if (row.axis === 'z' && b.x < footprint.x+footprint.w && b.x+b.w > footprint.x) occupy(b.z-row.z,b.z+b.d-row.z);
-    }
-    if (module.row === 'island' && !s.legacyIslandTop) {
-      const other = islandTop({...s,modules:s.modules.filter(m => m.id !== module.id)});
+    if (sharedTop) {
+      // The deepest cabinet extends the slab across every module and any gaps between them.
+      const far = Math.max(footprint.z+footprint.d+islandOverhang,top ? top.z+top.d : 0);
+      if (far > s.depth) return [];
       for (const b of obstacles) {
-        if (b.z >= footprint.z+footprint.d || b.z+b.d <= footprint.z-islandLip) continue;
-        occupy(other && other.x >= b.x+b.w ? 0 : b.x-row.x-islandLip,
-          other && other.x+other.w <= b.x ? row.end : b.x+b.w-row.x+islandLip);
+        if (b.z >= far || b.z+b.d <= footprint.z-islandLip) continue;
+        if (top && top.x < b.x+b.w && top.x+top.w > b.x) return [];
+        occupy(top && top.x >= b.x+b.w ? 0 : b.x-row.x-islandLip,
+          top && top.x+top.w <= b.x ? row.end : b.x+b.w-row.x+islandLip);
+      }
+    } else {
+      for (const b of obstacles) {
+        if (row.axis === 'x' && b.z < footprint.z+footprint.d && b.z+b.d > footprint.z) occupy(b.x-row.x,b.x+b.w-row.x);
+        if (row.axis === 'z' && b.x < footprint.x+footprint.w && b.x+b.w > footprint.x) occupy(b.z-row.z,b.z+b.d-row.z);
       }
     }
     if (module.type === 'cornerUpper') {
@@ -354,15 +359,12 @@
     if (module.type === 'sink' && !allowOldTap) {
       // The tap and lever occupy only the middle 110 mm, above the counter.
       const side = row.axis === 'z';
-      const reverse = module.row === 'right' || module.row === 'island';
-      const origin = side ? row.x : row.z+(module.row === 'island' ? baseDepth : 0);
-      // Turning the cabinet carries the tap with it: to the aisle side or to one end of the footprint.
-      const a = (({left:90,right:270}[module.row] || 0)+(module.turn || 0))*Math.PI/180;
-      const along = Math.round(side ? Math.cos(a) : Math.sin(a)), deep = moduleDepth(module);
-      const [from,to] = along ? [deep/2-55,deep/2+55] : module.turn ? [deep-260,deep-15] : [15,260];
-      const [first,last] = along ? (along > 0 ? [15,260] : [module.width-260,module.width-15]) : [module.width/2-55,module.width/2+55];
-      const near = origin+(reverse ? -to : from);
-      const far = origin+(reverse ? -from : to);
+      const sink = real(module);
+      const tap = frontFrame(s,{...module,start:0}).world(sink.width/2-55,15-moduleDepth(sink),110,245);
+      const near = side ? tap.x : tap.z;
+      const far = near+(side ? tap.w : tap.d);
+      const first = side ? tap.z-row.z : tap.x-row.x;
+      const last = first+(side ? tap.d : tap.w);
       for (const f of features(s)) {
         if (!f.depth || f.sill >= 1180 || f.sill+f.height <= worktopHeight) continue;
         const b = featureBox(s,f);
@@ -840,7 +842,7 @@
     const near = Object.entries(rows(project)).filter(([key]) => key !== 'furniture' && (key !== 'island' || kind === 'lower')).map(([key,row]) => {
       const side = row.axis === 'z';
       const along = side ? z-row.z : x-row.x, cross = side ? x-row.x : z-row.z;
-      const d = standardDepth(m)*(key === 'right' ? -1 : 1);
+      const d = moduleDepth(m)*(key === 'right' ? -1 : 1);
       return {row:key,along,distance:Math.hypot(along-clamp(along,row.start,row.end),cross-clamp(cross,Math.min(0,d),Math.max(0,d)))};
     }).sort((a,b) => a.distance-b.distance);
     const own = near.find(n => n.row === m.row), target = near[0];
@@ -1066,7 +1068,7 @@
       next.modules.push(module);
       selected = id;
       commit(next);
-      announce('Добавлено: '+moduleName(module,state.finish)+'. Ширина: '+width+' мм.');
+      announce('Добавлено: '+moduleName(module,state.finish)+'. Ширина: '+shownWidth(module)+' мм.');
       return true;
     }
     const width = source?.width ?? requestedWidth ?? Math.min(...widths);
@@ -1921,9 +1923,8 @@
         g.append(rect(cx-m.length/2+8,cz-367,m.length-16,734,{...border,fill,transform:`rotate(${-m.angle} ${cx} ${cz})`}));
       } else g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{...border,fill}));
       if (m.turn) {
-        const a = ({left:90,right:270}[m.row] || 0)+m.turn, fx = Math.round(Math.sin(a*Math.PI/180)), fz = Math.round(Math.cos(a*Math.PI/180));
-        g.append(fx ? rect(fx > 0 ? b.x+b.w-48 : b.x+16,b.z+40,32,b.d-80,{fill:'#8c5520','data-front':'','pointer-events':'none'}) :
-          rect(b.x+40,fz > 0 ? b.z+b.d-48 : b.z+16,b.w-80,32,{fill:'#8c5520','data-front':'','pointer-events':'none'}));
+        const front = frontFrame(state,m).world(40,-48,shownWidth(m)-80,32);
+        g.append(rect(front.x,front.z,front.w,front.d,{fill:'#8c5520','data-front':'','pointer-events':'none'}));
       }
       if (band < depth) {
         const actual = box(state,m,depth);
@@ -3181,7 +3182,12 @@
       if (!m) return;
       if (m.locked) return announce(lockedMessage);
       if (m.type === 'table') return edit(turnedTo(tableLength(m),tableAngle(m)+90));
-      if (canTurn(m)) edit(quarterTurn(m));
+      if (!canTurn(m)) return;
+      const change = quarterTurn(m);
+      if (locate(state,{...m,...change},m.start) !== m.start) {
+        return announce('Для поворота на месте не хватает места. Передвиньте модуль или измените его размеры.');
+      }
+      edit(change,m.start);
     });
     $('module-angle').addEventListener('change',(e) => {
       const m = current(), angle = e.target.valueAsNumber;
