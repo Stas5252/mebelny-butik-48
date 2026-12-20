@@ -723,7 +723,17 @@ window.createKitchenScene = function (host, onLost, edit) {
       part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.356,0,false);
     }
     const thick = (+s.finish.topThickness || 38)/1000, toe = (+s.finish.plinthHeight || 100)/1000+.003;
-    function horizontal(group,x,y,z,w,d) {return box(group,x,y,z,w,thick,d,countertop);}
+    const edgeColor = {dark:'#2b2b2b',light:'#ece7dc',steel:'#b9bdbd'}[s.finish.edge];
+    const edging = edgeColor && mat(edgeColor,edgeColor === '#b9bdbd' ? .35 : .6);
+    function rim(group,x,y,z,w,d) {
+      if (!edging || w <= 0 || d <= 0) return;
+      for (const sign of [-1,1]) {
+        box(group,x,y,z+sign*(d/2+.0005),w,thick-.002,.003,edging,false);
+        box(group,x+sign*(w/2+.0005),y,z,.003,thick-.002,d,edging,false);
+      }
+    }
+    function horizontal(group,x,y,z,w,d) {rim(group,x,y,z,w,d);return box(group,x,y,z,w,thick,d,countertop);}
+    const top = (x,z,w,d) => {rim(room,x+w/2,.888-thick/2,z+d/2,w,d);return slab(x,.888-thick,z,w,thick,d,countertop);};
     function bowl(cabinet,w,d,material) {
       const vertices = [], indices = [], steps = 9;
       const rings = [[-.018,.887,.034],[-.017,.894,.034],[-.013,.897,.033],
@@ -764,17 +774,17 @@ window.createKitchenScene = function (host, onLost, edit) {
       for (const sink of sinks) {
         const cut = Math.min(sink.width*.75,.48);
         const left = sink.x-cut/2, right = sink.x+cut/2;
-        slab(edge,.888-thick,z,left-edge,thick,d,countertop);
-        slab(left,.888-thick,z,cut,thick,sink.z-.20-z,countertop);
-        slab(left,.888-thick,sink.z+.20,cut,thick,z+d-sink.z-.20,countertop);
+        top(edge,z,left-edge,d);
+        top(left,z,cut,sink.z-.20-z);
+        top(left,sink.z+.20,cut,z+d-sink.z-.20);
         edge = right;
       }
-      slab(edge,.888-thick,z,x+w-edge,thick,d,countertop);
+      top(edge,z,x+w-edge,d);
     }
     for (const {x,z,size} of corners) {
       slab(x+.016,0,z+.013,size-.035,toe-.002,size-.035,plinth);
       slab(x+.003,toe-.003,z+.003,size-.006,.891-thick-toe,size-.006,facade);
-      slab(x,.888-thick,z,size,thick,size,countertop);
+      top(x,z,size,size);
     }
     for (const m of parts) {
       const {row,width:w,depth,kind,type,x,z} = m;

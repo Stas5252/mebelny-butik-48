@@ -124,6 +124,7 @@
     extractor:{builtIn:['Встроенная'],chimney:['Каминная'],angled:['Наклонная']},
     rail:{none:['Без рейлинга'],steel:['Рейлинг под шкафами']},
     grip:{horizontal:['Горизонтально'],vertical:['Вертикально']},
+    edge:{same:['В цвет столешницы'],dark:['Тёмная'],light:['Светлая'],steel:['Под алюминий']},
     corpus:{facade:['В цвет фасадов'],white:['Белый','#f1efe9'],oak:['Дуб','#c9a878'],graphite:['Графит','#3a3c3d']},
     plinthHeight:{80:['80 мм'],100:['100 мм'],120:['120 мм'],150:['150 мм']},
     topThickness:{28:['28 мм'],38:['38 мм'],60:['60 мм']},
@@ -134,7 +135,7 @@
   const constraints = {width:[1800,9000], depth:[1800,9000], height:[2200,4000]};
   const initial = {
     layout:'corner', width:3600, depth:3000, height:2700,
-    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none',grip:'horizontal',corpus:'facade',plinthHeight:'100',topThickness:'38',lowerDepth:'600',upperDepth:'340'},
+    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none',grip:'horizontal',corpus:'facade',edge:'same',plinthHeight:'100',topThickness:'38',lowerDepth:'600',upperDepth:'340'},
     modules:[
       {id:1,type:'drawers',row:'back',start:600,width:600},
       {id:2,type:'sink',row:'back',start:1200,width:600},
@@ -236,7 +237,9 @@
     }
     return limits;
   }
+  const turned = m => m.type === 'table' && m.width === 750 && catalog.table[2].includes(m.depth);
   function validSize(s,m) {
+    if (turned(m)) return true;
     if (!customTypes.has(m.type) && !catalog[m.type][2].includes(m.width)) return false;
     const values = {width:m.width,height:moduleHeight(m),depth:moduleDepth(m)};
     return Object.entries(sizeLimits(s,m)).every(([k,[min,max]]) =>
@@ -1372,10 +1375,11 @@
         for (const b of $('cabinet-swatches').children) b.setAttribute('aria-pressed',String(b.dataset.cabinetColor === finish.color));
         $('cabinet-reset').hidden = !m.front;
       }
+      $('turn-module').hidden = m.type !== 'table';
       $('lock-module').textContent = m.locked ? 'Открепить' : 'Закрепить';
       $('lock-module').setAttribute('aria-pressed',String(!!m.locked));
-      const widths = [...new Set([...item[2],m.width])].sort((a,b) => a-b);
-      options($('module-width'),widths.map((n) => [n,n+' мм']),m.width);
+      const widths = turned(m) ? item[2] : [...new Set([...item[2],m.width])].sort((a,b) => a-b);
+      options($('module-width'),widths.map((n) => [n,n+' мм']),turned(m) ? m.depth : m.width);
       renderSizes(m);
       $('storage').hidden = !own(shelfDefaults,m.type);
       if (!$('storage').hidden) {
@@ -1601,8 +1605,10 @@
   }
   function box(s,m,depth) {
     const row = rows(s)[m.row];
+    // A turned table keeps its far edge and grows into the room, not through the wall.
+    const shift = m.row === 'furniture' ? Math.max(0,depth-750) : 0;
     return row.axis === 'x'
-      ? {x:row.x+m.start,z:row.z,w:m.width,d:depth}
+      ? {x:row.x+m.start,z:row.z-shift,w:m.width,d:depth}
       : {x:row.x-(m.row === 'right' ? depth : 0),z:row.z+m.start,w:depth,d:m.width};
   }
   const hinged = new Set(['base','sink','hob','tall','cabinet','glassUpper','glassBase','glassTall','cornerUpper','niche']);
@@ -2413,7 +2419,8 @@
       ...(state.finish.grip === 'vertical' && !['gola','push'].includes(state.finish.handles) ? ['Ориентация ручек: вертикально'] : []),
       ...(state.finish.plinthHeight !== '100' ? ['Высота цоколя: '+state.finish.plinthHeight+' мм'] : []),
       ...(state.finish.topThickness !== '38' ? ['Толщина столешницы: '+state.finish.topThickness+' мм'] : []),
-      ...(state.finish.corpus !== 'facade' ? ['Корпус: '+finishes.corpus[state.finish.corpus][0]] : [])];
+      ...(state.finish.corpus !== 'facade' ? ['Корпус: '+finishes.corpus[state.finish.corpus][0]] : []),
+      ...(state.finish.edge !== 'same' ? ['Кромка столешницы: '+finishes.edge[state.finish.edge][0].toLowerCase()] : [])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
@@ -3048,7 +3055,7 @@
     document.addEventListener('keydown',(e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeEditor(); });
     $('next-modules').addEventListener('click',() => setTab('modules'));
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
-    $('module-width').addEventListener('change',(e) => edit({width:Number(e.target.value)}));
+    $('module-width').addEventListener('change',(e) => edit({[turned(current()) ? 'depth' : 'width']:Number(e.target.value)}));
     $('shelf-count').onchange = e => edit({shelves:Number(e.target.value)});
     $('divider').onchange = e => edit({divider:e.target.value === '2' || undefined});
     $('reset-storage').onclick = () => edit({shelves:undefined,divider:undefined});
@@ -3062,6 +3069,12 @@
       if (!m) return;
       commit({...state,modules:state.modules.map(n => n === m ? {...n,locked:!m.locked || undefined} : n)});
       announce(m.locked ? 'Модуль откреплён.' : 'Модуль закреплён: его нельзя сдвинуть или удалить.');
+    });
+    $('turn-module').addEventListener('click',() => {
+      const m = current();
+      if (m?.type !== 'table') return;
+      const depth = m.width === standardDepth(m) ? undefined : m.width;
+      edit({width:moduleDepth(m),depth});
     });
     $('quick-remove').addEventListener('click',deleteSelected);
     $('quick-less').addEventListener('click',() => stepWidth(-1));
