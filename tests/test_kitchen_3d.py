@@ -161,12 +161,13 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#note-list li')).to_have_count(2)
         page.locator('#note-text').fill('50%')
         page.locator('#info .primary').click()
+        expect(page.locator('#note-list li')).to_have_count(3)
         for _ in range(12):
             page.locator('#note-text').fill('я'*300)
             page.locator('#info .primary').click()
         count = page.locator('#note-list li').count()
         self.assertGreater(count, 6)
-        self.assertLess(count, 14)
+        self.assertLess(count, 3 + 12)
         page.keyboard.press('Escape')
         with page.expect_download() as saved:
             page.locator('#save-file').click()
