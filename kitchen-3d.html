@@ -38,7 +38,7 @@
   <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio22"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio18">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio22">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -82,6 +82,7 @@
             <button id="view3d" type="button" aria-pressed="false" title="Загружаем 3D" disabled>3D</button>
             <button id="dimensions" type="button" data-icon="ruler" aria-pressed="true" aria-label="Размеры в миллиметрах" title="Размеры в 3D, мм" hidden><span>Размеры</span></button>
             <button id="fullscreen" type="button" data-icon="screen" title="На весь экран" aria-label="На весь экран" aria-pressed="false" hidden></button>
+            <button type="button" data-guide title="О конструкторе" aria-label="О конструкторе" aria-haspopup="dialog">?</button>
           </div>
           <div class="project-links">
             <button type="button" class="send" data-estimate>Отправить на проверку</button>
@@ -95,6 +96,7 @@
           <div id="scene" role="region" aria-label="Трёхмерная модель кухни" hidden>
             <svg id="measures" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
           </div>
+          <div id="placement" hidden><span id="placement-name" role="status"></span><button type="button" id="cancel-placement">Отмена</button></div>
           <div id="zoom" role="group" aria-label="Масштаб кухни">
             <button type="button" data-zoom="in" aria-label="Приблизить кухню">+</button>
             <button type="button" data-zoom="out" aria-label="Отдалить кухню">−</button>
@@ -127,12 +129,24 @@
           <select id="quick-type" aria-label="Заменить тип модуля"></select>
           <button id="quick-copy" type="button">Дубль</button>
           <button id="quick-remove" type="button" aria-label="Удалить выбранный модуль">✕</button>
+          <button id="quick-front" type="button">Фасад</button>
         </div>
         <div class="onboarding" id="onboarding">
           <span id="scene-loading" role="status">Загружаем 3D. План уже можно редактировать.</span>
           <span id="plan-tip">Выберите модуль на плане или перетащите его вдоль ряда.</span>
+          <button type="button" data-guide aria-haspopup="dialog">Как начать</button>
           <button type="button" id="dismiss-hint">Понятно</button>
         </div>
+        <dialog id="planner-guide" aria-labelledby="guide-title">
+          <p id="guide-count"></p>
+          <h2 id="guide-title"></h2>
+          <p id="guide-text" aria-live="polite"></p>
+          <div class="guide-actions">
+            <button type="button" id="guide-close">Закрыть</button>
+            <button type="button" id="guide-back">Назад</button>
+            <button class="primary" type="button" id="guide-next">Далее</button>
+          </div>
+        </dialog>
       </section>
       <aside class="editor" id="editor" aria-label="Параметры кухни">
         <div class="editor-head"><p class="eyebrow">Настройки проекта</p><button type="button" id="close-editor" aria-label="Закрыть настройки">✕</button></div>
@@ -216,6 +230,16 @@
               <button type="button" id="remove">Удалить</button>
             </div>
             <button type="button" class="wide" id="check-module">Проверить открывание</button>
+            <details id="cabinet-front" hidden>
+              <summary>Фасад выбранного шкафа</summary>
+              <div class="fields">
+                <label>Рисунок<select id="cabinet-profile"></select></label>
+                <label>Материал<select id="cabinet-facade"></select></label>
+                <label>Цвет<select id="cabinet-color"></select></label>
+              </div>
+              <button type="button" class="wide" id="cabinet-apply-all">Применить ко всем фасадам</button>
+              <button type="button" class="wide" id="cabinet-reset">Вернуть общую отделку</button>
+            </details>
             <details id="precise">
               <summary>Точные размеры · шаг 1 мм</summary>
               <form id="size-form">
@@ -249,6 +273,8 @@
             <label>Категория<select id="category"><option value="lower">Нижние</option><option value="upper">Навесные</option><option value="tall">Высокие</option><option value="furniture">Мебель</option><option value="shelves">Полки</option><option value="equipment">Техника</option><option value="all">Все</option></select></label>
           </div>
           <input id="search" type="search" placeholder="Поиск по каталогу" aria-label="Поиск по каталогу">
+          <label class="placement-mode"><input type="checkbox" id="place-manually"> Указать место на сцене</label>
+          <p class="note catalog-drag-help">Карточку можно перетащить на сцену.</p>
           <div id="catalog" class="catalog"></div>
           <h3>В проекте</h3>
           <div class="module-list" id="module-list"></div>

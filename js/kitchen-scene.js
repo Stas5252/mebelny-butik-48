@@ -37,7 +37,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   const measures = host.querySelector('#measures');
   const zoom = host.parentElement.querySelector('#zoom');
   let measuredParts = [], focusId;
-  let pointer, emptyTap, outline, outlineOrigin;
+  let pointer, emptyTap, placementTap, outline, outlineOrigin;
   function pointerRay(event) {
     const rect = canvas.getBoundingClientRect();
     camera.updateMatrixWorld();
@@ -55,9 +55,18 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     return nearest?.axis ? nearest : null;
   }
+  function placeAtPointer(event) {
+    const height = edit.placing();
+    if (!height) return;
+    const line = pointerRay(event);
+    const hit = pick(event);
+    const point = hit?.point || line.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-height),new T.Vector3());
+    if (point) edit.place(point.x*1000,point.z*1000);
+  }
   host.closest('.studio').addEventListener('pointerdown',(event) => {
     if (event.isPrimary || event.pointerType !== 'touch') return;
     emptyTap = null;
+    placementTap = null;
     if (pointer) {
       pointer = null;
       controls.enabled = true;
@@ -67,6 +76,12 @@ window.createKitchenScene = function (host, onLost, edit) {
   },true);
   canvas.addEventListener('pointerdown',(event) => {
     if (!event.isPrimary || event.button !== 0 || pointer) return;
+    if (edit.placing()) {
+      placementTap = {id:event.pointerId,x:event.clientX,y:event.clientY};
+      canvas.setPointerCapture(event.pointerId);
+      event.stopImmediatePropagation();
+      return;
+    }
     const hit = pick(event);
     const touch = event.pointerType === 'touch';
     if (!hit) {
@@ -100,6 +115,12 @@ window.createKitchenScene = function (host, onLost, edit) {
   }
   canvas.addEventListener('pointermove',movePointer);
   for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,(event) => {
+    if (placementTap?.id === event.pointerId) {
+      const tap = placementTap;
+      placementTap = null;
+      if (name === 'pointerup' && Math.hypot(event.clientX-tap.x,event.clientY-tap.y) < 8) placeAtPointer(event);
+      return;
+    }
     if (emptyTap?.id === event.pointerId) {
       if (name === 'pointerup' && Math.hypot(event.clientX-emptyTap.x,event.clientY-emptyTap.y) < 6) edit.deselect();
       emptyTap = null;
@@ -569,15 +590,19 @@ window.createKitchenScene = function (host, onLost, edit) {
     const paint = mat(palette.wall,.95,{map:textures.paint,bumpMap:textures.paint,bumpScale:.011});
     const pale = mat('#e4dbcb',.83), walnut = mat('#bd946b',.65,{map:textures.wood});
     const panels = [];
-    const facadeMaterial = (color,tint) => {
+    const facadeMaterials = new Map();
+    const facadeMaterial = (color,tint,finish = s.finish.facade) => {
+      const key = color+':'+finish;
+      if (facadeMaterials.has(key)) return facadeMaterials.get(key);
       const wood = ['ash','walnut'].includes(color);
       const map = color === 'oak' ? textures.wood : color === 'marble' ? textures.stone :
         wood || color === 'concrete' ? (textures[color] ||= wood ? texture('wood',color) : texture(color)) : null;
-      return mat(map ? '#ffffff' : tint,color === 'concrete' ? .86 : s.finish.facade === 'enamel' ? .29 : .58,
+      const material = mat(map ? '#ffffff' : tint,color === 'concrete' ? .86 : finish === 'enamel' ? .29 : .58,
         map ? {map,bumpMap:map,bumpScale:color === 'marble' ? .002 : .008} : {});
+      facadeMaterials.set(key,material);
+      return material;
     };
     const facade = facadeMaterial(s.finish.color,palette.front);
-    const upperFace = palette.upperColor === s.finish.color ? facade : facadeMaterial(palette.upperColor,palette.upper);
     const recesses = new Map();
     function recess(face,shade) {
       const key = face.id+':'+shade;
@@ -754,7 +779,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : row==='island' ? Math.PI : 0;
       cabinet.translateZ(-inset/2);
       room.add(cabinet);
-      const face = upper ? upperFace : facade;
+      const face = facadeMaterial(m.front.color,m.front.tint,m.front.facade);
       if (selected===m.id) {
         const bounds = new T.BoxGeometry(w+.008,h+.018,d+.07);
         outline=new T.LineSegments(new T.EdgesGeometry(bounds),new T.LineBasicMaterial({color:0xe7b765,transparent:true,opacity:.88}));
@@ -914,7 +939,14 @@ window.createKitchenScene = function (host, onLost, edit) {
             box(cabinet,cx+sign*(fw-frame)/2,cy,zpos+.007,frame,fh,.006,face);
             box(cabinet,cx,cy+sign*(fh-frame)/2,zpos+.007,fw-2*frame,frame,.006,face);
           }
-          box(cabinet,cx,cy,zpos+.004,fw-2*frame-.012,fh-2*frame-.012,.002,recess(face,.83));
+          const iw = fw-2*frame, ih = fh-2*frame;
+          if (m.profile === 'lattice') {
+            const cols = Math.max(2,Math.round(iw/.055)), rows = Math.max(2,Math.round(ih/.063));
+            for (let i=1;i<cols;i++) box(cabinet,cx+iw*(i/cols-.5),cy,zpos+.006,.009,ih,.006,face);
+            for (let i=1;i<rows;i++) box(cabinet,cx,cy+ih*(i/rows-.5),zpos+.008,iw,.009,.006,face);
+          } else {
+            box(cabinet,cx,cy,zpos+.004,iw-.012,ih-.012,.002,recess(face,.83));
+          }
         }
       }
       function handle(cx,cy,width,vertical=false,m=gold) {
@@ -1148,5 +1180,5 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
     }
   }
-  return {build,setCamera,moveCamera,snapshot,refresh:schedule};
+  return {build,setCamera,moveCamera,snapshot,refresh:schedule,placeAtPointer};
 };

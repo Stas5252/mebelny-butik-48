@@ -56,6 +56,113 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#startup a[href="./"]').click(trial=True, timeout=3000)
         page.locator('footer a[href="tel:+79042822376"]').click(trial=True, timeout=3000)
 
+    def test_scene_placement_swap_and_individual_fronts_survive_share(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=0,width=600),
+            dict(id=2,type='drawers',row='back',start=600,width=600)
+        ], layout='line')
+        page.locator('#dismiss-hint').click()
+        page.locator('[data-tab=modules]').click()
+        stored = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1"))'
+        a = page.locator('#plan [data-module="1"]').bounding_box()
+        b = page.locator('#plan [data-module="2"]').bounding_box()
+        page.mouse.move(a['x']+a['width']/2,a['y']+a['height']/2)
+        page.mouse.down()
+        page.mouse.move(b['x']+b['width']/2+3,b['y']+b['height']/2,steps=8)
+        page.mouse.up()
+        self.assertEqual(page.evaluate(stored+'.modules.map(m=>m.start)'),[600,0])
+        page.locator('#quick-front').click()
+        page.locator('#cabinet-profile').select_option('lattice')
+        page.locator('#cabinet-facade').select_option('film')
+        page.locator('#cabinet-color').select_option('blue')
+        self.assertEqual(page.evaluate(stored+'.modules.map(m=>m.front??null)'),
+                         [{'profile':'lattice','facade':'film','color':'blue'},None])
+        page.evaluate("""() => {
+          const Renderer = THREE.WebGLRenderer;
+          THREE.WebGLRenderer = function(...args) {
+            const renderer = new Renderer(...args), render = renderer.render;
+            renderer.render = function(scene,camera) {
+              if (camera.isPerspectiveCamera && scene.environment) {
+                window.testPoint = (x,y,z) => {
+                  const box = renderer.domElement.getBoundingClientRect();
+                  const p = new THREE.Vector3(x,y,z).project(camera);
+                  return [box.x+(p.x+1)*box.width/2,box.y+(1-p.y)*box.height/2];
+                };
+              }
+              return render.call(renderer,scene,camera);
+            };
+            return renderer;
+          };
+        }""")
+        page.locator('#view3d').click()
+        page.wait_for_function('window.testPoint')
+        canvas = page.locator('#scene canvas')
+        p = page.evaluate('testPoint(2.1,.5,.35)')
+        bounds = canvas.bounding_box()
+        page.locator('[data-add=dishwasher]').drag_to(
+            canvas,target_position={'x':p[0]-bounds['x'],'y':p[1]-bounds['y']})
+        expect(page.locator('#placement')).to_be_hidden()
+        self.assertEqual(page.evaluate(stored+'.modules.at(-1).type'),'dishwasher')
+        self.assertEqual(page.evaluate(stored+'.modules.at(-1).start'),1800)
+        start, end = page.evaluate('[testPoint(.9,.45,.6),testPoint(.3,.45,.6)]')
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(end[0]-3,end[1],steps=8)
+        page.mouse.up()
+        self.assertEqual(page.evaluate(stored+'.modules.slice(0,2).map(m=>m.start)'),[0,600])
+        self.save_screenshot(page,'desktop-scene-facade.png')
+        page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText: async () => {throw new Error('No clipboard');}}})")
+        page.locator('button[data-action=share]').first.click()
+        expect(page.locator('#share-url')).to_be_visible()
+        share = page.locator('#share-url').input_value()
+        shared = self.guarded_page(context)
+        shared.goto(share)
+        page = shared
+        expect(page.locator('#plan [data-module]')).to_have_count(3)
+        self.assertEqual(page.evaluate(stored+'.modules[0].front.color'),'blue')
+        page.locator('#view2d').click()
+        page.locator('#plan [data-module="1"]').press('Enter')
+        page.locator('#quick-front').click()
+        page.locator('#cabinet-apply-all').click()
+        self.assertEqual(page.evaluate(stored+'.modules.map(m=>m.front??null)'),[None,None,None])
+        self.assertEqual(page.evaluate(stored+'.finish.profile'),'lattice')
+
+    def test_phone_guide_and_touch_to_place(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine is not self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [], layout='line')
+        page.get_by_role('button',name='Как начать').tap()
+        expect(page.locator('#guide-title')).to_have_text('О конструкторе')
+        page.locator('#guide-next').tap()
+        expect(page.locator('#guide-title')).to_have_text('Поставьте шкаф')
+        self.save_screenshot(page,'phone-guide.png')
+        page.locator('#guide-close').tap()
+        page.locator('#dismiss-hint').tap()
+        page.get_by_role('button',name='О конструкторе').tap()
+        expect(page.locator('#guide-count')).to_have_text('Шаг 1 из 5')
+        page.locator('#guide-close').tap()
+        page.locator('#open-editor').tap()
+        page.locator('[data-tab=modules]').tap()
+        page.locator('#place-manually').check()
+        page.locator('[data-add=dishwasher]').tap()
+        expect(page.locator('#editor')).to_be_hidden()
+        expect(page.locator('#placement-name')).to_have_text('Тумба под посудомойку: нажмите на место установки')
+        self.save_screenshot(page,'phone-scene-placement.png')
+        p = page.locator('#plan').evaluate("""svg => {
+          const pt = new DOMPoint(1400,420).matrixTransform(svg.getScreenCTM());
+          return [pt.x,pt.y];
+        }""")
+        page.touchscreen.tap(*p)
+        expect(page.locator('#plan [data-module]')).to_have_count(1)
+        expect(page.locator('#quick-name')).to_contain_text('Тумба под посудомойку')
+
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
