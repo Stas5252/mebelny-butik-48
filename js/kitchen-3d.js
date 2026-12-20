@@ -2327,8 +2327,8 @@
       const name = fields.name.value.trim();
       const phone = fields.phone.value.trim();
       if (!name) { status.textContent = 'Укажите имя.'; fields.name.focus(); return; }
-      if (!/^[78]\d{10}$/.test(phone.replace(/\D/g,''))) {
-        status.textContent = 'Укажите телефон РФ: 11 цифр, начиная с +7 или 8.';
+      if (!/^\+?[0-9 ()\u00a0\u202f-]+$/.test(phone) || !/^[78]\d{10}$/.test(phone.replace(/\D/g,''))) {
+        status.textContent = 'Укажите телефон РФ без букв: 11 цифр, начиная с +7 или 8.';
         fields.phone.focus();
         return;
       }

@@ -81,7 +81,9 @@ function handle_request(array $server, string $input, array $config, callable $s
     if (!valid_text($data['name'] ?? null, 100) || !trim($data['name']) || preg_match('/[\x00-\x1f\x7f]/', $data['name'])) return result(422, 'Укажите имя.');
     if (!is_string($data['phone'] ?? null) || strlen($data['phone']) > 40) return result(422, 'Укажите телефон РФ.');
     $phone = preg_replace('/\D/', '', $data['phone']);
-    if (!preg_match('/\A[78][0-9]{10}\z/', $phone)) return result(422, 'Укажите телефон РФ: 11 цифр, начиная с +7 или 8.');
+    if (!preg_match('/\A\+?[0-9 ()\x{00a0}\x{202f}-]+\z/u', trim($data['phone'])) || !preg_match('/\A[78][0-9]{10}\z/', $phone)) {
+        return result(422, 'Укажите телефон РФ без букв: 11 цифр, начиная с +7 или 8.');
+    }
     if (!valid_text($data['comment'] ?? '', 4000)) return result(422, 'Описание проекта слишком длинное.');
     if (($data['consent'] ?? false) !== true) return result(422, 'Подтвердите согласие на обработку данных.');
     if (($data['consentVersion'] ?? '') !== CONSENT_VERSION) return result(422, 'Обновите страницу и подтвердите актуальную редакцию согласия.');

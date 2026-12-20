@@ -29,6 +29,8 @@ try {
     check(run_case($bad,$server,$config,$mailer)['status']===422,'missing consent accepted');
     $bad=payload();$bad['phone']='123';
     check(run_case($bad,$server,$config,$mailer)['status']===422,'invalid phone accepted');
+    $bad['phone']='abc +7 900 000 00 00 xyz';
+    check(run_case($bad,$server,$config,$mailer)['status']===422,'phone with letters accepted');
     $bad=payload();$bad['website']='spam';
     check(run_case($bad,$server,$config,$mailer)['status']===422,'honeypot accepted');
     $bad=payload();$bad['consentVersion']='old';

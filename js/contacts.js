@@ -132,7 +132,7 @@
       if(!channel){error('Выберите хотя бы один способ связи: MAX или звонок.',channels[0]);return;}
       if(furniture.value==='Другое' && !comment.value.trim()){error('Напишите в комментарии, какая мебель нужна.',comment);return;}
       if(!name.value.trim()){error('Укажите имя.',name);return;}
-      if(!/^[78]\d{10}$/.test(phone.value.replace(/\D/g,''))){error('Укажите телефон РФ: 11 цифр, начиная с +7 или 8.',phone);return;}
+      if(!/^\+?[0-9 ()\u00a0\u202f-]+$/.test(phone.value.trim()) || !/^[78]\d{10}$/.test(phone.value.replace(/\D/g,''))){error('Укажите телефон РФ без букв: 11 цифр, начиная с +7 или 8.',phone);return;}
       if(!consent.checked){error(contactEmail()?'Подтвердите отдельное согласие на обработку данных.':'Ознакомьтесь с проектом согласия и отметьте галочку для подготовки локального черновика.',consent);return;}
       var email=contactEmail();
       var subject='Заявка: '+furniture.value+' — '+channel;

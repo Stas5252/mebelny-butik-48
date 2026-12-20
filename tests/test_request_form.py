@@ -50,6 +50,13 @@ class RequestFormTests(unittest.TestCase):
   form.locator('[name=channel][value="Звонок"]').check()
   submit.click()
   self.assertIn('комментарии',self.page.locator('#mainFormStatus').inner_text())
+ def test_letters_in_phone_are_rejected(self):
+  self.fill()
+  phone=self.page.locator('#mainForm [name=phone]')
+  phone.fill('abc +7 900 000 00 00 xyz')
+  self.page.locator('#mainForm button[type=submit]').click()
+  self.assertIn('без букв',self.page.locator('#mainFormStatus').inner_text())
+  self.assertEqual(phone.get_attribute('aria-invalid'),'true')
  def test_header_planner_and_menu_fit_at_320px(self):
   self.page.set_viewport_size({'width':320,'height':700})
   planner=self.page.locator('.hd__in > .hd__planner')
