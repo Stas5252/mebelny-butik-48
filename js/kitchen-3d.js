@@ -7,7 +7,7 @@
   const money = new Intl.NumberFormat('ru-RU', {style:'currency', currency:'RUB', maximumFractionDigits:0});
   const mm = new Intl.NumberFormat('ru-RU');
   const layouts = {line:'Прямая', corner:'Угловая', u:'П-образная', island:'С островом'};
-  const rowNames = {back:'Основная стена', left:'Левая стена', right:'Правая стена', island:'Остров', furniture:'Обеденная зона'};
+  const rowNames = {back:'Основная стена', left:'Левая стена', right:'Правая стена', island:'Остров', furniture:'Обеденная зона', free:'Свободное размещение'};
   const wallNames = {back:rowNames.back,left:rowNames.left,right:rowNames.right,front:'Передняя стена'};
   const featureNames = {window:'Окно',door:'Дверь',column:'Колонна',duct:'Короб',partition:'Перегородка'};
   const utilityTypes = {water:['Вода','В','#16679a',550],drain:['Слив','С','#357477',300],
@@ -272,7 +272,71 @@
   const shownWidth = m => m.type === 'table' ? tableLength(m) : real(m).width;
   const shownDepth = m => m.angle ? 750 : moduleDepth(real(m));
   const turned = m => m.type === 'table' && !m.angle && m.width === 750 && catalog.table[2].includes(m.depth);
+  const snapDistance = 150;
+  const degrees = n => (n%360+360)%360;
+  const rowAngle = row => ({left:90,right:270,island:180})[row] || 0;
+  const positionText = m => m.pose ? `X ${m.pose.x} · Z ${m.pose.z} мм · ${m.pose.angle}°` : `${m.start-rows(state)[m.row].start} мм от начала ряда`;
+  const moduleAngle = m => m.pose?.angle ?? (m.type === 'table' ? tableAngle(m) : degrees(rowAngle(m.row)+(m.turn || 0)));
+  const axis2 = angle => {
+    const t = angle*Math.PI/180, c = Math.cos(t), s = Math.sin(t);
+    return [[c,-s],[s,c]];
+  };
+  function oriented(s,m,depth = m.type === 'table' && !m.pose ? 750 : shownDepth(m)) {
+    const [u,v] = axis2(moduleAngle(m));
+    const w = shownWidth(m), d = depth;
+    const center = m.pose || (() => {
+      const b = box(s,m,moduleDepth(m));
+      return {x:b.x+b.w/2,z:b.z+b.d/2};
+    })();
+    const bottom = category(m) === 'upper' ? 1455 : 0;
+    return {...center,u,v,w,d,bottom,top:bottom+moduleHeight(m)};
+  }
+  const extent = a => [
+    (Math.abs(a.u[0])*a.w+Math.abs(a.v[0])*a.d)/2,
+    (Math.abs(a.u[1])*a.w+Math.abs(a.v[1])*a.d)/2
+  ];
+  function intersects(a,b) {
+    if (a.bottom >= b.top || b.bottom >= a.top) return false;
+    const dot = ([x,z],[u,v]) => x*u+z*v;
+    const radius = (box,axis) => (Math.abs(dot(box.u,axis))*box.w+Math.abs(dot(box.v,axis))*box.d)/2;
+    return [a.u,a.v,b.u,b.v].every(axis =>
+      Math.abs(dot([a.x-b.x,a.z-b.z],axis)) < radius(a,axis)+radius(b,axis)-.001);
+  }
+  function freeBlocker(s,m) {
+    const a = oriented(s,m), [x,z] = extent(a);
+    if (a.x-x < -.001 || a.x+x > s.width+.001 || a.z-z < -.001 || a.z+z > s.depth+.001 || a.top > s.height)
+      return 'модуль выходит за границы помещения';
+    const rectangle = ({x,z,w,d},bottom,top) => ({x:x+w/2,z:z+d/2,w,d,u:[1,0],v:[0,1],bottom,top});
+    for (const f of features(s)) if (intersects(a,rectangle(featureBox(s,f,f.type === 'window' ? 1 : undefined),f.sill,f.sill+f.height)))
+      return 'мешает «'+featureNames[f.type]+'»';
+    for (const c of cornerUnits(s)) if (intersects(a,rectangle({...c,w:cornerSize,d:cornerSize},0,worktopHeight)))
+      return 'мешает «'+cornerName+'»';
+    const top = islandTop(s);
+    if (top && m.row !== 'island' && intersects(a,rectangle(top,worktopHeight-Number(s.finish.topThickness),worktopHeight)))
+      return 'мешает столешница острова';
+    const other = s.modules.find(n => n.id !== m.id && intersects(a,oriented(s,n)));
+    return other ? 'мешает «'+moduleName(other,s.finish)+'»' : '';
+  }
+  function freeModule(m,x,z,angle = moduleAngle(m)) {
+    const r = real(m);
+    const depth = m.type === 'table' && !m.pose ? 750 : shownDepth(m);
+    return {...r,row:'free',start:0,width:shownWidth(m),depth:depth === standardDepth(m) ? undefined : depth,
+      angle:undefined,length:undefined,turn:undefined,pose:{x:Math.round(x),z:Math.round(z),angle:degrees(Math.round(angle))}};
+  }
+  function mountingWarning(s,m) {
+    if (!m.pose || category(m) !== 'upper') return '';
+    const a = oriented(s,m), x = a.x-a.v[0]*a.d/2, z = a.z-a.v[1]*a.d/2;
+    const backed = (Math.abs(a.v[1]) > .999 && (a.v[1] > 0 ? z : s.depth-z) <= 30) ||
+      (Math.abs(a.v[0]) > .999 && (a.v[0] > 0 ? x : s.width-x) <= 30);
+    return backed ? '' : 'Навесному модулю нужна опора. Проверьте крепление.';
+  }
   function validSize(s,m) {
+    if (m.row === 'free' || m.pose) {
+      const p = m.pose;
+      if (m.row !== 'free' || !p || ![p.x,p.z,p.angle].every(Number.isInteger) || p.x < 0 || p.z < 0 ||
+          p.x > s.width || p.z > s.depth || p.angle < 0 || p.angle > 359 || m.start !== 0 ||
+          m.turn != null || m.angle != null || m.length != null) return false;
+    }
     if (m.angle != null) {
       if (m.type !== 'table' || !Number.isInteger(m.angle) || m.angle < 1 || m.angle > 179 || m.angle === 90 ||
           !catalog.table[2].includes(m.length)) return false;
@@ -299,6 +363,36 @@
     const depth = Math.max(...modules.map(moduleDepth));
     return {x:row.x+start-islandLip,z:row.z-islandLip,w:end-start+2*islandLip,d:depth+islandOverhang+islandLip};
   }
+  function freeWorktops(s) {
+    const pending = s.modules.filter(m => m.pose && category(m) === 'lower');
+    const runs = [];
+    while (pending.length) {
+      const first = pending.shift();
+      const {x,z,u,v,d} = oriented(s,first), height = moduleHeight(first);
+      const angle = first.pose.angle;
+      const run = [{m:first,a:-first.width/2,b:first.width/2}];
+      let start = run[0].a, end = run[0].b;
+      for (let changed = true; changed;) {
+        changed = false;
+        for (let i=pending.length-1;i>=0;i--) {
+          const m = pending[i];
+          if (m.pose.angle !== angle || moduleHeight(m) !== height || moduleDepth(m) !== d) continue;
+          const dx = m.pose.x-x, dz = m.pose.z-z, along = dx*u[0]+dz*u[1];
+          if (Math.abs(dx*v[0]+dz*v[1]) > 1.5) continue;
+          const a = along-m.width/2, b = along+m.width/2;
+          if (Math.abs(a-end) > 2 && Math.abs(b-start) > 2) continue;
+          run.push({m,a,b});
+          start = Math.min(start,a);
+          end = Math.max(end,b);
+          pending.splice(i,1);
+          changed = true;
+        }
+      }
+      if (run.length > 1) runs.push({x,z,d,start,end,angle,height,ids:run.map(({m}) => m.id),
+        sinks:run.filter(({m}) => m.type === 'sink').map(({m,a,b}) => ({x:(a+b)/2,w:m.width}))});
+    }
+    return runs;
+  }
   const overlap = (a,b) => a === b || a === 'tall' || b === 'tall';
   const upperColor = (finish) => finish['upper-facade'] === 'same' ? finish.color : finish['upper-facade'];
   const cornerSize = 600;
@@ -322,7 +416,7 @@
     const occupied = s.modules.filter((m) => m.id !== module.id && m.row === module.row && overlap(category(m),kind));
     if (module.type === 'cornerUpper' && (s.layout === 'line' || s.layout === 'island' || module.row !== 'back')) return [];
     const footprint = box(s,module,moduleDepth(module));
-    const crossRow = s.modules.filter(m => m.id !== module.id && m.row !== module.row &&
+    const crossRow = s.modules.filter(m => !m.pose && m.id !== module.id && m.row !== module.row &&
       ((kind === 'furniture' && category(m) !== 'upper') ||
        (category(m) === 'furniture' && kind !== 'upper') ||
        (module.type === 'cornerUpper' && ['upper','tall'].includes(category(m))) ||
@@ -574,11 +668,11 @@
       const notes = raw.notes.filter(n => typeof n === 'string' && n.trim()).slice(0,20).map(n => n.replace(/\s+/g,' ').trim().slice(0,300));
       if (notes.length) s.notes = notes;
     }
-    const ids = new Set(), furniture = [];
+    const ids = new Set(), furniture = [], free = [];
     for (const m of raw.modules) {
       if (!m || !Number.isSafeInteger(m.id) || m.id < 1 || m.id > 1000000 || ids.has(m.id) ||
           typeof m.type !== 'string' || typeof m.row !== 'string' ||
-          !own(catalog,m.type) || !own(rows(s),m.row) || !validSize(s,m)) return null;
+          !own(catalog,m.type) || (!m.pose && !own(rows(s),m.row)) || !validSize(s,m)) return null;
       ids.add(m.id);
       const item = {id:m.id,type:m.type,row:m.row,start:m.start,width:m.width};
       if (hasCounter(m) && typeof m.prop === 'string' && own(props,m.prop)) item.prop = m.prop;
@@ -594,7 +688,8 @@
       if (m.turn != null) item.turn = m.turn;
       if (moduleHeight(m) !== standardHeight(m)) item.height = m.height;
       if (moduleDepth(m) !== standardDepth(m)) item.depth = m.depth;
-      if (m.row === 'furniture' && category(m) === 'furniture' && Number.isFinite(m.start)) furniture.push(item);
+      if (m.pose) free.push({...item,pose:{x:m.pose.x,z:m.pose.z,angle:m.pose.angle}});
+      else if (m.row === 'furniture' && category(m) === 'furniture' && Number.isFinite(m.start)) furniture.push(item);
       else {
         if (!Number.isInteger(m.start) || !gaps(s,m).some(([a,b]) => m.start >= a && m.start <= b)) return null;
         s.modules.push(item);
@@ -643,6 +738,10 @@
         ? item.start : locate(s,item,item.start);
       if (start !== null) s.modules.push({...item,start});
     }
+    for (const item of free) {
+      if (freeBlocker(s,item)) return null;
+      s.modules.push(item);
+    }
     const restored = new Map(s.modules.map(m => [m.id,m]));
     s.modules = raw.modules.flatMap(m => restored.has(m.id) ? [restored.get(m.id)] : []);
     return s;
@@ -668,6 +767,10 @@
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
     }) : []) : modules;
+    const poses = value[18];
+    if (poses != null && (!poses || Array.isArray(poses) || typeof poses !== 'object' ||
+      !Object.entries(poses).every(([id,pose]) => Array.isArray(pose) && pose.length === 3 &&
+        parts.some(([key,,row]) => String(key) === id && row === 'free')))) return null;
     return restore({layout,width,depth,height,finish,legacyIslandTop,sample,utilities,
       notes:Array.isArray(notes) && !value[16]?.utf8 ? notes.map(importNote) : notes,
       walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
@@ -676,6 +779,7 @@
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
     }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth,shelves,divider]) =>
       ({id,type,row,start,width,height,depth,shelves,prop:value[17]?.[id],divider:divider === 1,front:fronts?.[id],locked:Array.isArray(locked) && locked.includes(id),
+       pose:poses?.[id] && {x:poses[id][0],z:poses[id][1],angle:poses[id][2]},
        angle:turns?.[id]?.[0] ?? undefined,length:turns?.[id]?.[1] ?? undefined,turn:quarters?.[id] ?? undefined}))});
   }
   const projectCodeLimit = 10000;
@@ -860,6 +964,66 @@
     const start = locate(project,moved,target.along-m.width/2);
     return start === null ? null : {...project,modules:project.modules.map(n => n === m ? {...moved,start} : n)};
   }
+  function nearbyRow(project,m,x,z) {
+    return Object.entries(rows(project)).flatMap(([row,r]) => {
+      const kind = category(m);
+      if ((row === 'furniture') !== (kind === 'furniture') || (row === 'island' && kind !== 'lower') ||
+          (m.type === 'cornerUpper' && row !== 'back')) return [];
+      const along = r.axis === 'x' ? x-r.x : z-r.z, cross = r.axis === 'x' ? z-r.z : x-r.x;
+      const depth = moduleDepth(m)*(row === 'right' ? -1 : 1);
+      const distance = Math.hypot(along-clamp(along,r.start,r.end),cross-clamp(cross,Math.min(0,depth),Math.max(0,depth)));
+      return distance <= snapDistance ? [{row,along,distance}] : [];
+    }).sort((a,b) => a.distance-b.distance || Number(b.row === addWall)-Number(a.row === addWall))[0];
+  }
+  function snapFree(project,m) {
+    const a = oriented(project,m), [hx,hz] = extent(a);
+    const candidates = [];
+    const add = (x,z) => {
+      const distance = Math.hypot(x-a.x,z-a.z);
+      if (distance <= snapDistance) candidates.push({x,z,distance});
+    };
+    const dx = Math.ceil(hx-.001), dz = Math.ceil(hz-.001);
+    if (a.z <= sideLength(project,'left')) add(dx,a.z);
+    if (a.z <= sideLength(project,'right')) add(project.width-dx,a.z);
+    add(a.x,dz);
+    add(a.x,project.depth-dz);
+    for (const n of project.modules) {
+      if (n.id === m.id || category(n) !== category(m) || moduleHeight(n) !== moduleHeight(m) ||
+          degrees(moduleAngle(n)-m.pose.angle)%180 !== 0) continue;
+      const b = oriented(project,n);
+      for (const sign of [-1,1]) {
+        const dx = a.u[0]*(a.w+b.w)/2*sign, dz = a.u[1]*(a.w+b.w)/2*sign;
+        const x = b.x+dx,z = b.z+dz;
+        // Keep integer millimetres without rounding a touching edge into its neighbour.
+        add(dx < 0 ? Math.floor(x+.001) : Math.ceil(x-.001),dz < 0 ? Math.floor(z+.001) : Math.ceil(z-.001));
+      }
+    }
+    for (const hit of candidates.sort((a,b) => a.distance-b.distance)) {
+      const candidate = freeModule(m,hit.x,hit.z);
+      if (!freeBlocker(project,candidate)) return {candidate,snap:true};
+    }
+    return {candidate:m,snap:false};
+  }
+  function resolveMove(project,m,x,z,delta,pointer) {
+    const near = nearbyRow(project,m,x,z);
+    if (!m.pose && near) {
+      const transfer = pointer && nearbyRow(project,m,pointer.x,pointer.z) && rowTransfer(project,m,pointer.x,pointer.z);
+      const swapped = transfer || swapPositions(project,m,m.start+delta);
+      if (swapped) {
+        const block = swapped.modules.filter(n => n.pose).map(n => freeBlocker(swapped,n)).find(Boolean);
+        const candidate = swapped.modules.find(n => n.id === m.id);
+        return block ? {candidate,block} : {candidate,next:swapped};
+      }
+      if (near.row === m.row) {
+        const n = {...m,start:dragPosition(m,m.start,delta)};
+        if (!project.modules.some(other => other.pose && intersects(oriented(project,other),oriented(project,n))))
+          return {next:{...project,modules:project.modules.map(other => other.id === m.id ? n : other)},offset:n.start-m.start};
+      }
+    }
+    const {candidate,snap} = snapFree(project,freeModule(m,x,z));
+    const block = freeBlocker(project,candidate);
+    return {candidate,snap,block,next:block ? null : {...project,modules:project.modules.map(other => other.id === m.id ? candidate : other)}};
+  }
   function exchangePositions(project,m,other) {
     const near = other.start < m.start;
     const alignments = (module,target,leftFirst) => {
@@ -938,6 +1102,13 @@
   }
   function commit(next, before = state, checkpoint = false) {
     if (JSON.stringify(next) === JSON.stringify(before)) return;
+    const reason = next.modules.filter(m => m.pose).map(m => freeBlocker(next,m)).find(Boolean);
+    if (reason) {
+      state = before;
+      render();
+      announce(reason);
+      return;
+    }
     remember(before,checkpoint);
     state = next;
     announce('');
@@ -947,8 +1118,8 @@
   function reflow(next, packBack = false, compact = false) {
     const list = next.modules;
     const pairedHoods = new Map();
-    for (const hood of list.filter(m => m.type === 'hood')) {
-      const hob = list.find(m => ['oven','hob'].includes(m.type) && m.row === hood.row &&
+    for (const hood of list.filter(m => m.type === 'hood' && !m.pose)) {
+      const hob = list.find(m => !m.pose && ['oven','hob'].includes(m.type) && m.row === hood.row &&
         2*m.start+m.width === 2*hood.start+hood.width);
       if (hob) pairedHoods.set(hob.id,hood);
     }
@@ -958,6 +1129,13 @@
       ...list.filter(m => category(m) === 'upper' && !paired.has(m))];
     for (const m of ordered) {
       const hood = pairedHoods.get(m.id);
+      if (m.pose) {
+        const a = oriented(next,m), [x,z] = extent(a);
+        const minX = Math.ceil(x-.001), minZ = Math.ceil(z-.001);
+        if (minX*2 > next.width || minZ*2 > next.depth) break;
+        next.modules.push({...m,pose:{...m.pose,x:clamp(m.pose.x,minX,next.width-minX),z:clamp(m.pose.z,minZ,next.depth-minZ)}});
+        continue;
+      }
       const candidates = [m.row,...Object.keys(rows(next)).filter((row) => row !== m.row)];
       for (const row of candidates) {
         const shifted = {...m,row};
@@ -969,7 +1147,7 @@
         break;
       }
     }
-    if (list.length !== next.modules.length) {
+    if (list.length !== next.modules.length || next.modules.some(m => m.pose && (!validSize(next,m) || freeBlocker(next,m)))) {
       next.modules = list;
       return !compact && reflow(next,packBack,true);
     }
@@ -980,8 +1158,8 @@
   function seedIsland(next) {
     const draft = {...next,modules:next.modules.map(m => ({...m}))};
     const row = rows(draft).island;
-    const sink = draft.modules.find(m => m.type === 'sink');
-    const bases = draft.modules.filter(m => m.type === 'base' && !m.height && !m.depth)
+    const sink = draft.modules.find(m => m.type === 'sink' && !m.pose);
+    const bases = draft.modules.filter(m => m.type === 'base' && !m.pose && !m.height && !m.depth)
       .sort((a,b) => Number(a.row === 'back')-Number(b.row === 'back'));
     const run = sink ? [bases[0],sink].filter(Boolean) : bases.slice(0,2);
     if (!run.length) return next;
@@ -1066,6 +1244,15 @@
     const id = Math.max(0,...next.modules.map((m) => m.id)) + 1;
     const [,,widths,standard] = catalog[type];
     const row = source?.row ?? point?.row ?? (category({type}) === 'furniture' ? 'furniture' : addWall);
+    if (source?.pose) {
+      const a = oriented(state,source);
+      for (const sign of [1,-1]) {
+        const x = a.x+a.u[0]*(a.w+20)*sign, z = a.z+a.u[1]*(a.w+20)*sign;
+        const duplicate = freeModule({...source,id},x,z);
+        if (!freeBlocker(next,duplicate)) return addFree(duplicate);
+      }
+      return announce('Нет места для копии рядом с модулем.');
+    }
     for (const width of source ? [source.width] : requestedWidth ? [requestedWidth] :
       [standard,...widths.filter((w) => w !== standard)]) {
       const module = {...(source || newDepth(next.finish,type,row)),id,type,row,start:0,width};
@@ -1083,6 +1270,14 @@
     announce(rowNames[row]+': '+placementBlocker({id,type,row,width,start:0},next)+' Выберите другой ряд.');
     return false;
   }
+  function addFree(m) {
+    const block = freeBlocker(state,m);
+    if (block || state.modules.length >= 48) return announce(block || 'В проект можно добавить до 48 модулей.');
+    selected = m.id;
+    commit({...state,modules:[...state.modules,m]});
+    announce(mountingWarning(state,m) || 'Добавлено: '+moduleName(m,state.finish)+'.');
+    return true;
+  }
   function setPlacement(type = null, dragging = false) {
     placement = type;
     placementPreview = null;
@@ -1099,20 +1294,9 @@
   }
   function placeAt(x,z,drop = false) {
     if (!placement) return false;
-    const type = placement, kind = category({type});
-    const list = Object.entries(rows(state)).filter(([key]) =>
-      kind === 'furniture' ? key === 'furniture' : key !== 'furniture' &&
-      (key !== 'island' || kind === 'lower') && (type !== 'cornerUpper' || key === 'back'));
-    const candidates = list.map(([key,row]) => {
-      const side = row.axis === 'z';
-      const along = side ? z-row.z : x-row.x;
-      const cross = side ? x-row.x : z-row.z;
-      const d = standardDepth({type})*(key === 'right' ? -1 : 1);
-      return {row:key,along,distance:Math.hypot(along-clamp(along,row.start,row.end),cross-clamp(cross,Math.min(0,d),Math.max(0,d)))};
-    }).sort((a,b) => a.distance-b.distance || Number(b.row === addWall)-Number(a.row === addWall));
-    const point = candidates[0];
-    if (!point) return true;
-    if (drop) {
+    const type = placement;
+    const point = nearbyRow(state,{type},x,z);
+    if (drop && point) {
       if (add(type,null,point,catalogWidths.get(type))) setPlacement();
       return true;
     }
@@ -1121,6 +1305,27 @@
     const sizes = requested ? [requested] : [standard,...widths.filter(w => w !== standard)];
     const id = Math.max(0,...state.modules.map(m => m.id))+1;
     placementPreview = null;
+    if (!point) {
+      let reason;
+      for (const width of sizes) {
+        const {candidate,snap} = snapFree(state,freeModule({id,type,width,...newDepth(state.finish,type,'free')},x,z,0));
+        reason = freeBlocker(state,candidate);
+        placementPreview = {...candidate,blocked:!!reason};
+        if (!reason) {
+          if (drop && addFree(candidate)) setPlacement();
+          else $('placement-name').textContent = (snap ? 'Привязка · ' : '')+positionText(candidate)+
+            (mountingWarning(state,candidate) ? ' · '+mountingWarning(state,candidate) : '');
+          break;
+        }
+      }
+      if (reason) {
+        $('placement-name').textContent = reason;
+        if (drop) announce(reason);
+      }
+      $('confirm-placement').hidden = !!reason || state.modules.length >= 48;
+      drawPlacementPreview($('plan'));
+      return true;
+    }
     for (const width of sizes) {
       const module = {...newDepth(state.finish,type,point.row),id,type,row:point.row,start:0,width};
       const start = locate(state,module,point.along-width/2);
@@ -1148,15 +1353,15 @@
     if (cabinet) return 'мешает «'+moduleName(cabinet,project.finish)+'».';
     return 'нет подходящего свободного места.';
   }
-  function drawPlacementPreview(svg) {
+  function drawPlacementPreview(svg, module = placementPreview, blocked = module?.blocked) {
     svg.querySelector('[data-placement-preview]')?.remove();
-    const preview = placementPreview && box(state,placementPreview,moduleDepth(placementPreview));
-    view?.setPlacementPreview?.(preview && {...preview,bottom:category(placementPreview) === 'upper' ? 1455 : 0,
-      height:moduleHeight(placementPreview)});
-    if (!placementPreview) return;
-    const b = preview;
-    svg.append(shape('rect',{'data-placement-preview':'',x:b.x,y:b.z,width:b.w,height:b.d,
-      fill:'#80ad92','fill-opacity':.45,stroke:'#326747','stroke-width':24,'stroke-dasharray':'48 24','pointer-events':'none'}));
+    const a = module && oriented(state,module);
+    const angle = module && moduleAngle(module);
+    view?.setPlacementPreview?.(a && {x:a.x-a.w/2,z:a.z-a.d/2,w:a.w,d:a.d,bottom:a.bottom,height:a.top-a.bottom,angle,blocked});
+    if (!a) return;
+    svg.append(shape('rect',{'data-placement-preview':'',x:a.x-a.w/2,y:a.z-a.d/2,width:a.w,height:a.d,
+      transform:`rotate(${-angle} ${a.x} ${a.z})`,fill:blocked ? '#d27863' : '#80ad92','fill-opacity':.45,
+      stroke:blocked ? '#a5250b' : '#326747','stroke-width':24,'stroke-dasharray':'48 24','pointer-events':'none'}));
   }
   function stepWidth(step) {
     const m = current();
@@ -1164,7 +1369,7 @@
     const widths = catalog[m.type][2];
     const now = shownWidth(m);
     const width = step < 0 ? widths.filter(n => n < now).at(-1) : widths.find(n => n > now);
-    if (width) edit(m.type === 'table' ? turnedTo(width,tableAngle(m)) : sideways(m) ? {depth:width} : {width});
+    if (width) edit(m.type === 'table' && !m.pose ? turnedTo(width,tableAngle(m)) : sideways(m) ? {depth:width} : {width});
   }
   function swap(type) {
     const m = current();
@@ -1178,7 +1383,7 @@
         if (n[key] < limits[key][0] || n[key] > limits[key][1]) n[key] = undefined;
       }
       if (!validSize(state,n)) return [];
-      const position = locate(state,n,m.start);
+      const position = n.pose ? (freeBlocker(state,n) ? null : n.start) : locate(state,n,m.start);
       return position === null ? [] : [{n,position}];
     });
     const choice = choices.find(({position}) => position === m.start) ?? choices[0];
@@ -1189,7 +1394,7 @@
     }
     const {n,position} = choice;
     const changes = [['ширина',m.width,n.width],['высота',moduleHeight(m),moduleHeight(n)],
-      ['глубина',moduleDepth(m),moduleDepth(n)],['отступ от начала ряда',m.start-rows(state)[m.row].start,position-rows(state)[m.row].start]]
+      ['глубина',moduleDepth(m),moduleDepth(n)],['отступ от начала ряда',m.start,position]]
       .filter(([,before,after]) => before !== after);
     if (changes.length && !confirm('Для замены изменятся размеры или положение:\n'+
       changes.map(([name,before,after]) => name+': '+before+' → '+after+' мм').join('\n')+'\nПрименить замену?')) {
@@ -1202,21 +1407,27 @@
     if (current()?.locked) return announce(lockedMessage);
     commit({...state,modules:state.modules.filter((m) => m.id !== selected)});
   }
-  function nudge(delta) {
+  function nudge(delta, dz = 0) {
     const m = current();
     if (m?.locked) return announce(lockedMessage);
-    if (m) edit({},dragPosition(m,m.start,delta,false));
+    if (m?.pose) edit({pose:{...m.pose,x:m.pose.x+delta,z:m.pose.z+dz}});
+    else if (m) edit({},dragPosition(m,m.start,delta,false));
   }
   function edit(change, desired) {
     if (!current()) return;
     const next = copy(state);
     const m = next.modules.find((item) => item.id === selected);
-    if (m.locked && ((desired ?? m.start) !== m.start || (change.row ?? m.row) !== m.row)) {
+    if (m.locked && ((desired ?? m.start) !== m.start || (change.row ?? m.row) !== m.row ||
+        (change.pose && JSON.stringify(change.pose) !== JSON.stringify(m.pose)))) {
       renderEditor();
       announce(lockedMessage);
       return;
     }
     Object.assign(m,change);
+    if (m.pose && m.row !== 'free') {
+      delete m.pose;
+      desired = locate(next,m,rows(next)[m.row].start);
+    }
     if (!hasCounter(m)) delete m.prop;
     if (!supportsCustomFront(m,next.finish)) delete m.front;
     if (!validSize(next,m)) {
@@ -1224,7 +1435,14 @@
       announce('Для острова нужна высота 888 мм и глубина 600 мм.');
       return;
     }
-    const pos = desired ?? locate(next,m,m.start);
+    if (m.pose) {
+      const block = freeBlocker(next,m);
+      if (block) {renderEditor();announce(block);return;}
+      commit(next);
+      if (mountingWarning(next,m)) announce(mountingWarning(next,m));
+      return;
+    }
+    const pos = desired === null ? null : desired ?? locate(next,m,m.start);
     if (pos === null) {
       renderEditor();
       announce(rowNames[m.row]+': '+placementBlocker(m,next));
@@ -1324,7 +1542,8 @@
       edited.sill >= previous.sill && edited.sill+edited.height <= previous.sill+previous.height;
     const list = features(state).map((f,i) => i === index ? edited : f);
     if (list[index]?.type === 'window' && state.modules.some(m =>
-      category(m) === 'lower' && list[index].sill < moduleHeight(m) && !gaps({...state,features:list},m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b))) {
+      category(m) === 'lower' && list[index].sill < moduleHeight(m) &&
+      (m.pose ? freeBlocker({...state,features:list},m) : !gaps({...state,features:list},m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b)))) {
       renderEditor();
       announce('Окно перекрывает нижний модуль.');
       return;
@@ -1333,7 +1552,7 @@
   }
   function fitsWithoutMovingModules(next) {
     return validFeatures(next) && next.modules.every(m =>
-      gaps(next,m,{keepLegacy:true}).some(([a,z]) => m.start >= a && m.start <= z));
+      m.pose ? !freeBlocker(next,m) : gaps(next,m,{keepLegacy:true}).some(([a,z]) => m.start >= a && m.start <= z));
   }
   function addFeature(type = $('feature-type').value) {
     const list = features(state);
@@ -1373,8 +1592,9 @@
   function renderSizes(m) {
     const row = rows(state)[m.row];
     const r = real(m), limits = sizeLimits(state,r);
-    const values = {width:r.width,height:moduleHeight(m),depth:moduleDepth(r),start:m.start-row.start};
-    limits.start = m.type === 'cornerUpper' ? [values.start,values.start] : [0,row.end-row.start-limits[sideways(m) ? 'depth' : 'width'][0]];
+    const values = {width:r.width,height:moduleHeight(m),depth:moduleDepth(r),start:row ? m.start-row.start : 0};
+    limits.start = !row || m.type === 'cornerUpper' ? [values.start,values.start] : [0,row.end-row.start-limits[sideways(m) ? 'depth' : 'width'][0]];
+    $('exact-start').closest('label').hidden = !!m.pose;
     for (const [key,[min,max]] of Object.entries(limits)) {
       const input = $('exact-'+key);
       input.min = min;
@@ -1396,7 +1616,7 @@
     const m = next.modules.find(item => item.id === selected);
     if (!m) return;
     const from = m.start;
-    m.start = rows(next)[m.row].start+$('exact-start').valueAsNumber;
+    if (!m.pose) m.start = rows(next)[m.row].start+$('exact-start').valueAsNumber;
     if (m.locked && m.start !== from) {
       $('size-error').textContent = lockedMessage;
       return;
@@ -1412,8 +1632,11 @@
       $('size-error').textContent = `Для такой высоты оставьте не более ${maxShelves(m)} полок в разделе «Наполнение».`;
       return;
     }
-    if (!gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b)) {
-      $('size-error').textContent = 'Модуль выходит за границу ряда или пересекается с мебелью, проёмом или стеной. Измените размеры или отступ.';
+    const block = m.pose ? (!validSize(next,m) && 'Проверьте размеры модуля.' || freeBlocker(next,m)) :
+      !gaps(next,m).some(([a,b]) => m.start >= a && m.start <= b) &&
+      'Модуль выходит за границу ряда или пересекается с мебелью, проёмом или стеной. Измените размеры или отступ.';
+    if (block) {
+      $('size-error').textContent = block;
       return;
     }
     $('size-error').textContent = '';
@@ -1442,11 +1665,15 @@
     if (m) {
       const item = catalog[m.type];
       $('quick-name').textContent = moduleName(m,state.finish)+' · '+shownWidth(m)+' мм';
-      $('quick-dimensions').textContent = `${real(m).width} × ${moduleHeight(m)} × ${moduleDepth(real(m))} мм`;
+      $('quick-dimensions').textContent = `${shownWidth(m)} × ${moduleHeight(m)} × ${shownDepth(m)} мм`;
       $('quick-less').disabled = shownWidth(m) <= item[2][0];
       $('quick-more').disabled = shownWidth(m) >= item[2].at(-1);
       options($('quick-type'),Object.entries(catalog).filter(([,entry]) => entry[1] === item[1]).map(([id]) => [id,moduleName({type:id},state.finish)]),m.type);
-      $('selected-name').textContent = moduleName(m,state.finish)+' · '+(m.start-rows(state)[m.row].start)+' мм от начала ряда';
+      $('selected-name').textContent = moduleName(m,state.finish)+' · '+positionText(m);
+      $('mounting-warning').textContent = mountingWarning(state,m);
+      const bounds = box(state,m,moduleDepth(m));
+      $('footprint-size').textContent = (m.pose || m.turn || m.angle || turned(m)) ?
+        `Габарит на плане: ${Math.round(bounds.w)} × ${Math.round(bounds.d)} мм` : '';
       $('cabinet-front').hidden = !solidFrontArea(m,state.finish);
       $('quick-front').hidden = $('cabinet-front').hidden;
       if (!$('cabinet-front').hidden) {
@@ -1460,8 +1687,8 @@
       const table = m.type === 'table';
       const widths = table ? item[2] : [...new Set([...item[2],shownWidth(m)])].sort((a,b) => a-b);
       options($('module-width'),widths.map((n) => [n,n+' мм']),shownWidth(m));
-      $('angle-field').hidden = !table;
-      if (table) $('module-angle').value = tableAngle(m);
+      $('angle-field').hidden = false;
+      $('module-angle').value = moduleAngle(m);
       renderSizes(m);
       $('storage').hidden = !own(shelfDefaults,m.type);
       if (!$('storage').hidden) {
@@ -1477,9 +1704,9 @@
       }
       const moduleRows = category(m) === 'furniture' ? ['furniture'] : m.type === 'cornerUpper' ? ['back'] :
         allowed.filter(r => r !== 'island' || category(m) === 'lower');
-      options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
-      $('turn-module').hidden = m.type !== 'table' && !canTurn(m);
-      const partners = state.modules.filter(n => n.id !== m.id && n.row === m.row && category(n) === category(m) &&
+      options($('module-wall'),(m.pose ? ['free',...moduleRows] : moduleRows).map(r => [r,rowNames[r]]),m.row);
+      $('turn-module').hidden = false;
+      const partners = state.modules.filter(n => !m.pose && n.id !== m.id && n.row === m.row && category(n) === category(m) &&
         n.type !== 'cornerUpper' && m.type !== 'cornerUpper');
       $('swap-controls').hidden = !partners.length;
       options($('swap-target'),partners.map(n => [n.id,moduleName(n,state.finish)+' · '+(n.start-rows(state)[n.row].start)+' мм']),partners[0]?.id);
@@ -1737,6 +1964,10 @@
     render();
   }
   function box(s,m,depth) {
+    if (m.pose) {
+      const a = oriented(s,m,depth), [x,z] = extent(a);
+      return {x:a.x-x,z:a.z-z,w:x*2,d:z*2};
+    }
     const row = rows(s)[m.row];
     // A turned table keeps its far edge and grows into the room, not through the wall.
     const shift = m.row === 'furniture' ? Math.max(0,depth-750) : 0;
@@ -1749,13 +1980,15 @@
   function frontFrame(s,m) {
     // Local x runs along the facade, z points into the aisle.
     const b = box(s,m,moduleDepth(m)), r = real(m), t = (m.turn || 0)*Math.PI/180;
-    const [a0,c0] = {back:[1,0],left:[0,-1],right:[0,1],island:[-1,0]}[m.row];
+    const [a0,c0] = {back:[1,0],left:[0,-1],right:[0,1],island:[-1,0]}[m.row] ?? [1,0];
     const cos = Math.round(Math.cos(t)), sin = Math.round(Math.sin(t));
-    const a = a0*cos+c0*sin, c = c0*cos-a0*sin;
+    const [a,c] = m.pose ? axis2(m.pose.angle)[0] : [a0*cos+c0*sin,c0*cos-a0*sin];
     const x = b.x+b.w/2-a*r.width/2-c*moduleDepth(r)/2, z = b.z+b.d/2-c*r.width/2+a*moduleDepth(r)/2;
     const turn = (u,v,w,d,cos,sin) => {
       const dx = w*cos-d*sin, dz = w*sin+d*cos;
-      return {x:u+Math.min(0,dx),z:v+Math.min(0,dz),w:Math.abs(dx),d:Math.abs(dz)};
+      if (!m.pose) return {x:u+Math.min(0,dx),z:v+Math.min(0,dz),w:Math.abs(dx),d:Math.abs(dz)};
+      return {x:u+Math.min(0,w*cos)+Math.min(0,-d*sin),z:v+Math.min(0,w*sin)+Math.min(0,d*cos),
+        w:Math.abs(w*cos)+Math.abs(d*sin),d:Math.abs(w*sin)+Math.abs(d*cos)};
     };
     return {
       matrix:`matrix(${a} ${c} ${-c} ${a} ${x} ${z})`,
@@ -1947,6 +2180,9 @@
       if (top) svg.append(rect(top.x,top.z,top.w,top.d,{'data-island-worktop':'',fill:'#e3d5bd',stroke:'#796348','stroke-width':14}));
       else svg.append(rect(r.x,r.z,r.end,baseDepth,{fill:'#ede7d9',stroke:'#ab9c89','stroke-width':14,'stroke-dasharray':'32 25'}));
     }
+    for (const run of freeWorktops(state)) svg.append(rect(run.x+run.start,run.z-run.d/2,run.end-run.start,run.d,
+      {'data-free-worktop':run.ids.join(','),transform:`rotate(${-run.angle} ${run.x} ${run.z})`,
+        fill:'#e3d5bd',stroke:'#796348','stroke-width':18,'pointer-events':'none'}));
     svg.append(text(state.width/2,-152,mm.format(state.width)+' мм'),text(state.width/2,state.depth+152,mm.format(state.depth)+' мм в глубину'));
     for (const [x,length] of [[-135,left],[state.width+135,right]]) {
       if (length !== state.depth) svg.append(text(x,length/2,mm.format(length)+' мм',
@@ -1991,22 +2227,32 @@
       const border = {rx:17,stroke:active ? '#8c5520' : '#514536','stroke-width':active ? 27 : 12,
         ...(kind === 'upper' ? {'stroke-dasharray':'32 17'} : {})};
       const fill = colors[frontFinish(m,state.finish).color][1];
-      if (m.angle) {
+      if (m.pose) {
+        const a = oriented(state,m);
+        g.append(rect(a.x-a.w/2+8,a.z-a.d/2+8,a.w-16,a.d-16,{...border,fill,transform:`rotate(${-m.pose.angle} ${a.x} ${a.z})`}));
+      } else if (m.angle) {
         const cx = b.x+b.w/2, cz = b.z+b.d/2;
         g.append(rect(b.x,b.z,b.w,b.d,{fill:'transparent'}));
         g.append(rect(cx-m.length/2+8,cz-367,m.length-16,734,{...border,fill,transform:`rotate(${-m.angle} ${cx} ${cz})`}));
       } else g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{...border,fill}));
-      if (m.turn) {
+      if (m.pose) {
+        const a = oriented(state,m);
+        const front = shape('rect',{x:a.x-a.w/2+40,y:a.z+a.d/2-48,width:a.w-80,height:32,
+          fill:'#8c5520','data-front':'','pointer-events':'none'});
+        const transform = shape('g',{transform:`rotate(${-m.pose.angle} ${a.x} ${a.z})`});
+        transform.append(front);
+        g.append(transform);
+      } else if (m.turn) {
         const front = frontFrame(state,m).world(40,-48,shownWidth(m)-80,32);
         g.append(rect(front.x,front.z,front.w,front.d,{fill:'#8c5520','data-front':'','pointer-events':'none'}));
       }
-      if (band < depth) {
+      if (!m.pose && band < depth) {
         const actual = box(state,m,depth);
         g.append(rect(actual.x+8,actual.z+8,actual.w-16,actual.d-16,{...border,fill:'none','pointer-events':'none'}));
       }
       g.append(rect(b.x+b.w/2-69,b.z+b.d/2-57,138,114,{fill:'#fffbeb',rx:26,opacity:.9,'pointer-events':'none'}));
       g.append(text(b.x+b.w/2,b.z+b.d/2,symbol,{'font-size':86,'font-weight':700,'pointer-events':'none'}));
-      const horizontal = rows(state)[m.row].axis === 'x';
+      const horizontal = rows(state)[m.row]?.axis !== 'z';
       g.append(text(horizontal ? b.x+b.w/2 : b.x+b.w*.73,horizontal ? b.z+b.d*.82 : b.z+b.d/2+130,String(shownWidth(m)),{'font-size':69,'pointer-events':'none',fill:'#28231c',stroke:'#fffbeb','stroke-width':13,'paint-order':'stroke',
         ...(horizontal && band < 300 ? {transform:`translate(${Math.min(m.width*.28,150)} ${-band*.32})`} : {})}));
       if (interactive && display.conflicts && conflicts.has(m.id)) {
@@ -2201,7 +2447,15 @@
     drag = null;
     if (!old.moved || old.module == null) return;
     state = old.snapshot;
+    dragMessage();
     drawPlan($('plan'),true);
+  }
+  function dragMessage(result) {
+    const el = $('drag-feedback');
+    const message = result?.block || (result?.snap ? 'Привязка к краю · до 150 мм' :
+      result?.candidate ? mountingWarning(state,result.candidate) || 'Свободное размещение' : '');
+    if (el.textContent !== message) el.textContent = message;
+    el.hidden = !message;
   }
   function installDrag() {
     const svg = $('plan');
@@ -2230,6 +2484,11 @@
       else if (m) Object.assign(drag,{transform:svg.getScreenCTM().inverse(),module:m.id,from:m.start,snapshot:copy(state)});
     });
     svg.addEventListener('pointermove',(e) => {
+      if (placement && e.pointerType === 'mouse') {
+        const p = planPoint(e);
+        placeAt(p.x,p.y);
+        return;
+      }
       if (!drag || e.pointerId !== drag.id) return;
       const dx = e.clientX-drag.clientX, dy = e.clientY-drag.clientY;
       if (!drag.moved && Math.hypot(dx,dy) < 7) return;
@@ -2238,18 +2497,22 @@
       const m = drag.snapshot.modules.find((item) => item.id === drag.module);
       state = drag.snapshot;
       const p = new DOMPoint(dx,dy,0,0).matrixTransform(drag.transform);
-      const delta = rows(state)[m.row].axis === 'x' ? p.x : p.y;
+      const delta = rows(state)[m.row]?.axis === 'z' ? p.y : p.x;
       const at = new DOMPoint(e.clientX,e.clientY).matrixTransform(drag.transform);
-      const swapped = rowTransfer(state,m,at.x,at.y) || swapPositions(state,m,drag.from+delta);
-      const pos = swapped ? null : dragPosition(m,drag.from,delta);
-      state = swapped || {...state,modules:state.modules.map(n => n === m ? {...n,start:pos} : n)};
+      const center = oriented(state,m);
+      const result = resolveMove(state,m,center.x+p.x,center.z+p.y,delta,{x:at.x,z:at.y});
+      drag.block = result.block;
+      state = result.next || state;
       drawPlan(svg,true);
+      if (result.candidate) drawPlacementPreview(svg,result.candidate,!!result.block);
+      dragMessage(result);
     });
     const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       if (e.type !== 'pointerup') return cancelDrag();
       const old = drag;
       drag = null;
+      dragMessage();
       if (old.module == null) {
         if (old.locked != null) select(old.locked,!old.moved);
         else if (!old.moved) deselect();
@@ -2257,8 +2520,14 @@
       else {
         if (e.pointerType === 'touch') select(old.module,false);
         const row = state.modules.find(m => m.id === old.module)?.row;
-        commit(state,old.snapshot);
-        if (row !== old.snapshot.modules.find(m => m.id === old.module)?.row) announce('Шкаф перенесён: '+rowNames[row]+'.');
+        if (old.block) {drawPlan(svg,true);announce(old.block);}
+        else {
+          commit(state,old.snapshot);
+          const m = state.modules.find(m => m.id === old.module);
+          const warning = m && mountingWarning(state,m);
+          if (warning) announce(warning);
+          else if (row !== old.snapshot.modules.find(m => m.id === old.module)?.row) announce('Шкаф перенесён: '+rowNames[row]+'.');
+        }
       }
     };
     for (const name of ['pointerup','pointercancel','lostpointercapture']) svg.addEventListener(name,end);
@@ -2280,7 +2549,8 @@
       const id = Number(target.dataset.module);
       select(id,e.key === 'Enter' || e.key === ' ');
       if (e.key.startsWith('Arrow')) {
-        nudge(['ArrowLeft','ArrowUp'].includes(e.key) ? -50 : 50);
+        if (current()?.pose && ['ArrowUp','ArrowDown'].includes(e.key)) nudge(0,e.key === 'ArrowUp' ? -50 : 50);
+        else nudge(['ArrowLeft','ArrowUp'].includes(e.key) ? -50 : 50);
         svg.querySelector('[data-module="'+id+'"]')?.focus();
       }
     });
@@ -2381,44 +2651,39 @@
         if (!m) return;
         if (display.review) return;
         if (m.locked) {select(id,false);announce(lockedMessage);return;}
-        move = {id,from:m.start,pos:m.start,preview};
+        move = {id,preview};
         if (preview) setView('3d');
         else select(id,false);
       },
-      move(delta,floor) {
+      move(delta,floor,motion) {
         if (!move) return 0;
         const m = state.modules.find((item) => item.id === move.id);
-        const transfer = m && floor && rowTransfer(state,m,floor.x,floor.z);
-        const target = transfer?.modules.find(n => n.id === move.id);
-        view?.setPlacementPreview?.(target ? {...box(transfer,target,moduleDepth(target)),
-          bottom:category(target) === 'upper' ? 1455 : 0,height:moduleHeight(target)} : null);
-        if (transfer) {
-          move.swap = transfer;
-          move.pos = null;
-          return 0;
-        }
-        move.swap = m && swapPositions(state,m,move.from+delta);
-        move.pos = move.swap ? move.swap.modules.find(n => n.id === move.id).start : m ? dragPosition(m,move.from,delta) : move.from;
-        return (move.pos-move.from)/1000;
+        if (!m) return 0;
+        const a = oriented(state,m), side = rows(state)[m.row]?.axis === 'z';
+        const result = resolveMove(state,m,a.x+(motion?.x ?? (side ? 0 : delta)),
+          a.z+(motion?.z ?? (side ? delta : 0)),delta,floor);
+        const target = result.candidate || (result.next && result.offset == null && result.next.modules.find(n => n.id === move.id));
+        move.result = result;
+        drawPlacementPreview($('plan'),target,!!result.block);
+        dragMessage(result);
+        return (result.offset || 0)/1000;
       },
       end(accept) {
         if (!move) return;
-        const {id,from,pos,preview,swap:swapped} = move;
+        const {id,preview,result} = move;
         move = null;
         view?.setPlacementPreview?.(null);
+        drawPlacementPreview($('plan'),null);
+        dragMessage();
         if (preview && mode === '3d') {
           if (accept) select(id,false);
           else setView('3d');
         }
-        if (accept && pos !== from && selected === id && current()?.start === from) {
-          if (swapped) {
-            const row = swapped.modules.find(m => m.id === id).row;
-            const changed = row !== current().row;
-            commit(swapped);
-            if (changed) announce('Шкаф перенесён: '+rowNames[row]+'.');
-          }
-          else edit({},pos);
-        }
+        if (accept && result?.next) {
+          commit(result.next);
+          const warning = current() && mountingWarning(state,current());
+          if (warning) announce(warning);
+        } else if (accept && result?.block) announce(result.block);
       }
     });
     return {
@@ -2453,7 +2718,8 @@
         const front = colors[s.finish.color][1];
         const top = islandTop(s);
         const worktop = top && Object.fromEntries(Object.entries(top).map(([k,v]) => [k,v/1000]));
-        scene.build({...s,...display,modelLibrary,inside:$('inside').getAttribute('aria-pressed') === 'true' || !!display.hide.facades,features:features(s),islandWorktop:worktop,walls:{left:sideLength(s,'left'),right:sideLength(s,'right')}},parts,{
+        scene.build({...s,...display,modelLibrary,inside:$('inside').getAttribute('aria-pressed') === 'true' || !!display.hide.facades,
+          features:features(s),islandWorktop:worktop,freeWorktops:freeWorktops(s),walls:{left:sideLength(s,'left'),right:sideLength(s,'right')}},parts,{
           front,wall:finishes.wall[s.finish.wall][1],
           top:finishes.worktop[s.finish.worktop][2],handle:finishes.handles[s.finish.handles][2],
           plinth:s.finish.plinth === 'color' ? front : s.finish.plinth === 'black' ? '#242423' : '#b7b7b2'
@@ -2472,7 +2738,7 @@
     $('dimensions').hidden = next !== '3d';
     $('view2d').setAttribute('aria-pressed',String(next === '2d'));
     $('view3d').setAttribute('aria-pressed',String(next === '3d'));
-    $('plan-tip').textContent = message || (next === '2d' ? 'Нажмите на модуль, чтобы открыть его настройки, или перетащите вдоль ряда.' : 'Нажмите на модуль или перетащите его вдоль ряда. Потяните за свободную область для вращения.');
+    $('plan-tip').textContent = message || (next === '2d' ? 'Нажмите на модуль, чтобы открыть его настройки, или перетащите его на свободное место.' : 'Нажмите на модуль или перетащите его на свободное место. Потяните за свободную область для вращения.');
     if (message && !$('onboarding').offsetHeight) notify(message);
     clearTimeout(sceneUpdate);
     if (next !== '3d') return;
@@ -2493,7 +2759,7 @@
   const handleCount = m => openTypes.has(m.type) || ['drying','bar','microwave','appliance','wine','oven','ovenOnly','radius'].includes(m.type) ? 0 :
     m.type === 'drawers4' ? 4 : ['drawers2','niche','lift'].includes(m.type) ? 2 : m.type === 'cornerUpper' ? 1 :
     m.type === 'drawers' ? 3 : m.type === 'fridge' || (m.width >= 600 && !['dishwasher','hood'].includes(m.type)) ? 2 : 1;
-  const specList = (project = state) => Object.keys(rows(project)).flatMap(row =>
+  const specList = (project = state) => [...Object.keys(rows(project)),'free'].flatMap(row =>
     project.modules.filter(m => m.row === row).sort((a,b) => a.start-b.start));
   function price(corners,finish = state.finish) {
     const p = {modules:0,facades:0,profile:0,worktop:0,handles:0,plinth:0};
@@ -2582,7 +2848,7 @@
   }
   const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',basin:'Мойка',tap:'Смеситель',extractor:'Вытяжка',rail:'Рейлинг',total:'Ориентир'};
   function tapConflict(m) {
-    return m.type === 'sink' && !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b);
+    return m.type === 'sink' && !m.pose && !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b);
   }
   function sampleCode(project) {
     const modules = project.modules.map(m => ({
@@ -2625,10 +2891,11 @@
       ...(state.finish.lightRail !== 'none' ? ['Световая рейка: в цвет фасадов'] : []),
       ...(state.finish.corpus !== 'facade' ? ['Корпус: '+finishes.corpus[state.finish.corpus][0]] : []),
       ...(state.finish.edge !== 'same' ? ['Кромка столешницы: '+finishes.edge[state.finish.edge][0].toLowerCase()] : [])];
-    const modules = Object.keys(rows(state)).flatMap((row) => {
+    const modules = [...Object.keys(rows(state)),'free'].flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
-        `${moduleName(m,state.finish)} ${shownWidth(m)} × ${moduleHeight(m)} × ${shownDepth(m)} мм (позиция ${m.start} мм)`+
+        `${moduleName(m,state.finish)} ${shownWidth(m)} × ${moduleHeight(m)} × ${shownDepth(m)} мм (${m.pose ? positionText(m) : 'позиция '+m.start+' мм'})`+
+        (mountingWarning(state,m) ? ' · '+mountingWarning(state,m) : '')+
         (m.prop ? ' · на столешнице: '+props[m.prop] : '')+
         (m.angle || m.turn ? ` · повёрнут на ${m.angle || m.turn}°` : '')+
         (m.front && solidFrontArea(m,state.finish) ? ' · фасад: '+Object.entries(frontFinish(m,state.finish)).map(([k,v]) => cabinetFinishes[k][v][0]).join(', ') : '')+
@@ -2723,6 +2990,8 @@
     }
     const objects = Object.fromEntries(modules.filter(m => m.prop).map(m => [m.id,m.prop]));
     if (Object.keys(objects).length) data[17] = objects;
+    const poses = Object.fromEntries(modules.filter(m => m.pose).map(m => [m.id,[m.pose.x,m.pose.z,m.pose.angle]]));
+    if (Object.keys(poses).length) data[18] = poses;
     return shareCode(data);
   }
   function projectURL() {
@@ -2820,7 +3089,7 @@
       const list = specList();
       const lines = [['№','Ряд','Модуль','Ширина, мм','Высота, мм','Глубина, мм','Позиция, мм','Ориентир, ₽'],
         ...list.map((m,i) => [i+1,rowNames[m.row],moduleName(m,state.finish)+(m.angle || m.turn ? `, повёрнут на ${m.angle || m.turn}°` : ''),shownWidth(m),moduleHeight(m),shownDepth(m),
-          m.start-rows(state)[m.row].start,ref?.unchanged || standalone(m,state.finish) ? '' : modulePrice(m)]),
+          m.pose ? positionText(m) : m.start-rows(state)[m.row].start,ref?.unchanged || standalone(m,state.finish) ? '' : modulePrice(m)]),
         ...(corners.length ? [['',cornerName,corners.length+' шт.',600,'',600,'','']] : []),
         [],
         ...summary().split('\n').map(line => [line])];
@@ -3107,8 +3376,8 @@
     const dialog = $('planner-guide');
     const steps = [
       ['О конструкторе','В разделе «Помещение» выберите планировку, введите размеры в миллиметрах и добавьте двери и окна.'],
-      ['Поставьте шкаф','Перетащите карточку из каталога на 3D или план. На телефоне включите в каталоге «Место вручную», выберите карточку и нажмите на место установки. Обычное нажатие на карточку ставит шкаф в свободное место.'],
-      ['Переставьте модули','Перетащите шкаф вдоль стены. Чтобы поменять два шкафа местами, потяните один к центру другого. Если они не помещаются, конструктор оставит допустимое положение.'],
+      ['Поставьте шкаф','Перетащите карточку из каталога на план или в 3D. На телефоне включите «Указать место на плане или в 3D», выберите модуль и нажмите в комнате. У стен и мебели действует привязка до 150 мм.'],
+      ['Переставьте модули','Перетащите модуль в любое свободное место. Нажмите «Повернуть на 90°» рядом с выбранным модулем или задайте угол в панели слева.'],
       ['Подберите фасад','Нажмите на шкаф и откройте «Фасад выбранного шкафа». Рисунок, материал и цвет меняются только для него. Общий вид можно применить ко всем.'],
       ['Сохраните и сравните','Сравните Стандарт, Комфорт и Премиум. Скопируйте ссылку, распечатайте проект или отправьте его в ателье для уточнения сметы.']
     ];
@@ -3118,6 +3387,7 @@
       [$('guide-title').textContent,$('guide-text').textContent] = steps[step];
       $('guide-back').disabled = step === 0;
       $('guide-next').textContent = step === steps.length-1 ? 'Готово' : 'Далее';
+      $('guide-empty').hidden = step !== 0;
     };
     document.querySelectorAll('[data-guide]').forEach(b => b.onclick = () => {
       step = 0;
@@ -3126,6 +3396,12 @@
     });
     $('guide-back').onclick = () => {step--;show();};
     $('guide-close').onclick = () => dialog.close();
+    $('guide-empty').onclick = () => {
+      dialog.close();
+      $('empty').click();
+      $('dismiss-hint').click();
+      setTab('room',true);
+    };
     $('guide-next').onclick = () => {
       if (step === steps.length-1) {
         dialog.close();
@@ -3191,15 +3467,18 @@
     $('cancel-placement').onclick = () => setPlacement();
     $('confirm-placement').onclick = () => {
       const m = placementPreview;
-      if (!m) return;
+      if (!m || m.blocked) return;
       setPlacement();
-      add(m.type,null,{row:m.row,along:m.start+m.width/2},shownWidth(m));
+      if (m.pose) addFree(m);
+      else add(m.type,null,{row:m.row,along:m.start+m.width/2},shownWidth(m));
     };
     $('place-manually').onchange = e => {if (!e.target.checked) setPlacement();};
     $('viewport').ondragover = e => {
       if (placement && e.dataTransfer.types.includes('application/x-mb48-cabinet')) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
+        if (mode === '3d') view?.placeAtPointer(e);
+        else {const p = planPoint(e);placeAt(p.x,p.y);}
       }
     };
     $('viewport').ondrop = e => {
@@ -3287,7 +3566,7 @@
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
     $('module-width').addEventListener('change',(e) => {
       const m = current(), width = Number(e.target.value);
-      edit(m?.type === 'table' ? turnedTo(width,tableAngle(m)) : m && sideways(m) ? {depth:width} : {width});
+      edit(m?.type === 'table' && !m.pose ? turnedTo(width,tableAngle(m)) : m && sideways(m) ? {depth:width} : {width});
     });
     $('shelf-count').onchange = e => edit({shelves:Number(e.target.value)});
     $('divider').onchange = e => edit({divider:e.target.value === '2' || undefined});
@@ -3303,26 +3582,34 @@
       commit({...state,modules:state.modules.map(n => n === m ? {...n,locked:!m.locked || undefined} : n)});
       announce(m.locked ? 'Модуль откреплён.' : 'Модуль закреплён: его нельзя сдвинуть или удалить.');
     });
-    $('turn-module').addEventListener('click',() => {
+    function turnSelected() {
       const m = current();
       if (!m) return;
       if (m.locked) return announce(lockedMessage);
+      if (m.pose || !canTurn(m) && m.type !== 'table') return setAngle(moduleAngle(m)+90);
       if (m.type === 'table') return edit(turnedTo(tableLength(m),tableAngle(m)+90));
-      if (!canTurn(m)) return;
       const change = quarterTurn(m);
       if (locate(state,{...m,...change},m.start) !== m.start) {
         return announce('Для поворота на месте не хватает места. Передвиньте модуль или измените его размеры.');
       }
       edit(change,m.start);
-    });
+    }
+    function setAngle(angle) {
+      const m = current();
+      const a = oriented(state,m);
+      edit(freeModule(m,a.x,a.z,angle));
+    }
+    $('turn-module').onclick = $('quick-turn').onclick = turnSelected;
     $('module-angle').addEventListener('change',(e) => {
       const m = current(), angle = e.target.valueAsNumber;
-      if (m?.type !== 'table') return;
+      if (!m) return;
       if (m.locked || !Number.isInteger(angle) || angle < 0 || angle > 359) {
         renderEditor();
         return announce(m.locked ? lockedMessage : 'Укажите угол от 0 до 359°.');
       }
-      edit(turnedTo(tableLength(m),angle));
+      if (angle === moduleAngle(m)) return;
+      if (m.type === 'table' && !m.pose) edit(turnedTo(tableLength(m),angle));
+      else setAngle(angle);
     });
     $('quick-remove').addEventListener('click',deleteSelected);
     $('quick-less').addEventListener('click',() => stepWidth(-1));
@@ -3439,7 +3726,7 @@
         corpus += 2*d*h+(2+(own(shelfDefaults,m.type) ? shelfCount(m) : 0))*w*d;
         if (kind !== 'upper' && m.type !== 'bar') plinth += w;
         if (kind === 'lower' && !(top && m.row === 'island')) {worktop += w;worktopArea += w*d;}
-        if (kind === 'lower' && m.row !== 'island') splash += w;
+        if (kind === 'lower' && m.row !== 'island' && !m.pose) splash += w;
         handles += handleCount(m);
       }
       const corner = cornerSize/1000;
@@ -3479,12 +3766,12 @@
       const corners = cornerUnits(state), ref = sampleReference();
       const lines = specList().map((m,i) => [moduleIcon(m.type,category(m)),String(i+1),
         moduleName(m,state.finish)+(m.angle || m.turn ? `, повёрнут на ${m.angle || m.turn}°` : ''),
-        `${shownWidth(m)} × ${moduleHeight(m)} × ${shownDepth(m)}`,rowNames[m.row],
+        `${shownWidth(m)} × ${moduleHeight(m)} × ${shownDepth(m)}`,m.pose ? positionText(m) : rowNames[m.row],
         ref?.unchanged || standalone(m,state.finish) ? '—' : money.format(modulePrice(m))]);
       if (corners.length) lines.push([moduleIcon('base','lower'),'',cornerName+', '+corners.length+' шт.','600 × 600','',
         ref?.unchanged ? '—' : money.format(catalog.base[4]*corners.length)]);
       const total = ref?.unchanged ? 'Цена образца: '+ref.price : 'Ориентир по проекту с отделкой: '+money.format(price(corners).total);
-      openInfo('Спецификация',lines.length ? table(['','№','Модуль','Ш × В × Г, мм','Ряд','Корпус, ₽'],lines) : element('p','В проекте пока нет модулей.'),
+      openInfo('Спецификация',lines.length ? table(['','№','Модуль','Ш × В × Г, мм','Размещение','Корпус, ₽'],lines) : element('p','В проекте пока нет модулей.'),
         element('p',total+'. Номера совпадают с номерами объектов в 3D (меню «Вид»).'));
     };
     function showNotes() {

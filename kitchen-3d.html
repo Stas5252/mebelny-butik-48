@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio49">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio50">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio49"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio50"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
-  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio49">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio49">
+  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio50">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio50">
   <link rel="preload" as="script" id="models-script" href="js/GLTFLoader.js?v=128">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
@@ -171,12 +171,14 @@
           <button type="button" id="cancel-wall">Отмена</button>
         </div>
         <div id="notice" role="status" hidden></div>
+        <div id="drag-feedback" class="drag-feedback" role="status" hidden></div>
         <button type="button" id="retry-scene" hidden>Повторить загрузку 3D</button>
         <div id="clearance-warning" role="alert" hidden>Короб пересекает смеситель. Передвиньте мойку или измените высоту короба над полом.</div>
         <div id="quick-edit" class="quick-edit" role="group" aria-label="Действия с модулем" hidden>
           <button type="button" id="quick-size" title="Изменить размеры"><strong id="quick-name"></strong><small id="quick-dimensions"></small></button>
           <button id="quick-less" type="button" aria-label="Уменьшить ширину">−</button>
           <button id="quick-more" type="button" aria-label="Увеличить ширину">+</button>
+          <button id="quick-turn" type="button" title="Повернуть на 90°" aria-label="Повернуть на 90°">↻</button>
           <select id="quick-type" aria-label="Заменить тип модуля"></select>
           <button id="quick-copy" type="button">Дубль</button>
           <button id="quick-remove" type="button" aria-label="Удалить выбранный модуль">✕</button>
@@ -184,7 +186,7 @@
         </div>
         <div class="onboarding" id="onboarding">
           <span id="scene-loading" role="status">Загружаем 3D. План уже можно редактировать.</span>
-          <span id="plan-tip">Выберите модуль на плане или перетащите его вдоль ряда.</span>
+          <span id="plan-tip">Выберите модуль или перетащите его на свободное место.</span>
           <button type="button" data-guide aria-haspopup="dialog">Как начать</button>
           <button type="button" id="dismiss-hint">Понятно</button>
         </div>
@@ -192,6 +194,7 @@
           <p id="guide-count"></p>
           <h2 id="guide-title"></h2>
           <p id="guide-text" aria-live="polite"></p>
+          <button type="button" id="guide-empty">Начать с пустой комнаты</button>
           <div class="guide-actions">
             <button type="button" id="guide-close">Закрыть</button>
             <button type="button" id="guide-back">Назад</button>
@@ -282,6 +285,8 @@
           <h2 id="modules-title">Модули кухни</h2>
           <div id="selected" class="selected" hidden>
             <h3 id="selected-name"></h3>
+            <p id="footprint-size" class="note"></p>
+            <p id="mounting-warning" class="note" role="status"></p>
             <div class="fields">
               <label>Ширина, мм<select id="module-width"></select></label>
               <label>Переместить в ряд<select id="module-wall"></select></label>
@@ -348,7 +353,7 @@
           </div>
           <div class="catalog-actions">
             <input id="search" type="search" placeholder="Поиск модуля" aria-label="Поиск по каталогу">
-            <label class="placement-mode"><input type="checkbox" id="place-manually"> Место вручную</label>
+            <label class="placement-mode"><input type="checkbox" id="place-manually"> Указать место на плане или в 3D</label>
           </div>
           <p class="note catalog-drag-help">Карточку можно перетащить на сцену.</p>
           <div id="catalog" class="catalog"></div>

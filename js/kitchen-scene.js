@@ -26,6 +26,8 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (box) {
       preview.scale.set(box.w/1000,box.height/1000,box.d/1000);
       preview.position.set((box.x+box.w/2)/1000,(box.bottom+box.height/2)/1000,(box.z+box.d/2)/1000);
+      preview.rotation.y = (box.angle || 0)*Math.PI/180;
+      preview.material.color.set(box.blocked ? '#d27863' : '#80ad92');
     }
     schedule();
   }
@@ -60,9 +62,13 @@ window.createKitchenScene = function (host, onLost, edit) {
   function pick(event) {
     const line = pointerRay(event);
     let nearest, distance = Infinity;
+    const y = new T.Vector3(0,1,0);
     for (const hit of hits) {
-      const point = line.intersectBox(hit.bounds,new T.Vector3());
+      const local = hit.center && new T.Ray(line.origin.clone().sub(hit.center).applyAxisAngle(y,-hit.angle),
+        line.direction.clone().applyAxisAngle(y,-hit.angle));
+      const point = (local || line).intersectBox(hit.bounds,new T.Vector3());
       if (!point) continue;
+      if (local) point.applyAxisAngle(y,hit.angle).add(hit.center);
       const d = point.distanceToSquared(ray.ray.origin);
       if (d < distance) {nearest = {...hit,point};distance = d;}
     }
@@ -104,8 +110,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     const direction = ray.ray.direction;
     const normal = direction.clone().addScaledVector(hit.axis,-direction.dot(hit.axis));
-    if (normal.lengthSq() < .015**2) return;
-    const plane = new T.Plane().setFromNormalAndCoplanarPoint(normal.normalize(),hit.point);
+    const plane = normal.lengthSq() >= .015**2 && new T.Plane().setFromNormalAndCoplanarPoint(normal.normalize(),hit.point);
     pointer = {id:event.pointerId,module:hit.id,x:event.clientX,y:event.clientY,plane,origin:hit.point,direction:hit.axis,offset:0};
     controls.enabled = false;
     canvas.setPointerCapture(event.pointerId);
@@ -114,26 +119,30 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (!touch) edit.start(hit.id);
   },true);
   function movePointer(event) {
+    if (edit.placing?.() && (event.pointerType === 'mouse' || placementTap?.id === event.pointerId)) {
+      placeAtPointer(event);
+      return;
+    }
     if (emptyTap?.id === event.pointerId && Math.hypot(event.clientX-emptyTap.x,event.clientY-emptyTap.y) >= 6) emptyTap = null;
     if (pointer?.id !== event.pointerId) return;
     if (!pointer.moved && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y) < 6) return;
     const line = pointerRay(event);
-    const point = Math.abs(line.direction.dot(pointer.plane.normal)) < .015 ? null : line.intersectPlane(pointer.plane,new T.Vector3());
+    const point = pointer.plane && Math.abs(line.direction.dot(pointer.plane.normal)) >= .015 &&
+      line.intersectPlane(pointer.plane,new T.Vector3());
     const floor = line.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-pointer.origin.y),new T.Vector3());
     // A ray that misses the wall's drag plane can still point at another row.
     if (!point && !floor) return;
     if (!pointer.moved && event.pointerType === 'touch') edit.start(pointer.module,true);
     pointer.moved = true;
     pointer.offset = edit.move(point ? point.sub(pointer.origin).dot(pointer.direction)*1000 : pointer.offset*1000,
-      floor && {x:floor.x*1000,z:floor.z*1000});
+      floor && {x:floor.x*1000,z:floor.z*1000},floor && {x:(floor.x-pointer.origin.x)*1000,z:(floor.z-pointer.origin.z)*1000});
     positionOutline();
   }
   canvas.addEventListener('pointermove',movePointer);
   for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,(event) => {
     if (placementTap?.id === event.pointerId) {
-      const tap = placementTap;
       placementTap = null;
-      if (name === 'pointerup' && Math.hypot(event.clientX-tap.x,event.clientY-tap.y) < 8) placeAtPointer(event);
+      if (name === 'pointerup') placeAtPointer(event);
       return;
     }
     if (emptyTap?.id === event.pointerId) {
@@ -392,7 +401,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     const groups = new Map();
     for (const m of measuredParts) {
-      const key = m.row+':'+(m.kind === 'tall' ? 'lower' : m.kind);
+      const key = m.pose ? 'free:'+m.id : m.row+':'+(m.kind === 'tall' ? 'lower' : m.kind);
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(m);
     }
@@ -402,6 +411,8 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (m.row === 'left' || m.row === 'right') {
         p.x += m.row === 'left' ? d : -d;
         p.z += across;
+      } else if (m.pose) {
+        p.add(new T.Vector3(across,0,d).applyAxisAngle(new T.Vector3(0,1,0),m.pose.angle*Math.PI/180));
       } else {
         p.x += across;
         p.z += m.row === 'island' ? -d : d;
@@ -868,6 +879,27 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
       top(edge,z,x+w-edge,d);
     }
+    const sharedFree = new Set();
+    for (const run of s.freeWorktops ?? []) {
+      const group = new T.Group();
+      group.position.set(run.x/1000,0,run.z/1000);
+      group.rotation.y = run.angle*Math.PI/180;
+      room.add(group);
+      const d = run.d/1000, y = run.height/1000-thick/2;
+      const patch = (left,right,near,far) => {
+        if (right > left && far > near) horizontal(group,(left+right)/2,y,(near+far)/2,right-left,far-near);
+      };
+      let edge = run.start/1000;
+      for (const sink of [...run.sinks].sort((a,b) => a.x-b.x)) {
+        const half = bowlWidth(sink.w/1000)/2, left = sink.x/1000-half, right = sink.x/1000+half;
+        patch(edge,left,-d/2,d/2);
+        patch(left,right,-d/2,-bowlDepth/2);
+        patch(left,right,bowlDepth/2,d/2);
+        edge = right;
+      }
+      patch(edge,run.end/1000,-d/2,d/2);
+      for (const id of run.ids) sharedFree.add(id);
+    }
     for (const {x,z,size} of corners) {
       if (!floating) slab(x+.016,0,z+.013,size-.035,toe-.002,size-.035,plinth);
       slab(x+.003,toe-.003,z+.003,size-.006,.891-thick-toe,size-.006,facade);
@@ -878,19 +910,22 @@ window.createKitchenScene = function (host, onLost, edit) {
       const sideways = sidewaysCabinet(m);
       const w = sideways ? m.depth : m.width, depth = sideways ? m.width : m.depth;
       // The nominal depth includes the front and worktop lip.
-      const inset = row !== 'island' && (kind === 'lower' || kind === 'tall') ? .022 : 0;
+      const inset = row !== 'island' && !m.pose && (kind === 'lower' || kind === 'tall') ? .022 : 0;
       const d = depth-inset;
       const upper=kind==='upper', tall=kind==='tall';
       const furniture = kind === 'furniture';
       const y=furniture ? 0 : upper ? 1.455 : toe;
       const h=m.height-(upper ? 0 : y)-(kind === 'lower' ? thick : 0);
       const side = row === 'left' || row === 'right';
+      const t = (m.pose?.angle || 0)*Math.PI/180;
       const halfX = (side ? m.depth : m.width)/2, halfZ = (side ? m.width : m.depth)/2;
+      const cx = m.pose ? 0 : x, cz = m.pose ? 0 : z;
       hits.push({id:m.id,axis:new T.Vector3(side ? 0 : 1,0,side ? 1 : 0),
-        bounds:new T.Box3(new T.Vector3(x-halfX,y,z-halfZ),new T.Vector3(x+halfX,y+h+.045,z+halfZ))});
+        ...(m.pose ? {angle:t,center:new T.Vector3(x,0,z)} : {}),
+        bounds:new T.Box3(new T.Vector3(cx-halfX,y,cz-halfZ),new T.Vector3(cx+halfX,y+h+.045,cz+halfZ))});
       const cabinet = new T.Group();
       cabinet.position.set(x,0,z);
-      cabinet.rotation.y=(row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : row==='island' ? Math.PI : 0)+(m.turn || 0)*Math.PI/180;
+      cabinet.rotation.y=m.pose ? t : (row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : row==='island' ? Math.PI : 0)+(m.turn || 0)*Math.PI/180;
       cabinet.translateZ(-inset/2);
       room.add(cabinet);
       const front = m.front ?? {color:upper ? palette.upperColor : s.finish.color,tint:upper ? palette.upper : palette.front};
@@ -1053,8 +1088,9 @@ window.createKitchenScene = function (host, onLost, edit) {
       box(cabinet,-w/2+board/2,y+h/2,0,board,h,d,shell);
       if (type !== 'radius') box(cabinet,w/2-board/2,y+h/2,0,board,h,d,shell);
       if (!upper && type !== 'bar' && !floating) box(cabinet,0,toe/2+.0035,-.038,w-.008,toe-.001,d-.096,plinth);
-      if (row === 'island' || m.turn) box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,shell);
-      if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-thick/2,.011,w,d+.022);
+      if (row === 'island' || m.turn || m.pose) box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,shell);
+      if (!upper && !tall && type!=='sink' && !sharedFree.has(m.id) && (row !== 'island' || !s.islandWorktop))
+        horizontal(cabinet,0,m.height-thick/2,m.pose ? 0 : .011,w,m.pose ? d : d+.022);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         if (material !== face || m.profile === 'plain') {
           box(cabinet,cx,cy,zpos,fw,fh,.020,material);
@@ -1220,7 +1256,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         const basin = s.finish.basin === 'black' ? dark : steel;
         const sw=bowlWidth(w), sd=bowlDepth;
         for (const sign of [-1,1]) {
-          if (row !== 'island' || !s.islandWorktop) {
+          if (!sharedFree.has(m.id) && (row !== 'island' || !s.islandWorktop)) {
             horizontal(cabinet,sign*(w+sw)/4,.888-thick/2,.011,(w-sw)/2,d+.022);
             const edge = d/2+(sign > 0 ? .022 : 0);
             horizontal(cabinet,0,.888-thick/2,sign*(edge+sd/2)/2,sw,edge-sd/2);

@@ -48,6 +48,86 @@ class KitchenPlannerTests(unittest.TestCase):
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url.split("?")[0]}?project={code}')
 
+    def test_free_pose_drag_rotation_and_round_trip(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960}, accept_downloads=True)
+        self.addCleanup(context.close)
+        page = self.open_planner(context, first_visit=True)
+        page.get_by_role('button', name='Как начать', exact=True).click()
+        page.once('dialog', lambda dialog: dialog.accept())
+        page.locator('#guide-empty').click()
+        expect(page.locator('#plan [data-module]')).to_have_count(0)
+        self.load_project(page, [dict(id=1,type='dishwasher',row='back',start=600,width=450)])
+        def point(x, z):
+            return page.locator('#plan').evaluate("""(svg,[x,z]) => {
+                const p = new DOMPoint(x,z).matrixTransform(svg.getScreenCTM());
+                return [p.x,p.y];
+            }""", [x,z])
+        stored = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules'
+        page.mouse.move(*point(825,300))
+        page.mouse.down()
+        page.mouse.move(*point(1425,1550), steps=7)
+        expect(page.locator('#plan [data-placement-preview]')).to_be_visible()
+        page.mouse.up()
+        self.assertEqual(page.evaluate(stored+'[0].row'), 'free')
+        pose = page.evaluate(stored+'[0].pose')
+        self.assertAlmostEqual(pose['x'], 1425, delta=8)
+        self.assertAlmostEqual(pose['z'], 1550, delta=8)
+        page.locator('#quick-turn').click()
+        self.assertEqual(page.evaluate(stored+'[0].pose.angle'), 90)
+        page.locator('#quick-size').click()
+        expect(page.locator('#footprint-size')).to_contain_text('600 × 450')
+        page.locator('#module-angle').fill('35')
+        page.locator('#module-angle').press('Tab')
+        self.assertEqual(page.evaluate(stored+'[0].pose.angle'), 35)
+        page.locator('#undo').click()
+        self.assertEqual(page.evaluate(stored+'[0].pose.angle'), 90)
+        page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
+        page.locator('#share').click()
+        expect(page.locator('#share-url')).to_be_visible()
+        link = page.locator('#share-url').input_value()
+        other = self.guarded_page(context)
+        other.goto(link)
+        expect(other.locator('#plan [data-module="1"] rect[transform]')).to_have_attribute('transform', re.compile(r'rotate\(-90 '))
+        self.assertEqual(other.evaluate(stored+'[0].pose'), {**pose, 'angle':90})
+        other.close()
+        with page.expect_download() as saved:
+            page.locator('#save-file').click()
+        with page.expect_download() as spec:
+            page.locator('#spec-file').click()
+        self.assertIn(f'X {pose["x"]} · Z {pose["z"]} мм · 90°', spec.value.path().read_text(encoding='utf-8-sig'))
+        page.locator('[data-action=empty]').first.evaluate('b => {window.confirm = () => true; b.click()}')
+        page.locator('#project-file').set_input_files(saved.value.path())
+        expect(page.locator('#plan [data-module="1"]')).to_be_visible()
+        self.assertEqual(page.evaluate(stored+'[0].pose'), {**pose, 'angle':90})
+
+    def test_free_bases_snap_and_block_overlap_but_allow_upper_above(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='sink',row='free',start=0,width=600,pose=dict(x=1300,z=1500,angle=0)),
+            dict(id=2,type='base',row='free',start=0,width=600,pose=dict(x=2200,z=1500,angle=0)),
+            dict(id=3,type='cabinet',row='free',start=0,width=600,pose=dict(x=1300,z=1500,angle=30)),
+        ])
+        expect(page.locator('#plan [data-free-worktop]')).to_have_count(0)
+        start, end = page.locator('#plan').evaluate("""svg => [2200,1980].map(x => {
+            const p = new DOMPoint(x,1500).matrixTransform(svg.getScreenCTM());
+            return [p.x,p.y];
+        })""")
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*end, steps=7)
+        expect(page.locator('#drag-feedback')).to_contain_text('Привязка к краю')
+        page.mouse.up()
+        expect(page.locator('#plan [data-free-worktop]')).to_have_count(1)
+        page.locator('#plan [data-module="3"]').press('Enter')
+        expect(page.locator('#mounting-warning')).to_contain_text('нужна опора')
+        page.locator('#plan [data-module="2"]').press('Enter')
+        page.locator('#module-angle').fill('45')
+        page.locator('#module-angle').press('Tab')
+        expect(page.locator('#notice')).to_contain_text('мешает')
+        expect(page.locator('#plan [data-free-worktop]')).to_have_count(1)
+
     def test_home_and_phone_available_without_javascript(self):
         context = self.browser.new_context(java_script_enabled=False, viewport={'width': 360, 'height': 640})
         self.addCleanup(context.close)
@@ -687,14 +767,14 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#guide-title')).to_have_text('О конструкторе')
         page.locator('#guide-next').tap()
         expect(page.locator('#guide-title')).to_have_text('Поставьте шкаф')
-        expect(page.locator('#guide-text')).to_contain_text('«Место вручную»')
+        expect(page.locator('#guide-text')).to_contain_text('«Указать место на плане или в 3D»')
         self.save_screenshot(page,'phone-guide.png')
         page.locator('#guide-close').tap()
         page.locator('#dismiss-hint').tap()
         page.get_by_role('button',name='О конструкторе').tap()
         expect(page.locator('#guide-count')).to_have_text('Шаг 1 из 5')
         page.locator('#guide-next').tap()
-        expect(page.locator('#guide-text')).to_contain_text('«Место вручную»')
+        expect(page.locator('#guide-text')).to_contain_text('«Указать место на плане или в 3D»')
         page.locator('#guide-close').tap()
         page.locator('#open-editor').tap()
         page.locator('[data-tab=modules]').tap()
@@ -703,7 +783,7 @@ class KitchenPlannerTests(unittest.TestCase):
             expect(page.locator('#catalog button')).to_have_count(1)
             expect(page.locator('[data-add=dishwasher]')).to_be_visible()
         page.locator('[data-catalog-width=dishwasher]').select_option('450')
-        page.get_by_role('checkbox',name='Место вручную',exact=True).check()
+        page.get_by_role('checkbox',name='Указать место на плане или в 3D',exact=True).check()
         page.locator('[data-add=dishwasher]').tap()
         expect(page.locator('#editor')).to_be_hidden()
         expect(page.locator('#placement-name')).to_have_text('Тумба под посудомойку: нажмите на место установки')
@@ -984,7 +1064,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio49', url)
+                self.assertIn('?v=studio50', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()

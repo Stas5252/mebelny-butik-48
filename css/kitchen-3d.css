@@ -65,6 +65,8 @@ h3{font-size:21px}
 .tools #top-total:hover{border-color:var(--accent)}
 button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:#fff}
 .viewport{position:relative;flex:1;min-height:0;background:#f4f0e8;overflow:hidden}
+.drag-feedback{position:absolute;z-index:2;top:78px;left:50%;transform:translateX(-50%);max-width:calc(100% - 20px);padding:6px 10px;border-radius:6px;background:var(--noir-2);color:white;font-size:13px;pointer-events:none}
+#mounting-warning:empty,#footprint-size:empty{display:none}
 .camera-tools,#zoom{background:#0e0d0bf2;color:white;border-radius:8px;box-shadow:0 4px 18px #0004,inset 0 0 0 1px var(--line-gold)}
 .camera-tools{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;max-width:calc(100% - 12px);gap:2px;padding:4px;white-space:nowrap}
 .camera-tools button{font-size:12px}
@@ -355,7 +357,7 @@ textarea{resize:vertical}
   .studio:not(:has(.editor.open)) .drawing:has(.quick-edit:not([hidden])) #notice{position:static;flex:none;transform:none;width:auto;max-width:none;border-radius:0}
   .studio:has(.editor.open) #notice{position:fixed;top:52px;bottom:auto;z-index:7}
   .camera-tools{bottom:6px}
-  .quick-edit{position:static;max-width:none;border:0;border-radius:0;box-shadow:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .quick-edit{position:static;max-width:none;border:0;border-radius:0;box-shadow:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
   #quick-size,.quick-edit select{grid-column:span 2}
   #quick-size{grid-row:1}
   .quick-edit button{grid-row:2}
@@ -399,7 +401,7 @@ textarea{resize:vertical}
   .tools,.quick-edit,.onboarding{flex:none}
   .drawing{min-height:0;overflow:auto}
   .drawing .viewport{min-height:90px}
-  .quick-edit{grid-template-columns:minmax(0,1fr) auto auto minmax(100px,1fr) auto auto}
+  .quick-edit{grid-template-columns:minmax(0,1fr) auto auto auto minmax(100px,1fr) auto auto auto}
   #quick-size,.quick-edit select{grid-column:auto;min-width:0}
   #quick-size strong{max-width:100%}
   .quick-edit strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
