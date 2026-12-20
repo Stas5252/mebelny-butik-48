@@ -2601,6 +2601,25 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(int(''.join(filter(str.isdecimal, facade.inner_text()))), 10200)
         context.close()
 
+    def test_hood_cabinet_finish_survives_standalone_hood_reload(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [dict(id=1,type='hood',row='back',start=600,width=600,
+                                      front={'color':'blue','facade':'plastic','profile':'frame'})])
+        page.locator('[data-tab=finish]').click()
+        page.locator('#extractor').select_option('chimney')
+        page.goto(page.url.split('?')[0])
+        page.locator('[data-tab=finish]').click()
+        expect(page.locator('#extractor')).to_have_value('chimney')
+        page.locator('#extractor').select_option('builtIn')
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').click()
+        page.locator('#cabinet-front summary').click()
+        expect(page.locator('#cabinet-color')).to_have_value('blue')
+        expect(page.locator('#cabinet-facade')).to_have_value('plastic')
+        expect(page.locator('#cabinet-profile')).to_have_value('frame')
+
     def test_room_features_save_share_and_block_cabinets(self):
         context = self.browser.new_context()
         context.grant_permissions(['clipboard-read', 'clipboard-write'])

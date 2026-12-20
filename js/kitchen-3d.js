@@ -175,6 +175,7 @@
     return m.width*(height-cut)/1e6;
   }
   const cabinetFinishes = {profile:finishes.profile,color:colors,facade:finishes.facade};
+  const supportsCustomFront = (m,finish) => m.type === 'hood' || solidFrontArea(m,finish) > 0;
   const frontFinish = (m,finish) => ({
     profile:m.front?.profile ?? finish.profile,
     facade:m.front?.facade ?? finish.facade,
@@ -497,7 +498,7 @@
       const item = {id:m.id,type:m.type,row:m.row,start:m.start,width:m.width};
       const front = Object.fromEntries(Object.entries(cabinetFinishes).filter(([k,list]) => own(list,m.front?.[k]))
         .map(([k]) => [k,m.front[k]]));
-      if (Object.keys(front).length && solidFrontArea(m,s.finish)) item.front = front;
+      if (Object.keys(front).length && supportsCustomFront(m,s.finish)) item.front = front;
       if (own(shelfDefaults,m.type)) {
         if (Number.isInteger(m.shelves) && m.shelves >= 0 && m.shelves <= maxShelves(m)) item.shelves = m.shelves;
         if (m.divider === true) item.divider = true;
@@ -984,7 +985,7 @@
     const next = copy(state);
     const m = next.modules.find((item) => item.id === selected);
     Object.assign(m,change);
-    if (!solidFrontArea(m,next.finish)) delete m.front;
+    if (!supportsCustomFront(m,next.finish)) delete m.front;
     if (!validSize(next,m)) {
       renderEditor();
       announce('Для острова нужна высота 888 мм и глубина 600 мм.');
@@ -2065,7 +2066,7 @@
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
         `${moduleName(m,state.finish)} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`+
-        (m.front ? ' · фасад: '+Object.entries(frontFinish(m,state.finish)).map(([k,v]) => cabinetFinishes[k][v][0]).join(', ') : '')+
+        (m.front && solidFrontArea(m,state.finish) ? ' · фасад: '+Object.entries(frontFinish(m,state.finish)).map(([k,v]) => cabinetFinishes[k][v][0]).join(', ') : '')+
         (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) :
           ['wineBase','wineUpper'].includes(m.type) ? ` · мест для бутылок: ${wineColumns(m)*6}` : ''));
       if (!parts.length) return [];
