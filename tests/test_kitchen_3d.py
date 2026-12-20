@@ -196,6 +196,40 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#undo').click()
         self.assertEqual(page.evaluate(stored+'[2].start'),3000)
 
+    def test_plan_measurement_and_utilities_survive_share(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [], layout='line')
+        page.locator('#dismiss-hint').click()
+        page.get_by_text('Коммуникации',exact=True).click()
+        for kind in ['water','drain','gas','socket']:
+            page.locator('#utility-type').select_option(kind)
+            page.locator('#add-utility').click()
+            expect(page.locator(f'#plan [data-utility={kind}]')).to_be_visible()
+        page.locator('[data-utility-wall="0"]').select_option('left')
+        page.locator('[data-utility-start="0"]').fill('925')
+        page.locator('[data-utility-start="0"]').press('Tab')
+        page.locator('#measure-plan').click()
+        for x,y in [(900,900),(1200,1300)]:
+            point = page.locator('#plan').evaluate("""(svg,[x,y]) => {
+                const p = new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());
+                return [p.x,p.y];
+            }""",[x,y])
+            page.mouse.click(*point)
+        expect(page.locator('#measure-result')).to_contain_text('500 мм')
+        expect(page.locator('#plan [data-measurement] line')).to_be_visible()
+        self.save_screenshot(page,'desktop-utilities-measurement.png')
+        page.locator('#cancel-measure').click()
+        page.evaluate('Object.defineProperty(navigator,"clipboard",{value:undefined})')
+        page.locator('[data-action=share]').click()
+        expect(page.locator('#share-url')).to_be_visible()
+        shared = self.guarded_page(context)
+        shared.goto(page.locator('#share-url').input_value())
+        expect(shared.locator('#plan [data-utility]')).to_have_count(4)
+        expect(shared.locator('#plan [data-utility=water] title')).to_contain_text('Левая стена: 925 мм')
+        expect(shared.locator('#plan [data-measurement]')).to_have_count(0)
+
     def test_phone_3d_touch_previews_before_confirming(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         if engine is not self.browser:
@@ -251,7 +285,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio24', url)
+                self.assertIn('?v=studio25', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()

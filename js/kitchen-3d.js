@@ -10,8 +10,14 @@
   const rowNames = {back:'Основная стена', left:'Левая стена', right:'Правая стена', island:'Остров', furniture:'Обеденная зона'};
   const wallNames = {back:rowNames.back,left:rowNames.left,right:rowNames.right,front:'Передняя стена'};
   const featureNames = {window:'Окно',door:'Дверь',column:'Колонна',duct:'Короб',partition:'Перегородка'};
+  const utilityTypes = {water:['Вода','В','#16679a',550],drain:['Слив','С','#357477',300],
+    gas:['Газ','Г','#9b590c',650],socket:['Розетка','Р','#764286',1100]};
   const sideLength = (s,wall) => s.walls?.[wall] ?? s.depth;
   const wallLength = (s,wall) => wall === 'back' || wall === 'front' ? s.width : sideLength(s,wall);
+  const validUtility = (s,u) => u && own(utilityTypes,u.type) && own(wallNames,u.wall) &&
+    Number.isInteger(u.start) && u.start >= 0 && u.start <= wallLength(s,u.wall) &&
+    Number.isInteger(u.height) && u.height >= 0 && u.height <= s.height;
+  const utilityDescription = u => utilityTypes[u.type][0]+' · '+wallNames[u.wall]+': '+u.start+' мм от начала, '+u.height+' мм от пола';
   function automaticFeatures(s) {
     return [
       {type:'window',wall:'left',start:Math.round(sideLength(s,'left')*.6),width:Math.min(1450,Math.round(sideLength(s,'left')*.38)),height:Math.min(1120,s.height-1260),sill:1060,depth:0,automatic:true},
@@ -485,6 +491,11 @@
         Number.isInteger(raw.walls[k]) && raw.walls[k] >= 900 && raw.walls[k] <= s.depth)) return null;
       s.walls = Object.fromEntries(['left','right'].filter(k => raw.walls[k] != null).map(k => [k,raw.walls[k]]));
     }
+    if (Array.isArray(raw.utilities)) {
+      const utilities = raw.utilities.slice(0,24).filter(u => validUtility(s,u))
+        .map(({type,wall,start,height}) => ({type,wall,start,height}));
+      if (utilities.length) s.utilities = utilities;
+    }
     for (const [k,options] of Object.entries({...finishes,color:colors})) {
       const value = raw.finish?.[k];
       s.finish[k] = own(options,value) ? value : k === 'upper-facade' ? 'same' : initial.finish[k];
@@ -564,12 +575,12 @@
   function decodeProject(code) {
     const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
     if (!Array.isArray(value)) return restore(value);
-    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts] = value;
+    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts,utilities] = value;
     const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
     }) : []) : modules;
-    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
+    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,utilities,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
@@ -705,6 +716,7 @@
   let drag = null;
   let placement = null;
   let placementPreview = null;
+  let measuring = null;
   const catalogWidths = new Map();
   let mode = '2d';
   let view;
@@ -903,6 +915,9 @@
     if (next.layout === 'island' && !canIsland(next)) {
       renderEditor();
       announce('Для острова нужно помещение не меньше 2400 × 2700 мм.');
+    } else if (next.utilities?.some(u => !validUtility(next,u))) {
+      renderEditor();
+      announce('Точка коммуникаций выходит за пределы стены. Измените её положение в разделе «Коммуникации».');
     } else if (!validFeatures(next)) {
       renderEditor();
       announce('Проёмы или препятствия выходят за пределы стены либо перекрываются.');
@@ -957,6 +972,7 @@
     $('confirm-placement').hidden = true;
     $('viewport').classList.toggle('placing',!!type);
     if (type) {
+      stopMeasurement();
       stopWall();
       $('placement-name').textContent = moduleName({type},state.finish)+': нажмите на место установки';
       closeEditor(true);
@@ -1135,6 +1151,43 @@
     if (focused?.startsWith('feature-')) $(focused)?.focus({preventScroll:true});
     $('add-feature').disabled = features(state).length >= 12;
   }
+  function renderUtilities() {
+    const utilities = state.utilities ?? [];
+    $('add-utility').disabled = utilities.length >= 24;
+    $('utilities').replaceChildren(...utilities.map((u,index) => {
+      const group = element('fieldset',null,{class:'room-feature'});
+      group.append(element('legend',utilityTypes[u.type][0]+' '+(index+1)));
+      const fields = element('div',null,{class:'fields'});
+      function update(change) {
+        const next = {...u,...change};
+        if (!validUtility(state,next)) {
+          renderUtilities();
+          announce('Проверьте отступ и высоту точки коммуникаций.');
+          return;
+        }
+        commit({...state,utilities:utilities.map((v,i) => i === index ? next : v)});
+      }
+      const wall = element('select',null,{'data-utility-wall':index});
+      options(wall,Object.entries(wallNames),u.wall);
+      wall.onchange = () => update({wall:wall.value,start:Math.min(u.start,wallLength(state,wall.value))});
+      const wallLabel = element('label','Стена');
+      wallLabel.append(wall);
+      fields.append(wallLabel);
+      for (const [key,label,max] of [['start','От начала стены, мм',wallLength(state,u.wall)],['height','От пола, мм',state.height]]) {
+        const input = element('input',null,{type:'number',min:0,max,step:1,value:u[key],['data-utility-'+key]:index});
+        input.onchange = () => update({[key]:input.valueAsNumber});
+        const field = element('label',label);
+        field.append(input);
+        fields.append(field);
+      }
+      group.append(fields,button('Удалить',{'aria-label':'Удалить: '+utilityTypes[u.type][0]+' '+(index+1)},() => {
+        const next = {...state,utilities:utilities.filter((_,i) => i !== index)};
+        if (!next.utilities.length) delete next.utilities;
+        commit(next);
+      }));
+      return group;
+    }));
+  }
   function changeFeature(index,change) {
     const previous = features(state)[index];
     const edited = {...previous,...change,automatic:false};
@@ -1241,6 +1294,7 @@
       $('length-'+wall).max = state.depth;
     }
     renderFeatures();
+    renderUtilities();
     if (!allowed.includes(addWall)) addWall = 'back';
     options($('add-wall'),allowed.map((row) => [row,rowNames[row]]),addWall);
     renderCatalog();
@@ -1738,11 +1792,52 @@
       svg.append(g);
     }
     svg.append(...openings);
+    for (const u of state.utilities ?? []) {
+      const [label,symbol,fill] = utilityTypes[u.type];
+      const [x,y] = {back:[u.start,0],front:[u.start,state.depth],left:[0,u.start],right:[state.width,u.start]}[u.wall];
+      const mark = shape('g',{'data-utility':u.type,'aria-label':label,'pointer-events':'none'});
+      mark.append(shape('title',{},utilityDescription(u)),shape('circle',{cx:x,cy:y,r:65,fill,stroke:'#fff','stroke-width':13}),
+        text(x,y,symbol,{fill:'#fff','font-size':84,'font-weight':700}));
+      svg.append(mark);
+    }
     if (interactive) drawPlacementPreview(svg);
+    if (interactive) drawMeasurement();
   }
   function planPoint(e) {
     const svg = $('plan');
     return new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  }
+  function drawMeasurement() {
+    const svg = $('plan');
+    svg.querySelector('[data-measurement]')?.remove();
+    if (!measuring) return;
+    const [a,b] = measuring;
+    $('measure-result').textContent = !a ? 'Укажите первую точку на плане.' : !b ? 'Укажите вторую точку.' :
+      'Расстояние: '+mm.format(Math.round(Math.hypot(b.x-a.x,b.y-a.y)))+' мм. Нажмите на план для нового замера.';
+    if (!a) return;
+    const mark = shape('g',{'data-measurement':'','pointer-events':'none',fill:'#67499b',stroke:'white','stroke-width':12});
+    if (b) mark.append(shape('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#67499b','stroke-width':20}));
+    for (const p of measuring) mark.append(shape('circle',{cx:p.x,cy:p.y,r:42}));
+    svg.append(mark);
+  }
+  function stopMeasurement() {
+    if (!measuring) return;
+    measuring = null;
+    $('measure-plan').setAttribute('aria-pressed','false');
+    $('measure-guide').hidden = true;
+    $('viewport').classList.remove('measuring');
+    drawMeasurement();
+  }
+  function startMeasurement() {
+    setPlacement();
+    stopWall();
+    closeEditor(true);
+    setView('2d');
+    measuring = [];
+    $('measure-plan').setAttribute('aria-pressed','true');
+    $('measure-guide').hidden = false;
+    $('viewport').classList.add('measuring');
+    drawMeasurement();
   }
   let wallDrag;
   function stopWall() {
@@ -1752,6 +1847,7 @@
     wallDrag = null;
   }
   function startWall() {
+    stopMeasurement();
     setPlacement();
     stopWall();
     if (features(state).length >= 12) return announce('В комнате уже 12 элементов. Сначала удалите один.');
@@ -1844,6 +1940,13 @@
     const svg = $('plan');
     svg.addEventListener('pointerdown',(e) => {
       if (!$('wall-guide').hidden || !e.isPrimary || e.button !== 0 || drag) return;
+      if (measuring) {
+        const p = planPoint(e);
+        const point = {x:Math.round(clamp(p.x,0,state.width)),y:Math.round(clamp(p.y,0,state.depth))};
+        measuring = measuring.length === 1 ? [...measuring,point] : [point];
+        drawMeasurement();
+        return;
+      }
       if (placement) {
         const p = planPoint(e);
         placeAt(p.x,p.y);
@@ -2035,7 +2138,7 @@
     };
   }
   function setView(next, message, focus = false) {
-    if (next === '3d') stopWall();
+    if (next === '3d') {stopWall();stopMeasurement();}
     mode = next;
     $('studio').classList.toggle('is-3d',next === '3d');
     $('fullscreen').hidden = !document.fullscreenEnabled || (next !== '3d' && document.fullscreenElement !== $('studio'));
@@ -2204,7 +2307,8 @@
     }
     const total = ref?.unchanged ? 'Цена образца: '+ref.price : 'Ориентир: '+money.format(price(corners).total);
     const room = layouts[state.layout]+', '+state.width+' × '+state.depth+' × '+state.height+' мм';
-    const lines = [room,...origin,...wallSpecs,...features(state).map(featureDescription),...fit,...modules,total];
+    const lines = [room,...origin,...wallSpecs,...features(state).map(featureDescription),
+      ...(state.utilities ?? []).map(utilityDescription),...fit,...modules,total];
     if (!forLead) return lines.join('\n');
     const overview = [room, ...origin.filter(line => !line.startsWith('Сравнение по модулям:')),
       'Модулей: '+(state.modules.length+corners.length),total].join('\n');
@@ -2261,6 +2365,7 @@
     else if (project.legacyIslandTop) data.push(true);
     const fronts = Object.fromEntries(modules.filter(m => m.front).map(m => [m.id,m.front]));
     if (Object.keys(fronts).length) data[10] = fronts;
+    if (project.utilities?.length) data[11] = project.utilities;
     return shareCode(data);
   }
   function projectURL() {
@@ -2471,6 +2576,7 @@
   }
   function render() {
     stopWall();
+    stopMeasurement();
     if (placementPreview) setPlacement(placement);
     $('clearance-warning').hidden = !tapConflict();
     renderChecks();
@@ -2615,6 +2721,18 @@
   }
   function init() {
     installGuide();
+    options($('utility-type'),Object.entries(utilityTypes).map(([id,[label]]) => [id,label]),'water');
+    $('add-utility').onclick = () => {
+      const type = $('utility-type').value;
+      const utilities = state.utilities ?? [];
+      if (utilities.length >= 24) return;
+      const wall = 'back';
+      const start = Math.min(state.width,300+utilities.length*150);
+      commit({...state,utilities:[...utilities,{type,wall,start,height:utilityTypes[type][3]}]});
+    };
+    $('measure-plan').onclick = () => measuring ? stopMeasurement() : startMeasurement();
+    $('cancel-measure').onclick = stopMeasurement;
+    document.addEventListener('keydown',e => {if (e.key === 'Escape') stopMeasurement();});
     $('quick-front').onclick = () => {
       setTab('modules',true);
       $('cabinet-front').open = true;

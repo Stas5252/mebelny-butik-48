@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio24">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio25">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio24"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio25"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio24">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio25">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -81,6 +81,7 @@
             <button id="view2d" type="button" aria-pressed="true" title="План 2D">2D</button>
             <button id="view3d" type="button" aria-pressed="false" title="Загружаем 3D" disabled>3D</button>
             <button id="dimensions" type="button" data-icon="ruler" aria-pressed="true" aria-label="Размеры в миллиметрах" title="Размеры в 3D, мм" hidden><span>Размеры</span></button>
+            <button id="measure-plan" type="button" data-icon="ruler" aria-pressed="false" aria-label="Измерить между точками на плане" title="Измерить между точками на плане"><span>Рулетка</span></button>
             <button id="fullscreen" type="button" data-icon="screen" title="На весь экран" aria-label="На весь экран" aria-pressed="false" hidden></button>
             <button type="button" data-guide title="О конструкторе" aria-label="О конструкторе" aria-haspopup="dialog">?</button>
           </div>
@@ -97,6 +98,7 @@
             <svg id="measures" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
           </div>
           <div id="placement" hidden><span id="placement-name" role="status"></span><button type="button" id="confirm-placement" hidden>Установить</button><button type="button" id="cancel-placement">Отмена</button></div>
+          <div id="measure-guide" hidden><span id="measure-result" role="status"></span><button type="button" id="cancel-measure">Готово</button></div>
           <div id="zoom" role="group" aria-label="Масштаб кухни">
             <button type="button" data-zoom="in" aria-label="Приблизить кухню">+</button>
             <button type="button" data-zoom="out" aria-label="Отдалить кухню">−</button>
@@ -214,10 +216,19 @@
             </div>
             <div id="room-features"></div>
           </details>
+          <details class="room-details">
+            <summary>Коммуникации</summary>
+            <p class="note">Отметьте точки на плане. Перед монтажом уточните расположение на замере.</p>
+            <div class="fields">
+              <label>Точка<select id="utility-type"></select></label>
+              <button type="button" id="add-utility">Добавить точку</button>
+            </div>
+            <div id="utilities"></div>
+          </details>
           <button type="button" id="next-modules" class="primary wide">Выбрать модули →</button>
         </section>
         <section id="modules" class="panel" aria-labelledby="modules-title" hidden>
-          <h2 id="modules-title">Каталог модулей</h2>
+          <h2 id="modules-title">Модули кухни</h2>
           <div id="selected" class="selected" hidden>
             <h3 id="selected-name"></h3>
             <div class="fields">
@@ -274,6 +285,8 @@
               <button type="button" id="reset-storage" class="wide" hidden>Вернуть стандартное наполнение</button>
             </details>
           </div>
+          <section id="module-catalog" aria-labelledby="catalog-title">
+          <h3 id="catalog-title">Каталог</h3>
           <div class="fields">
             <label>Куда поставить<select id="add-wall"></select></label>
             <label>Категория<select id="category"><option value="lower">Нижние</option><option value="upper">Навесные</option><option value="tall">Высокие</option><option value="furniture">Мебель</option><option value="shelves">Полки</option><option value="equipment">Техника</option><option value="all">Все</option></select></label>
@@ -284,8 +297,11 @@
           </div>
           <p class="note catalog-drag-help">Карточку можно перетащить на сцену.</p>
           <div id="catalog" class="catalog"></div>
-          <h3>В проекте</h3>
+          </section>
+          <section aria-labelledby="module-list-title">
+          <h3 id="module-list-title">В проекте</h3>
           <div class="module-list" id="module-list"></div>
+          </section>
         </section>
         <section id="finish" class="panel" aria-labelledby="finish-title" hidden>
           <h2 id="finish-title">Подберите отделку</h2>
