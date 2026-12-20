@@ -911,6 +911,7 @@
   let drag = null;
   let placement = null;
   let placementPreview = null;
+  let placementChosen = false;
   let measuring = null;
   const catalogWidths = new Map();
   let mode = '2d';
@@ -1281,6 +1282,7 @@
   function setPlacement(type = null, dragging = false) {
     placement = type;
     placementPreview = null;
+    placementChosen = false;
     drawPlacementPreview($('plan'));
     $('placement').hidden = !type || dragging;
     $('confirm-placement').hidden = true;
@@ -1292,8 +1294,10 @@
       closeEditor(true);
     }
   }
-  function placeAt(x,z,drop = false) {
-    if (!placement) return false;
+  function placeAt(x,z,action = 'hover') {
+    if (!placement || (placementChosen && action === 'hover')) return false;
+    const drop = action === 'drop';
+    placementChosen = action === 'choose';
     const type = placement;
     const point = nearbyRow(state,{type},x,z);
     if (drop && point) {
@@ -1322,7 +1326,7 @@
         $('placement-name').textContent = reason;
         if (drop) announce(reason);
       }
-      $('confirm-placement').hidden = !!reason || state.modules.length >= 48;
+      $('confirm-placement').hidden = !placementChosen || !!reason || state.modules.length >= 48;
       drawPlacementPreview($('plan'));
       return true;
     }
@@ -1334,7 +1338,7 @@
         break;
       }
     }
-    $('confirm-placement').hidden = !placementPreview;
+    $('confirm-placement').hidden = !placementChosen || !placementPreview;
     $('placement-name').textContent = placementPreview ?
       `${rowNames[point.row]} · ${placementPreview.width} мм · от начала ряда ${placementPreview.start-rows(state)[point.row].start} мм` :
       state.modules.length >= 48 ? 'В проекте уже 48 модулей.' :
@@ -2470,7 +2474,7 @@
       }
       if (placement) {
         const p = planPoint(e);
-        placeAt(p.x,p.y);
+        placeAt(p.x,p.y,'choose');
         return;
       }
       const target = display.review ? null : e.target.closest('[data-module]');
@@ -3484,10 +3488,10 @@
     $('viewport').ondrop = e => {
       if (!placement || e.dataTransfer.getData('application/x-mb48-cabinet') !== placement) return;
       e.preventDefault();
-      if (mode === '3d') view?.placeAtPointer(e,true);
+      if (mode === '3d') view?.placeAtPointer(e,'drop');
       else {
         const p = planPoint(e);
-        placeAt(p.x,p.y,true);
+        placeAt(p.x,p.y,'drop');
       }
     };
     document.addEventListener('keydown',e => {if (e.key === 'Escape' && placement) setPlacement();});

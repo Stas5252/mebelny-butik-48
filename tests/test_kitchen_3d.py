@@ -100,6 +100,27 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#plan [data-module="1"]')).to_be_visible()
         self.assertEqual(page.evaluate(stored+'[0].pose'), {**pose, 'angle':90})
 
+    def test_clicked_module_position_survives_mouse_hover_until_install(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [])
+        page.locator('#view2d').click()
+        page.locator('[data-tab=modules]').click()
+        page.locator('#search').fill('ПММ')
+        page.locator('#place-manually').check()
+        page.locator('[data-add=dishwasher]').click()
+        points = page.locator('#plan').evaluate("""svg => [1250,2400].map(x => {
+            const p = new DOMPoint(x,1500).matrixTransform(svg.getScreenCTM());
+            return [p.x,p.y];
+        })""")
+        page.mouse.click(*points[0])
+        expect(page.locator('#placement-name')).to_contain_text('X 1250')
+        page.mouse.move(*points[1])
+        page.locator('#confirm-placement').click()
+        project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertAlmostEqual(project['modules'][0]['pose']['x'],1250,delta=5)
+
     def test_free_bases_snap_and_block_overlap_but_allow_upper_above(self):
         context = self.browser.new_context(viewport={'width':1440,'height':960})
         self.addCleanup(context.close)

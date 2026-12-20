@@ -74,13 +74,13 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     return nearest?.axis ? nearest : null;
   }
-  function placeAtPointer(event,drop = false) {
+  function placeAtPointer(event,action) {
     const height = edit.placing?.();
     if (!height) return;
     const line = pointerRay(event);
     const hit = pick(event);
     const point = hit?.point || line.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-height),new T.Vector3());
-    if (point) edit.place(point.x*1000,point.z*1000,drop);
+    if (point) edit.place(point.x*1000,point.z*1000,action);
   }
   host.closest('.studio').addEventListener('pointerdown',(event) => {
     if (event.isPrimary || event.pointerType !== 'touch') return;
@@ -142,7 +142,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   for (const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,(event) => {
     if (placementTap?.id === event.pointerId) {
       placementTap = null;
-      if (name === 'pointerup') placeAtPointer(event);
+      if (name === 'pointerup') placeAtPointer(event,'choose');
       return;
     }
     if (emptyTap?.id === event.pointerId) {
