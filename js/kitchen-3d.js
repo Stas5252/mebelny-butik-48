@@ -177,6 +177,14 @@
     module.type === 'cornerUpper' ? 600 : category(module) === 'upper' ? 340 : baseDepth;
   const standardHeight = m => m.type === 'freeFridge' ? 2000 : ({lower:worktopHeight,upper:720,tall:2176,furniture:750})[category(m)];
   const moduleDepth = m => m.depth ?? standardDepth(m);
+  // A cabinet turned sideways stores its footprint: width runs along the wall, depth is the cabinet's own width.
+  const sideways = m => m.turn === 90 || m.turn === 270;
+  const real = m => sideways(m) ? {...m,width:moduleDepth(m),depth:m.width,turn:undefined} : m;
+  const canTurn = m => ['lower','tall'].includes(category(m)) && m.row !== 'island';
+  const quarterTurn = m => {
+    const turn = ((m.turn || 0)+90)%360, depth = m.width;
+    return {width:moduleDepth(m),depth:turn%180 || depth !== standardDepth(m) ? depth : undefined,turn:turn || undefined};
+  };
   const moduleHeight = m => m.height ?? standardHeight(m);
   // Kitchen parameters: the depth chosen for new cabinets, where the type allows a custom depth.
   const newDepth = (finish,type,row) => {
@@ -186,7 +194,7 @@
   const lockedMessage = 'Модуль закреплён. Нажмите «Открепить», чтобы двигать или удалить его.';
   const shelfDefaults = {base:1,cabinet:2,shelves:2,tall:5,openBase:1,openTall:5,glassUpper:2,glassTall:5,glassBase:1};
   const openTypes = new Set(['shelves','openBase','openTall','wineBase','wineUpper']);
-  const wineColumns = m => Math.floor((m.width-18)/108);
+  const wineColumns = m => Math.floor((real(m).width-18)/108);
   // Height taken from a floor cabinet by the plinth and, for base cabinets, the worktop.
   const trim = (kind,finish) => kind === 'lower' || kind === 'tall' ?
     (+finish?.plinthHeight || 100)+3+(kind === 'lower' ? +finish?.topThickness || 38 : 0) : 0;
@@ -196,7 +204,7 @@
         ['drying','bar','radius','wine'].includes(m.type) || standalone(m,finish)) return 0;
     const height = moduleHeight(m)-trim(kind,finish);
     const cut = {oven:619,ovenOnly:619,ovenTower:610,duoTower:1000,niche:633,microwave:404,appliance:404}[m.type] || 0;
-    return m.width*(height-cut)/1e6;
+    return real(m).width*(height-cut)/1e6;
   }
   const cabinetFinishes = {profile:finishes.profile,color:colors,facade:finishes.facade};
   const supportsCustomFront = (m,finish) => m.type === 'hood' || solidFrontArea(m,finish) > 0;
@@ -215,14 +223,15 @@
     if (!own(shelfDefaults,m.type)) return '';
     const n = shelfCount(m), columns = m.divider ? 2 : 1;
     const t = board(state.finish);
-    const w = Math.floor((m.width-2*t-(columns-1)*t)/columns);
+    const w = Math.floor((real(m).width-2*t-(columns-1)*t)/columns);
     const h = Math.floor((innerHeight(m)-n*t)/(n+1));
     return `Полок по высоте: ${n}${m.divider ? ', с перегородкой' : ''} · ячеек: ${(n+1)*columns} · проём ${w} × ${h} мм`;
   }
   function storagePrice(m) {
     if (!own(shelfDefaults,m.type)) return 0;
-    const area = (shelfCount(m)-standardShelves(m))*(m.width-2*board(state.finish))+(m.divider ? innerHeight(m) : 0);
-    return Math.round(area*moduleDepth(m)*.0024);
+    const r = real(m);
+    const area = (shelfCount(m)-standardShelves(m))*(r.width-2*board(state.finish))+(m.divider ? innerHeight(m) : 0);
+    return Math.round(area*moduleDepth(r)*.0024);
   }
   function sizeLimits(s,m) {
     const custom = customTypes.has(m.type);
@@ -253,8 +262,8 @@
     return angle === 0 ? {width:length,depth:undefined,angle:undefined,length:undefined} :
       angle === 90 ? {width:750,depth:length,angle:undefined,length:undefined} : {...footprint(length,angle),angle,length};
   };
-  const shownWidth = m => m.type === 'table' ? tableLength(m) : m.width;
-  const shownDepth = m => m.angle ? 750 : moduleDepth(m);
+  const shownWidth = m => m.type === 'table' ? tableLength(m) : real(m).width;
+  const shownDepth = m => m.angle ? 750 : moduleDepth(real(m));
   const turned = m => m.type === 'table' && !m.angle && m.width === 750 && catalog.table[2].includes(m.depth);
   function validSize(s,m) {
     if (m.angle != null) {
@@ -264,6 +273,10 @@
       return m.width === size.width && m.depth === size.depth;
     }
     if (turned(m)) return true;
+    if (m.turn != null) {
+      if (![90,180,270].includes(m.turn) || !canTurn(m)) return false;
+      m = real(m);
+    }
     if (!customTypes.has(m.type) && !catalog[m.type][2].includes(m.width)) return false;
     const values = {width:m.width,height:moduleHeight(m),depth:moduleDepth(m)};
     return Object.entries(sizeLimits(s,m)).every(([k,[min,max]]) =>
@@ -558,6 +571,7 @@
       }
       if (m.locked === true) item.locked = true;
       if (m.angle != null) Object.assign(item,{angle:m.angle,length:m.length});
+      if (m.turn != null) item.turn = m.turn;
       if (moduleHeight(m) !== standardHeight(m)) item.height = m.height;
       if (moduleDepth(m) !== standardDepth(m)) item.depth = m.depth;
       if (m.row === 'furniture' && category(m) === 'furniture' && Number.isFinite(m.start)) furniture.push(item);
@@ -619,7 +633,7 @@
   function decodeProject(code) {
     const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
     if (!Array.isArray(value)) return restore(value);
-    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts,utilities,locked,turns] = value;
+    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts,utilities,locked,turns,quarters] = value;
     const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
@@ -630,7 +644,7 @@
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
     }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth,shelves,divider]) =>
       ({id,type,row,start,width,height,depth,shelves,divider:divider === 1,front:fronts?.[id],locked:Array.isArray(locked) && locked.includes(id),
-       angle:turns?.[id]?.[0] ?? undefined,length:turns?.[id]?.[1] ?? undefined}))});
+       angle:turns?.[id]?.[0] ?? undefined,length:turns?.[id]?.[1] ?? undefined,turn:quarters?.[id] ?? undefined}))});
   }
   const projectCodeLimit = 10000;
   const recentKey = key+'-recent';
@@ -1114,14 +1128,14 @@
     const m = current();
     if (!m) return;
     const widths = catalog[m.type][2];
-    const now = m.type === 'table' ? tableLength(m) : m.width;
+    const now = shownWidth(m);
     const width = step < 0 ? widths.filter(n => n < now).at(-1) : widths.find(n => n > now);
-    if (width) edit(m.type === 'table' ? turnedTo(width,tableAngle(m)) : {width});
+    if (width) edit(m.type === 'table' ? turnedTo(width,tableAngle(m)) : sideways(m) ? {depth:width} : {width});
   }
   function swap(type) {
     const m = current();
     if (!m || !own(catalog,type) || type === m.type) return;
-    const replacement = {...m,type,shelves:undefined,divider:undefined,angle:undefined,length:undefined};
+    const replacement = {...real(m),type,shelves:undefined,divider:undefined,angle:undefined,length:undefined,turn:undefined};
     const widths = [...new Set([m.width,...catalog[type][2]])].sort((a,b) => Math.abs(a-m.width)-Math.abs(b-m.width));
     const choices = widths.flatMap(width => {
       const n = {...replacement,width};
@@ -1323,9 +1337,9 @@
   }
   function renderSizes(m) {
     const row = rows(state)[m.row];
-    const limits = sizeLimits(state,m);
-    const values = {width:m.width,height:moduleHeight(m),depth:moduleDepth(m),start:m.start-row.start};
-    limits.start = m.type === 'cornerUpper' ? [values.start,values.start] : [0,row.end-row.start-limits.width[0]];
+    const r = real(m), limits = sizeLimits(state,r);
+    const values = {width:r.width,height:moduleHeight(m),depth:moduleDepth(r),start:m.start-row.start};
+    limits.start = m.type === 'cornerUpper' ? [values.start,values.start] : [0,row.end-row.start-limits[sideways(m) ? 'depth' : 'width'][0]];
     for (const [key,[min,max]] of Object.entries(limits)) {
       const input = $('exact-'+key);
       input.min = min;
@@ -1354,11 +1368,11 @@
     }
     // Judge the new size against the shelf count the editor shows, not a stored count above capacity.
     if (m.shelves != null) m.shelves = shelfCount(m);
-    m.width = $('exact-width').valueAsNumber;
+    const width = $('exact-width').valueAsNumber, depth = $('exact-depth').valueAsNumber;
+    [m.width,m.depth] = sideways(m) ? [depth,width] : [width,depth];
     m.height = $('exact-height').valueAsNumber;
-    m.depth = $('exact-depth').valueAsNumber;
     if (m.height === standardHeight(m)) delete m.height;
-    if (m.depth === standardDepth(m)) delete m.depth;
+    if (!sideways(m) && m.depth === standardDepth(m)) delete m.depth;
     if (m.shelves > maxShelves(m)) {
       $('size-error').textContent = `Для такой высоты оставьте не более ${maxShelves(m)} полок в разделе «Наполнение».`;
       return;
@@ -1391,9 +1405,9 @@
     if (m) {
       const item = catalog[m.type];
       $('quick-name').textContent = moduleName(m,state.finish)+' · '+shownWidth(m)+' мм';
-      $('quick-dimensions').textContent = `${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм`;
-      $('quick-less').disabled = m.width === item[2][0];
-      $('quick-more').disabled = m.width === item[2].at(-1);
+      $('quick-dimensions').textContent = `${real(m).width} × ${moduleHeight(m)} × ${moduleDepth(real(m))} мм`;
+      $('quick-less').disabled = shownWidth(m) <= item[2][0];
+      $('quick-more').disabled = shownWidth(m) >= item[2].at(-1);
       options($('quick-type'),Object.entries(catalog).filter(([,entry]) => entry[1] === item[1]).map(([id]) => [id,moduleName({type:id},state.finish)]),m.type);
       $('selected-name').textContent = moduleName(m,state.finish)+' · '+(m.start-rows(state)[m.row].start)+' мм от начала ряда';
       $('cabinet-front').hidden = !solidFrontArea(m,state.finish);
@@ -1404,12 +1418,11 @@
         for (const b of $('cabinet-swatches').children) b.setAttribute('aria-pressed',String(b.dataset.cabinetColor === finish.color));
         $('cabinet-reset').hidden = !m.front;
       }
-      $('turn-module').hidden = m.type !== 'table';
       $('lock-module').textContent = m.locked ? 'Открепить' : 'Закрепить';
       $('lock-module').setAttribute('aria-pressed',String(!!m.locked));
       const table = m.type === 'table';
-      const widths = table ? item[2] : [...new Set([...item[2],m.width])].sort((a,b) => a-b);
-      options($('module-width'),widths.map((n) => [n,n+' мм']),table ? tableLength(m) : m.width);
+      const widths = table ? item[2] : [...new Set([...item[2],shownWidth(m)])].sort((a,b) => a-b);
+      options($('module-width'),widths.map((n) => [n,n+' мм']),shownWidth(m));
       $('angle-field').hidden = !table;
       if (table) $('module-angle').value = tableAngle(m);
       renderSizes(m);
@@ -1428,8 +1441,7 @@
       const moduleRows = category(m) === 'furniture' ? ['furniture'] : m.type === 'cornerUpper' ? ['back'] :
         allowed.filter(r => r !== 'island' || category(m) === 'lower');
       options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
-      $('turn-module').hidden = m.type !== 'table' && moduleRows.length < 2;
-      $('turn-module').textContent = m.type === 'table' ? 'Повернуть на 90°' : 'Повернуть к следующей стене';
+      $('turn-module').hidden = m.type !== 'table' && !canTurn(m);
       const partners = state.modules.filter(n => n.id !== m.id && n.row === m.row && category(n) === category(m) &&
         n.type !== 'cornerUpper' && m.type !== 'cornerUpper');
       $('swap-controls').hidden = !partners.length;
@@ -1686,7 +1698,7 @@
       const low = kind === 'upper' ? 1455 : kind === 'furniture' ? 0 : trim('tall',s.finish);
       const high = (kind === 'upper' ? low : 0)+moduleHeight(m);
       bodies.push({...box(s,m,moduleDepth(m)),id:m.id,name,low,high});
-      if (kind === 'furniture' || standalone(m,s.finish)) continue;
+      if (kind === 'furniture' || standalone(m,s.finish) || m.turn) continue;
       const frame = frontFrame(s,m);
       const drawer = sliding.has(m.type);
       const split = hinged.has(m.type) && w >= 600 && !['cornerUpper','niche'].includes(m.type);
@@ -1883,6 +1895,11 @@
         g.append(rect(b.x,b.z,b.w,b.d,{fill:'transparent'}));
         g.append(rect(cx-m.length/2+8,cz-367,m.length-16,734,{...border,fill,transform:`rotate(${-m.angle} ${cx} ${cz})`}));
       } else g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{...border,fill}));
+      if (m.turn) {
+        const a = ({left:90,right:270}[m.row] || 0)+m.turn, fx = Math.round(Math.sin(a*Math.PI/180)), fz = Math.round(Math.cos(a*Math.PI/180));
+        g.append(fx ? rect(fx > 0 ? b.x+b.w-48 : b.x+16,b.z+40,32,b.d-80,{fill:'#8c5520','data-front':'','pointer-events':'none'}) :
+          rect(b.x+40,fz > 0 ? b.z+b.d-48 : b.z+16,b.w-80,32,{fill:'#8c5520','data-front':'','pointer-events':'none'}));
+      }
       if (band < depth) {
         const actual = box(state,m,depth);
         g.append(rect(actual.x+8,actual.z+8,actual.w-16,actual.d-16,{...border,fill:'none','pointer-events':'none'}));
@@ -2335,8 +2352,8 @@
     },0);
   }
   const modulePrice = m => m.type === 'table' ? Math.round(catalog.table[4]*tableLength(m)/600) :
-    Math.round(catalog[m.type][4]*m.width/600*
-    (moduleHeight(m)/standardHeight(m))*(moduleDepth(m)/standardDepth(m)))+storagePrice(m);
+    Math.round(catalog[m.type][4]*real(m).width/600*
+    (moduleHeight(m)/standardHeight(m))*(moduleDepth(real(m))/standardDepth(m)))+storagePrice(m);
   function price(corners,finish = state.finish) {
     const p = {modules:0,facades:0,profile:0,worktop:0,handles:0,plinth:0};
     const top = islandTop(state);
@@ -2351,8 +2368,8 @@
       p.modules += catalog.base[4];
       addFinishes(cornerSize/1000,'lower');
     }
-    for (const m of state.modules) {
-      const width = m.width/1000;
+    for (const placed of state.modules) {
+      const m = real(placed), width = m.width/1000;
       if (standalone(m,finish)) continue;
       p.modules += modulePrice(m);
       p.profile += Math.round(solidFrontArea(m,finish)*finishes.profile[frontFinish(m,finish).profile][1]);
@@ -2467,7 +2484,7 @@
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
         `${moduleName(m,state.finish)} ${shownWidth(m)} × ${moduleHeight(m)} × ${shownDepth(m)} мм (позиция ${m.start} мм)`+
-        (m.angle ? ` · повёрнут на ${m.angle}°` : '')+
+        (m.angle || m.turn ? ` · повёрнут на ${m.angle || m.turn}°` : '')+
         (m.front && solidFrontArea(m,state.finish) ? ' · фасад: '+Object.entries(frontFinish(m,state.finish)).map(([k,v]) => cabinetFinishes[k][v][0]).join(', ') : '')+
         (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) :
           ['wineBase','wineUpper'].includes(m.type) ? ` · мест для бутылок: ${wineColumns(m)*6}` : ''));
@@ -2552,6 +2569,8 @@
     if (locked.length) data[12] = locked;
     const turns = Object.fromEntries(modules.filter(m => m.angle).map(m => [m.id,[m.angle,m.length]]));
     if (Object.keys(turns).length) data[13] = turns;
+    const quarters = Object.fromEntries(modules.filter(m => m.turn).map(m => [m.id,m.turn]));
+    if (Object.keys(quarters).length) data[14] = quarters;
     return shareCode(data);
   }
   function projectURL() {
@@ -2648,7 +2667,7 @@
       const corners = cornerUnits(state), ref = sampleReference();
       const list = Object.keys(rows(state)).flatMap(row => state.modules.filter(m => m.row === row).sort((a,b) => a.start-b.start));
       const lines = [['№','Ряд','Модуль','Ширина, мм','Высота, мм','Глубина, мм','Позиция, мм','Ориентир, ₽'],
-        ...list.map((m,i) => [i+1,rowNames[m.row],moduleName(m,state.finish)+(m.angle ? `, повёрнут на ${m.angle}°` : ''),shownWidth(m),moduleHeight(m),shownDepth(m),
+        ...list.map((m,i) => [i+1,rowNames[m.row],moduleName(m,state.finish)+(m.angle || m.turn ? `, повёрнут на ${m.angle || m.turn}°` : ''),shownWidth(m),moduleHeight(m),shownDepth(m),
           m.start-rows(state)[m.row].start,ref?.unchanged || standalone(m,state.finish) ? '' : modulePrice(m)]),
         ...(corners.length ? [['',cornerName,corners.length+' шт.',600,'',600,'','']] : []),
         [],
@@ -3019,7 +3038,7 @@
       const m = placementPreview;
       if (!m) return;
       setPlacement();
-      add(m.type,null,{row:m.row,along:m.start+m.width/2},m.width);
+      add(m.type,null,{row:m.row,along:m.start+m.width/2},shownWidth(m));
     };
     $('place-manually').onchange = e => {if (!e.target.checked) setPlacement();};
     $('viewport').ondragover = e => {
@@ -3102,7 +3121,7 @@
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
     $('module-width').addEventListener('change',(e) => {
       const m = current(), width = Number(e.target.value);
-      edit(m?.type === 'table' ? turnedTo(width,tableAngle(m)) : {width});
+      edit(m?.type === 'table' ? turnedTo(width,tableAngle(m)) : m && sideways(m) ? {depth:width} : {width});
     });
     $('shelf-count').onchange = e => edit({shelves:Number(e.target.value)});
     $('divider').onchange = e => edit({divider:e.target.value === '2' || undefined});
@@ -3123,8 +3142,7 @@
       if (!m) return;
       if (m.locked) return announce(lockedMessage);
       if (m.type === 'table') return edit(turnedTo(tableLength(m),tableAngle(m)+90));
-      const walls = ['back','left','island','right'].filter(r => [...$('module-wall').options].some(o => o.value === r));
-      if (walls.length > 1) edit({row:walls[(walls.indexOf(m.row)+1)%walls.length]});
+      if (canTurn(m)) edit(quarterTurn(m));
     });
     $('module-angle').addEventListener('change',(e) => {
       const m = current(), angle = e.target.valueAsNumber;

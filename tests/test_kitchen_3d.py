@@ -114,6 +114,48 @@ class KitchenPlannerTests(unittest.TestCase):
         page.wait_for_timeout(500)
         self.assertEqual(errors,[])
 
+    def test_cabinet_turns_in_place_keeps_price_and_survives_share_link(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=0,width=600),
+            dict(id=2,type='base',row='back',start=1200,width=800),
+            dict(id=3,type='cabinet',row='back',start=0,width=600)
+        ])
+        cabinet = "JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules.find(m=>m.id===2)"
+        before = page.locator('#top-total').inner_text()
+        page.locator('#dismiss-hint').click()
+        page.locator('#plan [data-module="3"]').click()
+        expect(page.locator('#turn-module')).to_be_hidden()
+        page.locator('#plan [data-module="2"]').click()
+        page.locator('#turn-module').click()
+        page.wait_for_function(cabinet+'.turn===90')
+        turned = page.evaluate(cabinet)
+        self.assertEqual((turned['width'],turned['depth'],turned['start']),(600,800,1200))
+        self.assertEqual(page.locator('#top-total').inner_text(),before)
+        self.assertEqual(page.locator('#module-width').input_value(),'800')
+        self.assertEqual(page.locator('#plan [data-module="2"] [data-front]').count(),1)
+        page.locator('#share').click()
+        expect(page.locator('#share-url')).to_be_visible()
+        other = self.guarded_page(context)
+        other.goto(page.locator('#share-url').input_value())
+        other.wait_for_function(cabinet+'?.turn===90')
+        other.close()
+        errors = []
+        page.on('pageerror',errors.append)
+        page.locator('#view3d').click()
+        page.wait_for_function("document.querySelector('#view3d').getAttribute('aria-pressed')==='true'")
+        page.wait_for_timeout(500)
+        self.assertEqual(errors,[])
+        page.locator('#view2d').click()
+        for turn in (180,270):
+            page.locator('#turn-module').click()
+            page.wait_for_function(cabinet+'.turn==='+str(turn))
+        page.locator('#turn-module').click()
+        page.wait_for_function('!'+cabinet+'.turn')
+        self.assertEqual(page.evaluate(cabinet),dict(id=2,type='base',row='back',start=1200,width=800))
+
     def test_free_table_angle_floating_bases_board_and_light_rail(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         self.addCleanup(context.close)
@@ -635,7 +677,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio44', url)
+                self.assertIn('?v=studio45', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()

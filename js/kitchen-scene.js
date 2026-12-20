@@ -788,7 +788,9 @@ window.createKitchenScene = function (host, onLost, edit) {
       top(x,z,size,size);
     }
     for (const m of parts) {
-      const {row,width:w,depth,kind,type,x,z} = m;
+      const {row,kind,type,x,z} = m;
+      const sideways = m.turn === 90 || m.turn === 270;
+      const w = sideways ? m.depth : m.width, depth = sideways ? m.width : m.depth;
       // The nominal depth includes the front and worktop lip.
       const inset = row !== 'island' && (kind === 'lower' || kind === 'tall') ? .022 : 0;
       const d = depth-inset;
@@ -797,12 +799,12 @@ window.createKitchenScene = function (host, onLost, edit) {
       const y=furniture ? 0 : upper ? 1.455 : toe;
       const h=m.height-(upper ? 0 : y)-(kind === 'lower' ? thick : 0);
       const side = row === 'left' || row === 'right';
-      const halfX = (side ? depth : w)/2, halfZ = (side ? w : depth)/2;
+      const halfX = (side ? m.depth : m.width)/2, halfZ = (side ? m.width : m.depth)/2;
       hits.push({id:m.id,axis:new T.Vector3(side ? 0 : 1,0,side ? 1 : 0),
         bounds:new T.Box3(new T.Vector3(x-halfX,y,z-halfZ),new T.Vector3(x+halfX,y+h+.045,z+halfZ))});
       const cabinet = new T.Group();
       cabinet.position.set(x,0,z);
-      cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : row==='island' ? Math.PI : 0;
+      cabinet.rotation.y=(row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : row==='island' ? Math.PI : 0)+(m.turn || 0)*Math.PI/180;
       cabinet.translateZ(-inset/2);
       room.add(cabinet);
       const front = m.front ?? {color:upper ? palette.upperColor : s.finish.color,tint:upper ? palette.upper : palette.front};
@@ -953,7 +955,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       box(cabinet,-w/2+board/2,y+h/2,0,board,h,d,shell);
       if (type !== 'radius') box(cabinet,w/2-board/2,y+h/2,0,board,h,d,shell);
       if (!upper && type !== 'bar' && !floating) box(cabinet,0,toe/2+.0035,-.038,w-.008,toe-.001,d-.096,plinth);
-      if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,shell);
+      if (row === 'island' || m.turn) box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,shell);
       if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-thick/2,.011,w,d+.022);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         if (material !== face || m.profile === 'plain') {
