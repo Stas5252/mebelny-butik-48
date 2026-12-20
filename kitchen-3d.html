@@ -85,8 +85,12 @@
             <button id="fullscreen" type="button" data-icon="screen" title="На весь экран" aria-label="На весь экран" aria-pressed="false" hidden></button>
             <button type="button" data-guide title="О конструкторе" aria-label="О конструкторе" aria-haspopup="dialog">?</button>
           </div>
-          <div class="segmented view-tools" role="group" aria-label="Отображение 3D">
-            <details class="menu" id="menu-view"><summary data-icon="eye" title="Вид" aria-label="Вид"></summary><div class="menu-list">
+          <div class="segmented view-tools" role="group" aria-label="Отображение проекта">
+            <details class="menu" id="menu-view"><summary data-icon="eye" title="Вид" aria-label="Вид"><span>Вид</span></summary><div class="menu-list">
+              <label><input type="checkbox" data-display="conflicts" aria-describedby="conflict-hint"> Подсветить конфликты</label>
+              <small id="conflict-hint"></small>
+              <button type="button" data-openings>Проверить открывание</button>
+              <hr>
               <label><input type="checkbox" data-display="contour" value="solid"> Контуры</label>
               <label><input type="checkbox" data-display="contour" value="ghost"> Прозрачные контуры</label>
               <label><input type="checkbox" data-display="numbers"> Номера объектов</label>
@@ -98,7 +102,7 @@
               <label><input type="checkbox" data-display="shadows" checked> Тени</label>
               <label><input type="checkbox" data-display="review"> Режим просмотра</label>
             </div></details>
-            <details class="menu" id="menu-projection"><summary data-icon="projection" title="Проекции" aria-label="Проекции"></summary><div class="menu-list">
+            <details class="menu" id="menu-projection"><summary data-icon="projection" title="Проекции" aria-label="Проекции"><span>Проекции</span></summary><div class="menu-list">
               <button type="button" data-camera="studio" aria-pressed="true">3D режим</button>
               <button type="button" data-camera="aerial" aria-pressed="false">Проекция сверху</button>
               <button type="button" data-camera="wall-back" aria-pressed="false">Основная стена</button>
@@ -106,7 +110,7 @@
               <button type="button" data-camera="wall-left" aria-pressed="false">Левая стена</button>
               <button type="button" data-camera="wall-right" aria-pressed="false">Правая стена</button>
             </div></details>
-            <details class="menu" id="menu-filter"><summary data-icon="filter" title="Что показывать" aria-label="Что показывать"></summary><div class="menu-list">
+            <details class="menu" id="menu-filter"><summary data-icon="filter" title="Что показывать" aria-label="Фильтр — что показывать"><span>Фильтр</span></summary><div class="menu-list">
               <label><input type="checkbox" data-hide="worktop" checked> Столешница</label>
               <label><input type="checkbox" data-hide="facades" checked> Фасады</label>
               <label><input type="checkbox" data-hide="upper" checked> Верхние модули</label>
@@ -118,7 +122,7 @@
               <label><input type="checkbox" data-hide="walls" checked> Стены</label>
               <label><input type="checkbox" data-hide="floor" checked> Пол</label>
             </div></details>
-            <details class="menu" id="menu-more"><summary data-icon="layers" title="Материалы, спецификация, 3D-модель" aria-label="Материалы, спецификация, 3D-модель"></summary><div class="menu-list">
+            <details class="menu" id="menu-more"><summary data-icon="layers" title="Материалы, спецификация, 3D-модель" aria-label="Ещё — материалы, спецификация, 3D-модель"><span>Ещё</span></summary><div class="menu-list">
               <button type="button" data-info="materials">Используемые материалы</button>
               <button type="button" data-info="spec">Спецификация</button>
               <button type="button" data-info="notes">Комментарии к проекту</button>

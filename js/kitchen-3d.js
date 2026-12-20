@@ -791,7 +791,7 @@
   const catalogWidths = new Map();
   let mode = '2d';
   let saveBlob;
-  const display = {hide:{},contour:'',numbers:false,dims:'main',shadows:true,review:false};
+  const display = {hide:{},contour:'',numbers:false,conflicts:false,dims:'main',shadows:true,review:false};
   let view;
   let sceneUpdate = 0;
   let lastFocus;
@@ -1786,9 +1786,24 @@
     return checks.sort((a,b) => Number(!!b.blocks.length)-Number(!!a.blocks.length));
   }
   let checks = [], checkIndex = 0;
+  const conflicts = new Map();
+  const obstacleNames = blocks => [...new Set(blocks.map(b => b.name))].join(', ');
   function renderChecks() {
     checks = openingChecks(state);
-    const risks = checks.filter(c => c.blocks.length).length;
+    conflicts.clear();
+    for (const {m,blocks} of checks) {
+      if (blocks.length) conflicts.set(m.id,'Возможная помеха при открывании — '+obstacleNames(blocks)+'.');
+    }
+    const risks = conflicts.size;
+    const sinks = state.modules.filter(tapConflict);
+    for (const m of sinks) {
+      const opening = conflicts.get(m.id);
+      conflicts.set(m.id,(opening ? opening+' ' : '')+$('clearance-warning').textContent);
+    }
+    $('clearance-warning').hidden = !sinks.length;
+    $('conflict-hint').textContent = conflicts.size
+      ? 'Красная рамка в 2D и 3D показывает, где возможны помехи. Модулей с риском: '+conflicts.size+'.'
+      : 'Помех при открывании и пересечений со смесителем не найдено.';
     for (const b of document.querySelectorAll('[data-openings]')) {
       b.hidden = !checks.length;
       b.dataset.risk = String(risks > 0);
@@ -1808,10 +1823,9 @@
     $('check-prev').disabled = $('check-next').disabled = checks.length === 1;
     const leaves = m.type === 'niche' ? 'Дверцы над и под нишей' : split ? 'Две створки' : 'Одна створка';
     const action = drawer ? `Выдвижение ≈ ${radius} мм` : `${leaves} · радиус ≈ ${Math.round(radius)} мм`;
-    const obstacles = [...new Set(blocks.map(b => b.name))].join(', ');
     $('check-result').dataset.risk = String(risk);
     $('check-result').textContent = `${rowNames[m.row]} · ${action}. `+
-      (risk ? `Возможная помеха — ${obstacles}.` : 'В зоне открывания помех не найдено.');
+      (risk ? `Возможная помеха — ${obstacleNames(blocks)}.` : 'В зоне открывания помех не найдено.');
     const svg = $('check-plan');
     drawPlan(svg,false);
     const g = shape('g',{'data-opening':m.id,transform:frame.matrix,stroke:color,'stroke-width':14,fill:color,'fill-opacity':.21});
@@ -1924,6 +1938,18 @@
       const horizontal = rows(state)[m.row].axis === 'x';
       g.append(text(horizontal ? b.x+b.w/2 : b.x+b.w*.73,horizontal ? b.z+b.d*.82 : b.z+b.d/2+130,String(shownWidth(m)),{'font-size':69,'pointer-events':'none',fill:'#28231c',stroke:'#fffbeb','stroke-width':13,'paint-order':'stroke',
         ...(horizontal && band < 300 ? {transform:`translate(${Math.min(m.width*.28,150)} ${-band*.32})`} : {})}));
+      if (interactive && display.conflicts && conflicts.has(m.id)) {
+        const reason = conflicts.get(m.id);
+        g.setAttribute('aria-label',g.getAttribute('aria-label')+'. '+reason);
+        g.querySelector('title').textContent += ' · '+reason;
+        const cx = m.row === 'left' ? b.x+b.w-70 : b.x+70;
+        const cy = horizontal && m.row !== 'island' ? b.z+b.d-70 : b.z+70;
+        const mark = shape('g',{'data-conflict':m.id,'pointer-events':'none'});
+        mark.append(rect(b.x+16,b.z+16,b.w-32,b.d-32,{rx:14,fill:'#ef411b','fill-opacity':.18,stroke:'#bd3618','stroke-width':24}),
+          shape('circle',{cx,cy,r:69,fill:'#bd3618',stroke:'white','stroke-width':10}),
+          text(cx,cy,'!',{fill:'white','font-size':110,'font-weight':700}));
+        g.append(mark);
+      }
       svg.append(g);
     }
     svg.append(...openings);
@@ -2328,7 +2354,9 @@
             ['wineBase','wineUpper'].includes(m.type) ? {wineColumns:wineColumns(m)} : {};
           const front = frontFinish(m,s.finish);
           const profile = solidFrontArea(m,s.finish) ? front.profile : 'plain';
-          return {...m,...storage,kind,profile,number:numbers.get(m.id),front:{...front,tint:colors[front.color][1]},x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000,height:moduleHeight(m)/1000};
+          return {...m,...storage,kind,profile,number:numbers.get(m.id),
+            conflict:display.conflicts && conflicts.has(m.id),front:{...front,tint:colors[front.color][1]},
+            x:(b.x+b.w/2)/1000,z:(b.z+b.d/2)/1000,width:m.width/1000,depth:depth/1000,height:moduleHeight(m)/1000};
         });
         const front = colors[s.finish.color][1];
         const top = islandTop(s);
@@ -2461,9 +2489,8 @@
     }
   }
   const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',basin:'Мойка',tap:'Смеситель',extractor:'Вытяжка',rail:'Рейлинг',total:'Ориентир'};
-  function tapConflict() {
-    return state.modules.some(m => m.type === 'sink' &&
-      !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b));
+  function tapConflict(m) {
+    return m.type === 'sink' && !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b);
   }
   function sampleCode(project) {
     const modules = project.modules.map(m => ({
@@ -2513,7 +2540,7 @@
     if (corners.length) modules.push(cornerName+' 600 × 600 мм: '+corners.length+' шт.');
     const wallSpecs = ['left','right'].filter(wall => sideLength(state,wall) !== state.depth)
       .map(wall => wallNames[wall]+': '+sideLength(state,wall)+' мм');
-    if (tapConflict()) wallSpecs.push($('clearance-warning').textContent);
+    if (state.modules.some(tapConflict)) wallSpecs.push($('clearance-warning').textContent);
     const ref = sampleReference();
     const origin = ref ? [(ref.unchanged ? 'Образец салона: ' : 'Изменённый проект на основе образца: ')+ref.name+' · '+ref.spec] : [];
     if (ref && !ref.unchanged) origin.push('Цена исходного образца: '+ref.price+' (не входит в расчёт)');
@@ -2860,7 +2887,6 @@
     stopWall();
     stopMeasurement();
     if (placementPreview) setPlacement(placement);
-    $('clearance-warning').hidden = !tapConflict();
     renderChecks();
     drawPlan($('plan'),true);
     const ref = sampleReference();
@@ -3082,7 +3108,10 @@
     document.addEventListener('keydown',e => {if (e.key === 'Escape' && placement) setPlacement();});
     installSamples();
     installTiers();
-    for (const b of document.querySelectorAll('[data-openings]')) b.onclick = () => showCheck(0);
+    for (const b of document.querySelectorAll('[data-openings]')) b.onclick = () => {
+      closeMenu(b.closest('.menu'));
+      showCheck(0);
+    };
     $('check-module').onclick = () => showCheck(checks.findIndex(c => c.m.id === selected));
     $('check-prev').onclick = () => showCheck(checkIndex-1);
     $('check-next').onclick = () => showCheck(checkIndex+1);
@@ -3186,12 +3215,17 @@
       $('precise').scrollIntoView({block:'nearest'});
       ($('exact-width').disabled ? $('module-width') : $('exact-width')).focus({preventScroll:true});
     };
+    function updateOverlay() {
+      const hidden = display.dims === 'none' && !display.numbers && !display.conflicts;
+      $('measures').toggleAttribute('hidden',hidden);
+      if (hidden) $('measures').replaceChildren();
+    }
     $('dimensions').onclick = () => {
       const show = $('dimensions').getAttribute('aria-pressed') !== 'true';
       $('dimensions').setAttribute('aria-pressed',String(show));
       display.dims = show ? 'main' : 'none';
       for (const input of document.querySelectorAll('[data-display=dims]')) input.checked = input.value === display.dims;
-      $('measures').toggleAttribute('hidden',!show && !display.numbers);
+      updateOverlay();
       if (mode === '3d') setView('3d');
     };
     $('quick-type').addEventListener('change',(e) => swap(e.target.value));
@@ -3211,12 +3245,21 @@
       if (after) setTimeout(() => {if (view) after(view);},30);
     }
     const menus = [...document.querySelectorAll('details.menu')];
+    function closeMenu(menu) {
+      if (!menu) return;
+      menu.open = false;
+      menu.querySelector('summary').focus({preventScroll:true});
+    }
     document.addEventListener('click',e => {
       for (const menu of menus) if (menu.open && !menu.contains(e.target)) menu.open = false;
     });
     document.addEventListener('keydown',e => {
-      if (e.key === 'Escape') for (const menu of menus) menu.open = false;
-    });
+      if (e.key !== 'Escape') return;
+      const menu = menus.find(item => item.open);
+      if (!menu) return;
+      e.stopPropagation();
+      closeMenu(menu);
+    },true);
     for (const input of document.querySelectorAll('[data-display]')) input.addEventListener('change',() => {
       const key = input.dataset.display;
       if (key === 'contour') {
@@ -3230,7 +3273,16 @@
         $('studio').classList.toggle('is-review',input.checked);
         if (input.checked) {closeEditor(true);deselect();}
       }
-      $('measures').toggleAttribute('hidden',display.dims === 'none' && !display.numbers);
+      updateOverlay();
+      if (key === 'conflicts') {
+        drawPlan($('plan'),true);
+        if (mode === '3d') setView('3d');
+        if (matchMedia('(max-width:1000px)').matches) {
+          closeMenu(input.closest('.menu'));
+          if (input.checked && !conflicts.size) notify($('conflict-hint').textContent);
+        }
+        return;
+      }
       show3d();
     });
     for (const input of document.querySelectorAll('[data-hide]')) input.addEventListener('change',() => {
@@ -3238,7 +3290,7 @@
       show3d();
     });
     for (const b of document.querySelectorAll('.menu [data-camera]')) b.onclick = () => {
-      b.closest('details').open = false;
+      closeMenu(b.closest('.menu'));
       show3d(v => v.setCamera(b.dataset.camera));
     };
     const info = $('info');
