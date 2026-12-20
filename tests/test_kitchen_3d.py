@@ -2766,6 +2766,11 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#top-total')).to_contain_text('≈')
         page.locator('#grip').select_option('horizontal',force=True)
         expect(page.locator('#top-total')).to_have_text('от 98 000 ₽')
+        page.locator('[data-tab=objects]').click()
+        for family, option in [('tableStyle','bistro'), ('stoolStyle','wire'), ('pendant','flute')]:
+            page.locator('#object-family').select_option(family)
+            page.locator(f'[data-object={option}]').click()
+            expect(page.locator('#top-total')).to_have_text('от 98 000 ₽')
 
     def test_showroom_restoring_standard_shelves_restores_sample_price(self):
         context = self.browser.new_context()

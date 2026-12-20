@@ -2587,12 +2587,17 @@
   function sampleCode(project) {
     const modules = project.modules.map(m => ({
       ...m,
+      prop:undefined,
       locked:undefined,
       shelves:m.shelves === standardShelves(m,project.finish) ? undefined : m.shelves,
       front:solidFrontArea(m,project.finish) ? m.front : undefined
     }));
-    const {lowerDepth,upperDepth} = initial.finish;
-    return projectCode({...project,notes:undefined,finish:{...project.finish,lowerDepth,upperDepth},modules});
+    const finish = {...project.finish};
+    for (const key of ['lowerDepth','upperDepth','pendant']) finish[key] = initial.finish[key];
+    for (const [key,type] of Object.entries({tableStyle:'table',stoolStyle:'stool',basin:'sink',tap:'sink'})) {
+      if (!modules.some(m => m.type === type)) finish[key] = initial.finish[key];
+    }
+    return projectCode({...project,notes:undefined,finish,modules});
   }
   function sampleReference() {
     const sample = samples[state.sample];
