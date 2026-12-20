@@ -254,6 +254,7 @@
       angle === 90 ? {width:750,depth:length,angle:undefined,length:undefined} : {...footprint(length,angle),angle,length};
   };
   const shownWidth = m => m.type === 'table' ? tableLength(m) : m.width;
+  const shownDepth = m => m.angle ? 750 : moduleDepth(m);
   const turned = m => m.type === 'table' && !m.angle && m.width === 750 && catalog.table[2].includes(m.depth);
   function validSize(s,m) {
     if (m.angle != null) {
@@ -2463,7 +2464,8 @@
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
-        `${moduleName(m,state.finish)} ${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм (позиция ${m.start} мм)`+
+        `${moduleName(m,state.finish)} ${shownWidth(m)} × ${moduleHeight(m)} × ${shownDepth(m)} мм (позиция ${m.start} мм)`+
+        (m.angle ? ` · повёрнут на ${m.angle}°` : '')+
         (m.front && solidFrontArea(m,state.finish) ? ' · фасад: '+Object.entries(frontFinish(m,state.finish)).map(([k,v]) => cabinetFinishes[k][v][0]).join(', ') : '')+
         (own(shelfDefaults,m.type) ? ' · '+storageSpec(m) :
           ['wineBase','wineUpper'].includes(m.type) ? ` · мест для бутылок: ${wineColumns(m)*6}` : ''));
@@ -2644,7 +2646,7 @@
       const corners = cornerUnits(state), ref = sampleReference();
       const list = Object.keys(rows(state)).flatMap(row => state.modules.filter(m => m.row === row).sort((a,b) => a.start-b.start));
       const lines = [['№','Ряд','Модуль','Ширина, мм','Высота, мм','Глубина, мм','Позиция, мм','Ориентир, ₽'],
-        ...list.map((m,i) => [i+1,rowNames[m.row],moduleName(m,state.finish),m.width,moduleHeight(m),moduleDepth(m),
+        ...list.map((m,i) => [i+1,rowNames[m.row],moduleName(m,state.finish)+(m.angle ? `, повёрнут на ${m.angle}°` : ''),shownWidth(m),moduleHeight(m),shownDepth(m),
           m.start-rows(state)[m.row].start,ref?.unchanged || standalone(m,state.finish) ? '' : modulePrice(m)]),
         ...(corners.length ? [['',cornerName,corners.length+' шт.',600,'',600,'','']] : []),
         [],
