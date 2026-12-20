@@ -94,6 +94,9 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#lowerDepth').select_option('500',force=True)
         page.locator('#grip').select_option('vertical',force=True)
         page.locator('#corpus').select_option('white',force=True)
+        page.locator('#plinthHeight').select_option('150',force=True)
+        page.locator('#topThickness').select_option('60',force=True)
+        self.assertEqual(page.evaluate(stored+'.finish.plinthHeight'),'150')
         self.assertEqual(page.evaluate(stored+'.finish.corpus'),'white')
         count = page.evaluate(stored+'.modules.length')
         page.evaluate("document.querySelector('[data-add=\"base\"]').click()")
@@ -1867,7 +1870,7 @@ class KitchenPlannerTests(unittest.TestCase):
                           'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak',
                           'wall': 'linen', 'backsplash': 'stone', 'lighting': 'led', 'cornice': 'none',
                           'basin': 'steel', 'tap': 'steel', 'extractor': 'builtIn', 'rail': 'none',
-                          'grip': 'horizontal', 'corpus': 'facade', 'lowerDepth': '600', 'upperDepth': '340'})
+                          'grip': 'horizontal', 'corpus': 'facade', 'plinthHeight': '100', 'topThickness': '38', 'lowerDepth': '600', 'upperDepth': '340'})
         saved = page.evaluate('(key) => localStorage.getItem(key)', key)
         project['layout'] = ['line']
         page.goto(share())
