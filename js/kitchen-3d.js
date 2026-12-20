@@ -1429,6 +1429,7 @@
         allowed.filter(r => r !== 'island' || category(m) === 'lower');
       options($('module-wall'),moduleRows.map(r => [r,rowNames[r]]),m.row);
       $('turn-module').hidden = m.type !== 'table' && moduleRows.length < 2;
+      $('turn-module').textContent = m.type === 'table' ? 'Повернуть на 90°' : 'Повернуть к следующей стене';
       const partners = state.modules.filter(n => n.id !== m.id && n.row === m.row && category(n) === category(m) &&
         n.type !== 'cornerUpper' && m.type !== 'cornerUpper');
       $('swap-controls').hidden = !partners.length;
