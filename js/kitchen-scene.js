@@ -339,6 +339,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   let frame = 0, dirty = false, moving = false, lastFrame = 0, slowFrames = 0;
   let lowQuality = false, autoFrame = false, pendingSize = false;
   let wallGroups = {}, batches = [], viewportWidth, viewportHeight;
+  const originalMaterials = new WeakMap();
   let hidden = {}, dimsMode = 'main', numbered = false;
   function updateWalls() {
     const [w,d,,h] = dims;
@@ -1256,7 +1257,11 @@ window.createKitchenScene = function (host, onLost, edit) {
         lines.position.copy(o.position);lines.quaternion.copy(o.quaternion);lines.scale.copy(o.scale);
         o.parent.add(lines);
         if (s.contour === 'ghost') o.visible = false;
-        else {o.material = paper;o.castShadow = false;}
+        else {
+          originalMaterials.set(o,o.material);
+          o.material = paper;
+          o.castShadow = false;
+        }
       }
     }
     daylight.castShadow = s.shadows !== false && !s.contour;
@@ -1298,38 +1303,78 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
     }
   }
-  // Own writers for OBJ and binary glTF: geometry in metres with flat material colours, no textures.
-  function exportModel(format) {
+  // Flatten the room in metres, keeping each material's triangles and texture coordinates together.
+  function collectModel(withTextures) {
     room.updateMatrixWorld(true);
-    const groups = new Map(), v = new T.Vector3(), local = new T.Matrix4(), world = new T.Matrix4(), normal = new T.Matrix3();
-    room.traverse(o => {
-      if (!o.isMesh || !o.geometry.attributes.normal) return;
-      for (let p=o.parent;p && p !== room;p=p.parent) if (p === wallGroups.ceiling) return;
-      if (!groups.has(o.material)) groups.set(o.material,{positions:[],normals:[],indices:[]});
-      const group = groups.get(o.material), {position,normal:normals} = o.geometry.attributes, index = o.geometry.index;
-      for (let i=0;i<(o.isInstancedMesh ? o.count : 1);i++) {
-        world.copy(o.matrixWorld);
-        if (o.isInstancedMesh) {o.getMatrixAt(i,local);world.multiply(local);}
-        normal.getNormalMatrix(world);
-        const base = group.positions.length/3;
-        for (let j=0;j<position.count;j++) {
-          v.fromBufferAttribute(position,j).applyMatrix4(world);
-          group.positions.push(v.x,v.y,v.z);
-          v.fromBufferAttribute(normals,j).applyMatrix3(normal).normalize();
-          group.normals.push(v.x,v.y,v.z);
+    const groups = new Map(), v = new T.Vector3(), texCoord = new T.Vector2();
+    const local = new T.Matrix4(), world = new T.Matrix4(), normalMatrix = new T.Matrix3();
+    function append(geometry,material,start,end) {
+      const {position,normal,uv} = geometry.attributes;
+      const map = withTextures && uv && material.map?.image ? material.map : null;
+      const key = material.id+':'+!!map;
+      if (!groups.has(key)) {
+        if (map?.matrixAutoUpdate) map.updateMatrix();
+        groups.set(key,{material,map,positions:[],normals:[],uvs:[],indices:[]});
+      }
+      const group = groups.get(key);
+      const vertices = new Map();
+      function vertex(offset) {
+        const i = geometry.index ? geometry.index.getX(offset) : offset;
+        if (vertices.has(i)) return vertices.get(i);
+        const index = group.positions.length/3;
+        vertices.set(i,index);
+        v.fromBufferAttribute(position,i).applyMatrix4(world);
+        group.positions.push(v.x,v.y,v.z);
+        v.fromBufferAttribute(normal,i).applyNormalMatrix(normalMatrix);
+        group.normals.push(v.x,v.y,v.z);
+        if (map) {
+          // glTF images start at the top left. Leave wrapping to the sampler, even across a tile edge.
+          texCoord.fromBufferAttribute(uv,i).applyMatrix3(map.matrix);
+          group.uvs.push(texCoord.x,map.flipY ? 1-texCoord.y : texCoord.y);
         }
-        const flipped = world.determinant() < 0;
-        for (let j=0;j<(index ? index.count : position.count);j+=3) {
-          const [a,b,c] = [0,1,2].map(k => base+(index ? index.getX(j+k) : j+k));
-          group.indices.push(a,flipped ? c : b,flipped ? b : c);
+        return index;
+      }
+      const flipped = world.determinant() < 0;
+      for (let j=start;j+2<end;j+=3) {
+        const a = vertex(j), b = vertex(j+1), c = vertex(j+2);
+        group.indices.push(a,flipped ? c : b,flipped ? b : c);
+      }
+    }
+    room.traverse(mesh => {
+      if (!mesh.isMesh || !mesh.geometry.attributes.position) return;
+      for (let p=mesh.parent;p && p !== room;p=p.parent) if (p === wallGroups.ceiling) return;
+      let geometry = mesh.geometry;
+      if (!geometry.attributes.normal) {
+        geometry = geometry.clone();
+        geometry.computeVertexNormals();
+      }
+      const material = originalMaterials.get(mesh) || mesh.material;
+      const {drawRange,index,attributes} = geometry;
+      const end = Math.min(index ? index.count : attributes.position.count,drawRange.start+drawRange.count);
+      for (let i=0;i<(mesh.isInstancedMesh ? mesh.count : 1);i++) {
+        world.copy(mesh.matrixWorld);
+        if (mesh.isInstancedMesh) {
+          mesh.getMatrixAt(i,local);
+          world.multiply(local);
         }
+        normalMatrix.getNormalMatrix(world);
+        if (Array.isArray(material)) {
+          for (const part of geometry.groups) {
+            const m = material[part.materialIndex];
+            if (m) append(geometry,m,Math.max(drawRange.start,part.start),Math.min(end,part.start+part.count));
+          }
+        } else append(geometry,material,drawRange.start,end);
       }
     });
-    const list = [...groups].filter(([,g]) => g.indices.length);
+    return [...groups.values()].filter(g => g.indices.length);
+  }
+  function exportModel(format) {
+    const list = collectModel(format === 'glb' || format === 'gltf');
+    if (!list.length) return null;
     if (format === 'obj') {
       const lines = ['# Мебельный бутик 48 — кухня, метры'];
       let offset = 1;
-      list.forEach(([,g],n) => {
+      list.forEach((g,n) => {
         lines.push('g material_'+(n+1));
         for (let i=0;i<g.positions.length;i+=3) lines.push('v '+g.positions.slice(i,i+3).map(x => +x.toFixed(4)).join(' '));
         for (let i=0;i<g.normals.length;i+=3) lines.push('vn '+g.normals.slice(i,i+3).map(x => +x.toFixed(3)).join(' '));
@@ -1338,7 +1383,99 @@ window.createKitchenScene = function (host, onLost, edit) {
       });
       return new Blob([lines.join('\n')],{type:'text/plain'});
     }
+    if (format === 'dae') return colladaModel(list);
+    return gltfModel(list,format === 'glb');
+  }
+
+  function colladaModel(list) {
+    const date = new Date().toISOString();
+    const effects = [], materials = [], geometries = [], nodes = [];
+    function source(id,values) {
+      return `<source id="${id}">
+        <float_array id="${id}-array" count="${values.length}">${new Float32Array(values).join(' ')}</float_array>
+        <technique_common><accessor source="#${id}-array" count="${values.length/3}" stride="3">
+          <param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/>
+        </accessor></technique_common>
+      </source>`;
+    }
+    list.forEach(({material,positions,normals,indices},i) => {
+      const color = material.color.toArray().join(' ');
+      const specular = material.metalness ?? 0;
+      const alpha = material.transparent ? material.opacity : 1;
+      effects.push(`<effect id="effect${i}"><profile_COMMON><technique sid="common"><phong>
+        <diffuse><color>${color} 1</color></diffuse>
+        <specular><color>${specular} ${specular} ${specular} 1</color></specular>
+        <shininess><float>${(1-(material.roughness ?? 1))*128}</float></shininess>
+        <transparent opaque="A_ONE"><color>1 1 1 ${alpha}</color></transparent>
+        <transparency><float>1</float></transparency>
+      </phong></technique></profile_COMMON></effect>`);
+      materials.push(`<material id="material${i}"><instance_effect url="#effect${i}"/></material>`);
+      geometries.push(`<geometry id="geometry${i}"><mesh>
+        ${source('positions'+i,positions)}
+        ${source('normals'+i,normals)}
+        <vertices id="vertices${i}"><input semantic="POSITION" source="#positions${i}"/></vertices>
+        <triangles count="${indices.length/3}" material="slot${i}">
+          <input semantic="VERTEX" source="#vertices${i}" offset="0"/>
+          <input semantic="NORMAL" source="#normals${i}" offset="0"/>
+          <p>${indices.join(' ')}</p>
+        </triangles>
+      </mesh></geometry>`);
+      nodes.push(`<node id="part${i}"><instance_geometry url="#geometry${i}">
+        <bind_material><technique_common>
+          <instance_material symbol="slot${i}" target="#material${i}"/>
+        </technique_common></bind_material>
+      </instance_geometry></node>`);
+    });
+    return new Blob([`<?xml version="1.0" encoding="UTF-8"?>
+      <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+        <asset><created>${date}</created><modified>${date}</modified><unit name="meter" meter="1"/><up_axis>Y_UP</up_axis></asset>
+        <library_effects>${effects.join('')}</library_effects>
+        <library_materials>${materials.join('')}</library_materials>
+        <library_geometries>${geometries.join('')}</library_geometries>
+        <library_visual_scenes><visual_scene id="kitchen">${nodes.join('')}</visual_scene></library_visual_scenes>
+        <scene><instance_visual_scene url="#kitchen"/></scene>
+      </COLLADA>`],{type:'model/vnd.collada+xml'});
+  }
+
+  function textureBlob(image) {
+    let canvas = image;
+    if (!image.toBlob) {
+      canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth || image.width;
+      canvas.height = image.naturalHeight || image.height;
+      canvas.getContext('2d').drawImage(image,0,0);
+    }
+    return new Promise((resolve,reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')),'image/png');
+    });
+  }
+
+  function dataURI(blob) {
+    return new Promise((resolve,reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function gltfModel(list,binary) {
     const chunks = [], views = [], accessors = [];
+    const sources = [], samplers = [], textures = [];
+    function wrap(mode) {
+      if (mode === T.RepeatWrapping) return 10497;
+      if (mode === T.MirroredRepeatWrapping) return 33648;
+      return 33071;
+    }
+    function textureIndex(map) {
+      const wrapS = wrap(map.wrapS), wrapT = wrap(map.wrapT);
+      let sampler = samplers.findIndex(s => s.wrapS === wrapS && s.wrapT === wrapT);
+      if (sampler < 0) sampler = samplers.push({wrapS,wrapT})-1;
+      let source = sources.indexOf(map.image);
+      if (source < 0) source = sources.push(map.image)-1;
+      const index = textures.findIndex(t => t.source === source && t.sampler === sampler);
+      return index < 0 ? textures.push({source,sampler})-1 : index;
+    }
     let length = 0;
     const add = (array,target,accessor) => {
       views.push({buffer:0,byteOffset:length,byteLength:array.byteLength,target});
@@ -1347,19 +1484,53 @@ window.createKitchenScene = function (host, onLost, edit) {
       length += array.byteLength;
       return accessors.length-1;
     };
-    const primitives = list.map(([,g],n) => {
+    const primitives = list.map((g,n) => {
       const min = [Infinity,Infinity,Infinity], max = [-Infinity,-Infinity,-Infinity];
-      g.positions.forEach((x,i) => {min[i%3] = Math.min(min[i%3],x);max[i%3] = Math.max(max[i%3],x);});
+      const positions = new Float32Array(g.positions);
+      positions.forEach((x,i) => {min[i%3] = Math.min(min[i%3],x);max[i%3] = Math.max(max[i%3],x);});
       const count = g.positions.length/3;
-      return {material:n,indices:add(new Uint32Array(g.indices),34963,{componentType:5125,count:g.indices.length,type:'SCALAR'}),
-        attributes:{POSITION:add(new Float32Array(g.positions),34962,{componentType:5126,count,type:'VEC3',min,max}),
-          NORMAL:add(new Float32Array(g.normals),34962,{componentType:5126,count,type:'VEC3'})}};
+      const indices = add(new Uint32Array(g.indices),34963,{componentType:5125,count:g.indices.length,type:'SCALAR'});
+      const attributes = {
+        POSITION:add(positions,34962,{componentType:5126,count,type:'VEC3',min,max}),
+        NORMAL:add(new Float32Array(g.normals),34962,{componentType:5126,count,type:'VEC3'})
+      };
+      if (g.map) attributes.TEXCOORD_0 = add(new Float32Array(g.uvs),34962,{componentType:5126,count,type:'VEC2'});
+      return {material:n,indices,attributes};
+    });
+    const materials = list.map(({material:m,map}) => {
+      const pbr = {
+        baseColorFactor:[m.color.r,m.color.g,m.color.b,m.opacity ?? 1],
+        metallicFactor:m.metalness ?? 0,roughnessFactor:m.roughness ?? 1
+      };
+      if (map) pbr.baseColorTexture = {index:textureIndex(map)};
+      const result = {pbrMetallicRoughness:pbr};
+      if (m.transparent) result.alphaMode = 'BLEND';
+      if (m.side === T.DoubleSide) result.doubleSided = true;
+      if (m.emissive) result.emissiveFactor = m.emissive.toArray().map(x => Math.min(1,x*m.emissiveIntensity));
+      return result;
     });
     const json = {asset:{version:'2.0',generator:'mebelbutik-48'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:'Кухня'}],
-      meshes:[{primitives}],
-      materials:list.map(([m]) => ({pbrMetallicRoughness:{baseColorFactor:[m.color.r,m.color.g,m.color.b,m.opacity ?? 1],
-        metallicFactor:m.metalness ?? 0,roughnessFactor:m.roughness ?? 1},...(m.transparent ? {alphaMode:'BLEND'} : {})})),
-      accessors,bufferViews:views,buffers:[{byteLength:length}]};
+      meshes:[{primitives}],materials,accessors,bufferViews:views};
+    if (sources.length) {
+      json.samplers = samplers;
+      json.textures = textures;
+      json.images = [];
+      for (const source of sources) {
+        const image = await textureBlob(source);
+        if (binary) {
+          json.images.push({bufferView:views.length,mimeType:image.type});
+          views.push({buffer:0,byteOffset:length,byteLength:image.size});
+          const padding = (4-image.size%4)%4;
+          chunks.push(image,new Uint8Array(padding));
+          length += image.size+padding;
+        } else json.images.push({uri:await dataURI(image)});
+      }
+    }
+    json.buffers = [{byteLength:length}];
+    if (!binary) {
+      json.buffers[0].uri = await dataURI(new Blob(chunks,{type:'application/octet-stream'}));
+      return new Blob([JSON.stringify(json)],{type:'model/gltf+json'});
+    }
     const text = new TextEncoder().encode(JSON.stringify(json));
     const padded = new Uint8Array(Math.ceil(text.length/4)*4).fill(32);
     padded.set(text);

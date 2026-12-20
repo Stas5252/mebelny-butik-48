@@ -2,7 +2,9 @@ import base64
 import json
 import os
 import re
+import struct
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -174,7 +176,7 @@ class KitchenPlannerTests(unittest.TestCase):
         code = json.loads(Path(saved.value.path()).read_text())['project']
         saved_notes = json.loads(base64.urlsafe_b64decode(code + '==='))[15]
         self.assertEqual(saved_notes[:3], ['Розетка под вытяжку', '100%20 =1+1', '50%'])
-        for kind, head in (('obj', b'# '), ('glb', b'glTF')):
+        for kind, head in (('obj', b'# '), ('glb', b'glTF'), ('gltf', b'{'), ('dae', b'<?xml')):
             page.locator('#menu-more summary').click()
             with page.expect_download() as model:
                 page.locator(f'#menu-more [data-model={kind}]').click()
@@ -341,6 +343,74 @@ class KitchenPlannerTests(unittest.TestCase):
         moved = page.evaluate(stored+'.modules.find(m=>m.id===1)')
         self.assertEqual(moved['row'],'left')
         self.assertGreaterEqual(moved['start'],1200)
+
+    def test_embedded_model_textures_and_collada_materials(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960}, accept_downloads=True)
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.locator('#dismiss-hint').click()
+        page.locator('#menu-view summary').click()
+        page.locator('[data-display=contour][value=solid]').check()
+        page.keyboard.press('Escape')
+
+        def download(kind):
+            with page.expect_download() as model:
+                page.locator(f'#estimate [data-model={kind}]').click()
+            self.assertEqual(model.value.suggested_filename, 'kuhnya-mb48.' + kind)
+            return model.value.path().read_bytes()
+
+        glb = download('glb')
+        magic, version, length, size, kind = struct.unpack_from('<4sIII4s', glb)
+        self.assertEqual((magic, version, length, kind), (b'glTF', 2, len(glb), b'JSON'))
+        model = json.loads(glb[20:20+size])
+        binary = glb[28+size:]
+        self.assertEqual(struct.unpack_from('<I4s', glb, 20+size), (len(binary), b'BIN\0'))
+        self.assertEqual(model['buffers'], [{'byteLength': len(binary)}])
+
+        def view(index):
+            info = model['bufferViews'][index]
+            start = info['byteOffset']
+            self.assertEqual(start % 4, 0)
+            return binary[start:start+info['byteLength']]
+
+        gltf = json.loads(download('gltf'))
+        self.assertEqual(gltf['meshes'], model['meshes'])
+        self.assertEqual(gltf['materials'], model['materials'])
+        geometry = base64.b64decode(gltf['buffers'][0]['uri'].split(',', 1)[1], validate=True)
+        self.assertEqual(geometry, binary[:len(geometry)])
+        self.assertGreater(len(model['images']), 1)
+        self.assertEqual(len(gltf['images']), len(model['images']))
+        for image, embedded in zip(model['images'], gltf['images']):
+            png = view(image['bufferView'])
+            self.assertTrue(png.startswith(b'\x89PNG\r\n\x1a\n'))
+            self.assertTrue(embedded['uri'].startswith('data:image/png;base64,'))
+            self.assertEqual(base64.b64decode(embedded['uri'].split(',', 1)[1], validate=True), png)
+
+        triangles = 0
+        coords = []
+        for primitive in model['meshes'][0]['primitives']:
+            triangles += model['accessors'][primitive['indices']]['count'] // 3
+            material = model['materials'][primitive['material']]['pbrMetallicRoughness']
+            if 'baseColorTexture' in material:
+                texture = model['textures'][material['baseColorTexture']['index']]
+                self.assertLess(texture['source'], len(model['images']))
+                attrs = primitive['attributes']
+                uv = model['accessors'][attrs['TEXCOORD_0']]
+                self.assertEqual(uv['count'], model['accessors'][attrs['POSITION']]['count'])
+                if model['samplers'][texture['sampler']]['wrapS'] == 10497:
+                    coords.extend(struct.iter_unpack('<ff', view(uv['bufferView'])))
+        # Parquet repeats across the room. V runs down from 1 after the Three.js Y flip.
+        self.assertGreater(max(u for u, v in coords), 1)
+        self.assertLess(min(v for u, v in coords), 0)
+        self.assertEqual(max(v for u, v in coords), 1)
+
+        dae = ET.fromstring(download('dae'))
+        self.assertEqual(dae.find('{*}asset/{*}unit').get('meter'), '1')
+        self.assertEqual(dae.findtext('{*}asset/{*}up_axis'), 'Y_UP')
+        self.assertEqual(sum(int(t.get('count')) for t in dae.iterfind('.//{*}triangles')), triangles)
+        materials = {'#' + m.get('id') for m in dae.iterfind('.//{*}material')}
+        self.assertEqual(len(materials), len(model['materials']))
+        self.assertEqual({m.get('target') for m in dae.iterfind('.//{*}instance_material')}, materials)
 
     def test_project_file_specification_and_3d_image_downloads(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960}, accept_downloads=True)

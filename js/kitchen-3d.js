@@ -2309,7 +2309,10 @@
     });
     return {
       setCamera:scene.setCamera,
-      exportModel:scene.exportModel,
+      exportModel(format) {
+        if (mode !== '3d' || sceneUpdate || move) this.draw();
+        return scene.exportModel(format);
+      },
       refresh:scene.refresh,
       moveCamera:scene.moveCamera,
       placeAtPointer:scene.placeAtPointer,
@@ -3342,17 +3345,17 @@
         element('p','Комментарии сохраняются в проекте, ссылке и файле и уходят мастеру вместе с заявкой.'));
     }
     for (const b of document.querySelectorAll('[data-info=notes]')) b.onclick = showNotes;
-    for (const b of document.querySelectorAll('[data-model]')) b.onclick = () => {
+    for (const b of document.querySelectorAll('[data-model]')) b.onclick = async () => {
       for (const menu of menus) menu.open = false;
+      const format = b.dataset.model;
       let blob;
       try {
         if (!$('view3d').disabled) {
           view ||= make3d();
-          view.snapshot();
-          blob = view.exportModel(b.dataset.model);
+          blob = await view.exportModel(format);
         }
       } catch (_) {}
-      if (blob) saveBlob(blob,'kuhnya-mb48.'+b.dataset.model,'3D-модель подготовлена: размеры в метрах, цвета без текстур.');
+      if (blob) saveBlob(blob,'kuhnya-mb48.'+format,'3D-модель '+format.toUpperCase()+' подготовлена. Размеры в метрах.');
       else notify('3D недоступен, модель не создана.');
     };
     $('view2d').addEventListener('click',() => setView('2d'));
