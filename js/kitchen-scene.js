@@ -811,16 +811,21 @@ window.createKitchenScene = function (host, onLost, edit) {
         box(cabinet,Math.cos(a)*.029,.747,Math.sin(a)*.029-.045,.005,.003,.005,steel);
       }
     }
+    const sidewaysCabinet = m => m.turn === 90 || m.turn === 270;
+    const bowlWidth = width => Math.min(width*.75,.48);
+    const bowlDepth = .40;
     if (s.islandWorktop) {
       const {x,z,w,d} = s.islandWorktop;
       const sinks = parts.filter(m => m.row === 'island' && m.type === 'sink').sort((a,b) => a.x-b.x);
       let edge = x;
       for (const sink of sinks) {
-        const cut = Math.min(sink.width*.75,.48);
+        const sideways = sidewaysCabinet(sink);
+        const cut = sideways ? bowlDepth : bowlWidth(sink.width);
+        const halfDepth = (sideways ? bowlWidth(sink.depth) : bowlDepth)/2;
         const left = sink.x-cut/2, right = sink.x+cut/2;
         top(edge,z,left-edge,d);
-        top(left,z,cut,sink.z-.20-z);
-        top(left,sink.z+.20,cut,z+d-sink.z-.20);
+        top(left,z,cut,sink.z-halfDepth-z);
+        top(left,sink.z+halfDepth,cut,z+d-sink.z-halfDepth);
         edge = right;
       }
       top(edge,z,x+w-edge,d);
@@ -832,7 +837,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     for (const m of parts) {
       const {row,kind,type,x,z} = m;
-      const sideways = m.turn === 90 || m.turn === 270;
+      const sideways = sidewaysCabinet(m);
       const w = sideways ? m.depth : m.width, depth = sideways ? m.width : m.depth;
       // The nominal depth includes the front and worktop lip.
       const inset = row !== 'island' && (kind === 'lower' || kind === 'tall') ? .022 : 0;
@@ -1157,7 +1162,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
       if (type === 'sink') {
         const basin = s.finish.basin === 'black' ? dark : steel;
-        const sw=Math.min(w*.75,.48), sd=.40;
+        const sw=bowlWidth(w), sd=bowlDepth;
         for (const sign of [-1,1]) {
           if (row !== 'island' || !s.islandWorktop) {
             horizontal(cabinet,sign*(w+sw)/4,.888-thick/2,.011,(w-sw)/2,d+.022);

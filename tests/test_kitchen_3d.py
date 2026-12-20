@@ -217,7 +217,7 @@ class KitchenPlannerTests(unittest.TestCase):
         before = page.locator('#top-total').inner_text()
         page.locator('#dismiss-hint').click()
         page.locator('#plan [data-module="3"]').click()
-        expect(page.locator('#turn-module')).to_be_hidden()
+        expect(page.locator('#turn-module')).to_be_visible()
         page.locator('#plan [data-module="2"]').click()
         page.locator('#turn-module').click()
         page.wait_for_function(cabinet+'.turn===90')
@@ -245,6 +245,91 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#turn-module').click()
         page.wait_for_function('!'+cabinet+'.turn')
         self.assertEqual(page.evaluate(cabinet),dict(id=2,type='base',row='back',start=1200,width=800))
+
+    def test_upper_and_island_turns_keep_dimensions_and_rotate_sink_cutout(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        modules = [
+            dict(id=1,type='cabinet',row='back',start=1200,width=800,depth=400,height=840),
+            dict(id=2,type='sink',row='island',start=400,width=800),
+            dict(id=3,type='base',row='island',start=1300,width=600),
+            dict(id=4,type='base',row='back',start=1200,width=800),
+        ]
+        self.load_project(page,modules,layout='island')
+        page.locator('#dismiss-hint').click()
+        stored = "JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules"
+        before = page.locator('#top-total').inner_text()
+        top = page.locator('#plan [data-island-worktop]')
+        turn = page.locator('#turn-module')
+        page.locator('#plan [data-module="1"]').click()
+        turn.click()
+        self.assertEqual(page.locator('#top-total').inner_text(),before)
+        expect(page.locator('#quick-dimensions')).to_have_text('800 × 840 × 400 мм')
+        front = page.locator('#plan [data-module="1"] [data-front]')
+        expect(front).to_have_attribute('x','1552')
+        expect(front).to_have_attribute('height','720')
+        page.locator('#plan [data-module="2"]').click()
+        turn.click()
+        expect(page.locator('#plan [data-module="2"] [data-front]')).to_have_attribute('x','1116')
+        expect(top).to_have_attribute('height','1070')
+        expect(top).to_have_attribute('width','1540')
+        expect(page.locator('#quick-dimensions')).to_have_text('800 × 888 × 600 мм')
+        rotated = [dict(modules[0],width=400,depth=800,turn=90),
+                   dict(modules[1],width=600,depth=800,turn=90),*modules[2:]]
+        self.assertEqual(page.evaluate(stored),rotated)
+        page.locator('#share').click()
+        expect(page.locator('#share-url')).to_be_visible()
+        fresh = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(fresh.close)
+        other = self.guarded_page(fresh)
+        other.add_init_script("sessionStorage.setItem('mb48-kitchen-project-v1-opened','1')")
+        other.goto(page.locator('#share-url').input_value())
+        expect(other.locator('#plan [data-island-worktop]')).to_have_attribute('height','1070')
+        self.assertEqual(other.evaluate(stored),rotated)
+        other.reload()
+        self.watch_scene(other)
+        self.assertTrue(other.evaluate("""() => {
+            const solid = (x,y,z) => blocks.some(b => b.containsPoint(new THREE.Vector3(x,y,z)));
+            return solid(1.21,1.85,.73) && !solid(1.9,1.85,.1) &&
+                solid(2.4,.87,2.38) && solid(1.62,.87,1.75) && !solid(1.4,.87,1.97);
+        }"""))
+        for module in modules[:2]:
+            page.locator(f'#plan [data-module="{module["id"]}"]').locator('rect').first.click()
+            for angle in (180,270,0):
+                turn.click()
+                saved = page.evaluate(stored)[module['id']-1]
+                self.assertEqual(saved.get('turn',0),angle)
+                self.assertEqual(saved['start'],module['start'])
+        expect(top).to_have_attribute('height','870')
+        self.assertEqual(page.evaluate(stored),modules)
+
+    def test_turn_in_place_rejects_corner_overhang_and_rotated_tap_collisions(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.locator('#dismiss-hint').click()
+        stored = "JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules"
+        for layout,modules,features in [
+            ('corner',[
+                dict(id=1,type='cabinet',row='back',start=600,width=800),
+                dict(id=2,type='cabinet',row='left',start=600,width=340,depth=800,turn=90)
+            ],[]),
+            ('island',[
+                dict(id=1,type='base',row='island',start=0,width=900),
+                dict(id=2,type='base',row='island',start=1300,width=600),
+                dict(id=3,type='stool',row='furniture',start=2100,width=450)
+            ],[]),
+            ('island',[dict(id=1,type='sink',row='island',start=0,width=900)],
+             [dict(type='duct',wall='front',start=1210,width=100,sill=950,height=300,depth=1200)]),
+        ]:
+            with self.subTest(layout=layout,modules=modules):
+                self.load_project(page,modules,layout=layout,features=features)
+                self.assertEqual(page.evaluate(stored),modules)
+                page.locator('#plan [data-module="1"]').click()
+                page.locator('#turn-module').click()
+                expect(page.locator('#editor-message')).to_contain_text('Для поворота')
+                self.assertEqual(page.evaluate(stored),modules)
 
     def test_free_table_angle_floating_bases_board_and_light_rail(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
