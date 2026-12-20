@@ -1326,6 +1326,8 @@
       $('size-error').textContent = lockedMessage;
       return;
     }
+    // Judge the new size against the shelf count the editor shows, not a stored count above capacity.
+    if (m.shelves != null) m.shelves = shelfCount(m);
     m.width = $('exact-width').valueAsNumber;
     m.height = $('exact-height').valueAsNumber;
     m.depth = $('exact-depth').valueAsNumber;
