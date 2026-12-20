@@ -356,14 +356,19 @@
       const side = row.axis === 'z';
       const reverse = module.row === 'right' || module.row === 'island';
       const origin = side ? row.x : row.z+(module.row === 'island' ? baseDepth : 0);
-      const near = origin+(reverse ? -260 : 15);
-      const far = origin+(reverse ? -15 : 260);
+      // Turning the cabinet carries the tap with it: to the aisle side or to one end of the footprint.
+      const a = (({left:90,right:270}[module.row] || 0)+(module.turn || 0))*Math.PI/180;
+      const along = Math.round(side ? Math.cos(a) : Math.sin(a)), deep = moduleDepth(module);
+      const [from,to] = along ? [deep/2-55,deep/2+55] : module.turn ? [deep-260,deep-15] : [15,260];
+      const [first,last] = along ? (along > 0 ? [15,260] : [module.width-260,module.width-15]) : [module.width/2-55,module.width/2+55];
+      const near = origin+(reverse ? -to : from);
+      const far = origin+(reverse ? -from : to);
       for (const f of features(s)) {
         if (!f.depth || f.sill >= 1180 || f.sill+f.height <= worktopHeight) continue;
         const b = featureBox(s,f);
         if (side ? b.x >= far || b.x+b.w <= near : b.z >= far || b.z+b.d <= near) continue;
-        const center = (side ? b.z-row.z : b.x-row.x)-module.width/2;
-        const left = Math.floor(center-55), right = Math.ceil(center+(side ? b.d : b.w)+55);
+        const edge = side ? b.z-row.z : b.x-row.x;
+        const left = Math.floor(edge-last), right = Math.ceil(edge+(side ? b.d : b.w)-first);
         ranges = ranges.flatMap(([a,b]) => [[a,Math.min(b,left)],[Math.max(a,right),b]])
           .filter(([a,b]) => a <= b);
       }
