@@ -911,7 +911,7 @@
       const item = button(title,{},() => {
         selected = null;
         closeEditor(true);
-        commit(copy(project),state,true);
+        if (!commit(copy(project),state,true,{restoreDraft:true})) return;
         $('studio').scrollIntoView();
         $('undo').focus({preventScroll:true});
         if (!pendingImport) $('project-status').textContent = 'Открыт предыдущий проект. Изменение можно отменить.';
@@ -1183,14 +1183,14 @@
     redo.length = 0;
     if (undo.length > 50) undo.shift();
   }
-  function commit(next, before = state, checkpoint = false) {
+  function commit(next, before = state, checkpoint = false, {restoreDraft = false} = {}) {
     if (JSON.stringify(next) === JSON.stringify(before)) return false;
     const reason = next.modules.filter(m => m.pose).map(m => {
       const old = before.modules.find(n => n.id === m.id);
       const oldTap = old && freeTapBlocker(before,old), tap = freeTapBlocker(next,m);
       const unchanged = oldTap && tap && JSON.stringify(oldTap) === JSON.stringify(tap) &&
         JSON.stringify(oriented(before,old)) === JSON.stringify(oriented(next,m));
-      return freeBlocker(next,m,unchanged);
+      return freeBlocker(next,m,restoreDraft || unchanged);
     }).find(Boolean);
     if (reason) {
       state = before;

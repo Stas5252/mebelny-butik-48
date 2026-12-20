@@ -1905,6 +1905,26 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#editor-message')).to_contain_text('пересекает смеситель')
         expect(page.locator('#module-angle')).to_have_value('270')
 
+    def open_saved_free_sink_conflict(self, page):
+        sink = dict(id=1,type='sink',row='free',start=0,width=600,pose=dict(x=1300,z=1400,angle=90))
+        duct = dict(type='duct',wall='left',start=1330,width=140,height=500,depth=1100,sill=900)
+        self.load_project(page,[sink],features=[duct])
+        expect(page.locator('#clearance-warning')).to_be_visible()
+        return sink
+
+    def test_recent_draft_recovers_saved_free_sink_conflict(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        sink = self.open_saved_free_sink_conflict(page)
+        page.once('dialog', lambda d: d.accept())
+        page.locator('#empty').click()
+        page.locator('#recent summary').click()
+        page.locator('#recent-list button').first.click()
+        expect(page.locator('#project-status')).to_contain_text('Открыт предыдущий проект')
+        expect(page.locator('#clearance-warning')).to_be_visible()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules"),[sink])
+
     def test_restore_duct_over_tap_preserves_both_and_warns_until_moved(self):
         context = self.browser.new_context()
         page = self.open_planner(context)
