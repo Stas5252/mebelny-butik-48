@@ -409,6 +409,25 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (m.id === focusId && pointer) p.addScaledVector(pointer.direction,pointer.offset);
       return p;
     }
+    // Project the camera-facing sides of the cabinet into the same overlay as dimensions.
+    function highlightConflict(m,center) {
+      const side = m.row === 'left' || m.row === 'right';
+      const half = {x:(side ? m.depth : m.width)/2,y:m.height/2,z:(side ? m.width : m.depth)/2};
+      const faces = [];
+      for (const [axis,u,v] of [['x','y','z'],['y','x','z'],['z','x','y']]) {
+        const distance = camera.position[axis]-center[axis];
+        if (Math.abs(distance) <= half[axis]) continue;
+        const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b]) => {
+          const p = center.clone();
+          p[axis] += Math.sign(distance)*half[axis];
+          p[u] += a*half[u];
+          p[v] += b*half[v];
+          return project(p);
+        });
+        if (corners.every(Boolean)) faces.push(`<path d="M${corners.join('L')}Z"/>`);
+      }
+      lines.push(`<g data-conflict="${m.id}">${faces.join('')}</g>`);
+    }
     function dimensions(m,showHeight) {
       const y = m.kind === 'upper' ? 1.455 : 0;
       const top = y+m.height, half = m.width/2;
@@ -447,10 +466,17 @@ window.createKitchenScene = function (host, onLost, edit) {
         heights.add(m.height);
       }
     }
-    if (numbered) for (const m of measuredParts) {
-      if (!m.number) continue;
-      const at = project(new T.Vector3(m.x,(m.kind === 'upper' ? 1.455 : 0)+m.height/2,m.z));
-      if (at) labels.push(`<g class="number" data-number="${m.id}" transform="translate(${at[0]} ${at[1]})"><circle r="12"/><text y="4.5">${m.number}</text></g>`);
+    for (const m of measuredParts) {
+      const showNumber = numbered && m.number;
+      if (!showNumber && !m.conflict) continue;
+      const center = new T.Vector3(m.x,(m.kind === 'upper' ? 1.455 : 0)+m.height/2,m.z);
+      if (m.id === focusId && pointer) center.addScaledVector(pointer.direction,pointer.offset);
+      if (m.conflict) highlightConflict(m,center);
+      const at = project(center);
+      if (!at) continue;
+      const number = showNumber ? `class="number" data-number="${m.id}"` : '';
+      const warning = m.conflict ? 'data-warning' : '';
+      labels.push(`<g ${number} ${warning} transform="translate(${at[0]} ${at[1]})"><circle r="12"/><text y="4.5">${showNumber ? m.number : '!'}</text></g>`);
     }
     measures.innerHTML = lines.join('')+labels.join('');
   }
