@@ -50,6 +50,17 @@ class RequestFormTests(unittest.TestCase):
   form.locator('[name=channel][value="Звонок"]').check()
   submit.click()
   self.assertIn('комментарии',self.page.locator('#mainFormStatus').inner_text())
+ def test_header_planner_and_menu_fit_at_320px(self):
+  self.page.set_viewport_size({'width':320,'height':700})
+  planner=self.page.locator('.hd__in > .hd__planner')
+  menu=self.page.locator('#bg')
+  for control in [planner,menu]:
+   bounds=control.bounding_box()
+   self.assertLessEqual(bounds['x']+bounds['width'],320)
+  self.assertGreaterEqual(menu.bounding_box()['width'],44)
+  self.assertEqual(planner.get_attribute('href'),'kitchen-3d.html')
+  menu.click()
+  self.assertEqual(menu.get_attribute('aria-expanded'),'true')
  def test_corner_keeps_the_one_known_wall(self):
   self.page.locator('[data-shape=corner]').click()
   self.page.locator('.kz-step.on[data-step="1"]').wait_for()
