@@ -1645,6 +1645,21 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(saved[1], dict(id=2, type='cabinet', width=600, depth=420, start=0, row='back'))
         context.close()
 
+    def test_tiers_label_preserved_individual_materials(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [dict(id=1,type='base',row='back',start=0,width=600,front={'facade':'plastic'}),
+                                 dict(id=2,type='base',row='back',start=600,width=600)])
+        page.locator('#editor-tabs [data-estimate]').click()
+        expect(page.locator('#estimate-tiers .tier-status')).to_contain_text('Индивидуальные материалы фасадов сохраняются')
+        cards = page.locator('#estimate-tiers [data-tier]')
+        for card in cards.all():
+            card.click()
+            expect(page.locator('#top-total')).to_have_text(card.locator('strong').inner_text())
+            self.assertEqual(page.evaluate("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
+                .modules.map(m => m.front?.facade ?? null)"""), ['plastic', None])
+
     def test_tiers_compare_change_and_share_same_layout(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         context.grant_permissions(['clipboard-read', 'clipboard-write'])

@@ -2013,6 +2013,8 @@
     }
   }
   function renderTiers(options,ref,currentTotal) {
+    const customMaterial = state.modules.some(m => m.front?.facade && solidFrontArea(m,state.finish));
+    const materialNote = 'Индивидуальные материалы фасадов сохраняются и учтены во всех ценах.';
     for (const panel of [$('estimate-tiers'),$('finish-tiers')]) {
       panel.hidden = !options.length;
       if (panel.hidden) continue;
@@ -2023,17 +2025,18 @@
         const details = option.details.join(' · ');
         const delta = option.total-currentTotal;
         card.setAttribute('aria-pressed',String(option.active));
-        card.title = details;
+        card.title = customMaterial ? details+'. '+materialNote : details;
         card.querySelector('strong').textContent = '≈ '+money.format(option.total);
         card.querySelector('small').textContent = compact ? option.details[0] : details;
         card.querySelector('span').textContent = option.active ? 'Выбрано' :
           option.restoresSample ? 'Образец '+ref.price :
           delta === 0 ? 'Та же цена' : (delta > 0 ? '+' : '−')+money.format(Math.abs(delta));
       }
-      panel.querySelector('.tier-status').textContent = ref?.unchanged
+      const status = ref?.unchanged
         ? 'Цена образца без правок — '+ref.price+'. Разница выше рассчитана по модулям, а не от цены образца.'
         : (active ? 'Выбрано: '+active.name : 'Своя отделка')+' · ≈ '+money.format(currentTotal)+
           (compact ? '' : '. Разница указана относительно текущей отделки.');
+      panel.querySelector('.tier-status').textContent = customMaterial ? status+'. '+materialNote : status;
     }
   }
   const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',basin:'Мойка',tap:'Смеситель',extractor:'Вытяжка',rail:'Рейлинг',total:'Ориентир'};
