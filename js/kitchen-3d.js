@@ -1839,14 +1839,19 @@
     const svg = $('plan');
     svg.querySelector('[data-measurement]')?.remove();
     if (!measuring) return;
-    const [a,b] = measuring;
+    const {points:[a,b],cursor} = measuring;
     $('measure-result').textContent = !a ? 'Укажите первую точку на плане.' : !b ? 'Укажите вторую точку.' :
-      'Расстояние: '+mm.format(Math.round(Math.hypot(b.x-a.x,b.y-a.y)))+' мм. Нажмите на план для нового замера.';
-    if (!a) return;
+      'Расстояние: '+mm.format(Math.round(Math.hypot(b.x-a.x,b.y-a.y)))+' мм. Укажите точку для нового замера.';
     const mark = shape('g',{'data-measurement':'','pointer-events':'none',fill:'#67499b',stroke:'white','stroke-width':12});
     if (b) mark.append(shape('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#67499b','stroke-width':20}));
-    for (const p of measuring) mark.append(shape('circle',{cx:p.x,cy:p.y,r:42}));
+    for (const p of measuring.points) mark.append(shape('circle',{cx:p.x,cy:p.y,r:42}));
+    if (cursor) mark.append(shape('path',{d:`M${cursor.x-65} ${cursor.y}h130 M${cursor.x} ${cursor.y-65}v130`,
+      stroke:'#67499b','stroke-width':20}));
     svg.append(mark);
+  }
+  function measurePoint(point) {
+    measuring.points = measuring.points.length === 1 ? [...measuring.points,point] : [point];
+    drawMeasurement();
   }
   function stopMeasurement() {
     if (!measuring) return;
@@ -1854,6 +1859,10 @@
     $('measure-plan').setAttribute('aria-pressed','false');
     $('measure-guide').hidden = true;
     $('viewport').classList.remove('measuring');
+    const plan = $('plan');
+    if (plan.contains(document.activeElement) || document.activeElement === $('cancel-measure')) $('measure-plan').focus({preventScroll:true});
+    plan.removeAttribute('tabindex');
+    plan.removeAttribute('aria-describedby');
     drawMeasurement();
   }
   function startMeasurement() {
@@ -1861,10 +1870,14 @@
     stopWall();
     closeEditor(true);
     setView('2d');
-    measuring = [];
+    measuring = {points:[],cursor:{x:Math.round(state.width/2),y:Math.round(state.depth/2)}};
     $('measure-plan').setAttribute('aria-pressed','true');
     $('measure-guide').hidden = false;
     $('viewport').classList.add('measuring');
+    const plan = $('plan');
+    plan.setAttribute('tabindex','0');
+    plan.setAttribute('aria-describedby','measure-instructions');
+    plan.focus({preventScroll:true});
     drawMeasurement();
   }
   let wallDrag;
@@ -1971,8 +1984,8 @@
       if (measuring) {
         const p = planPoint(e);
         const point = {x:Math.round(clamp(p.x,0,state.width)),y:Math.round(clamp(p.y,0,state.depth))};
-        measuring = measuring.length === 1 ? [...measuring,point] : [point];
-        drawMeasurement();
+        measuring.cursor = point;
+        measurePoint(point);
         return;
       }
       if (placement) {
@@ -2018,6 +2031,17 @@
     };
     for (const name of ['pointerup','pointercancel','lostpointercapture']) svg.addEventListener(name,end);
     svg.addEventListener('keydown',(e) => {
+      if (measuring) {
+        const delta = {ArrowLeft:[-50,0],ArrowRight:[50,0],ArrowUp:[0,-50],ArrowDown:[0,50]}[e.key];
+        if (!delta && e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        if (delta) {
+          const {x,y} = measuring.cursor;
+          measuring.cursor = {x:clamp(x+delta[0],0,state.width),y:clamp(y+delta[1],0,state.depth)};
+          drawMeasurement();
+        } else measurePoint(measuring.cursor);
+        return;
+      }
       const target = e.target.closest('[data-module]');
       if (!target || !['Enter',' ','ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(e.key)) return;
       e.preventDefault();

@@ -266,6 +266,24 @@ class KitchenPlannerTests(unittest.TestCase):
         page.evaluate("dispatchEvent(new Event('beforeprint'))")
         self.assertEqual(marks('#print-plan'),points)
 
+    def test_tape_measure_keyboard_does_not_move_cabinets(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page,[dict(id=1,type='base',row='back',start=600,width=600)])
+        page.locator('#measure-plan').press('Enter')
+        expect(page.locator('#plan')).to_be_focused()
+        page.keyboard.press('Enter')
+        page.keyboard.press('ArrowRight')
+        page.keyboard.press('ArrowDown')
+        page.keyboard.press('Space')
+        expect(page.locator('#measure-result')).to_contain_text('71 мм')
+        expect(page.locator('#plan [data-measurement] line')).to_be_visible()
+        self.assertEqual(page.evaluate('JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules[0].start'),600)
+        page.keyboard.press('Escape')
+        expect(page.locator('#measure-plan')).to_be_focused()
+        expect(page.locator('#plan [data-measurement]')).to_have_count(0)
+
     def test_phone_3d_touch_previews_before_confirming(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         if engine is not self.browser:
