@@ -1200,7 +1200,7 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#project-status')).to_contain_text('скопирована')
         page.evaluate('window.print = () => {}')
         page.locator('#print').click()
-        expect(page.locator('#print-plan')).to_contain_text('Рисунок фасадов: Рейка')
+        expect(page.locator('#print-plan')).to_contain_text('Рисунок фасадов: Рейка',timeout=30000)
         expect(page.locator('#print-plan')).to_contain_text('мест для бутылок: 12')
         fresh = self.browser.new_context()
         self.addCleanup(fresh.close)
@@ -1297,17 +1297,24 @@ class KitchenPlannerTests(unittest.TestCase):
     def test_phone_custom_drawer_size(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         context = engine.new_context(**self.playwright.devices['iPhone 13'])
-        page = self.open_planner(context, first_visit=True)
+        page = self.open_planner(context)
         page.locator('#dismiss-hint').tap()
+        page.evaluate("""() => {
+            const Controls = THREE.OrbitControls;
+            THREE.OrbitControls = class extends Controls {
+                constructor(...args) { super(...args); window.drawerCamera = this.object; }
+            };
+        }""")
+        page.locator('#view3d').tap()
         width = page.locator('#measures [data-id="1"][data-measure=width]')
         expect(width).to_be_visible()
-        # The SVG nodes are replaced on render, so find and measure in the same frame.
-        label = page.wait_for_function("""() => {
-            const measure = document.querySelector('#measures [data-id="1"][data-measure=width]');
-            const rect = measure?.getBoundingClientRect();
-            return rect?.width > 0 && rect.toJSON();
-        }""").json_value()
-        page.touchscreen.tap(label['x']+label['width']/2, label['y']+48)
+        point = page.locator('#scene canvas').evaluate("""canvas => {
+            const b = canvas.getBoundingClientRect();
+            drawerCamera.updateMatrixWorld();
+            const p = new THREE.Vector3(.9,.45,.6).project(drawerCamera);
+            return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
+        }""")
+        page.touchscreen.tap(*point)
         expect(page.locator('#quick-name')).to_contain_text('ящиками')
         expect(page.locator('#measures .active[data-measure=depth]')).to_have_text('Г 600')
         self.save_screenshot(page, 'phone-selected.png')

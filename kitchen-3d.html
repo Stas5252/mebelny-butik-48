@@ -272,8 +272,10 @@
             <label>Куда поставить<select id="add-wall"></select></label>
             <label>Категория<select id="category"><option value="lower">Нижние</option><option value="upper">Навесные</option><option value="tall">Высокие</option><option value="furniture">Мебель</option><option value="shelves">Полки</option><option value="equipment">Техника</option><option value="all">Все</option></select></label>
           </div>
-          <input id="search" type="search" placeholder="Поиск по каталогу" aria-label="Поиск по каталогу">
-          <label class="placement-mode"><input type="checkbox" id="place-manually"> Указать место на сцене</label>
+          <div class="catalog-actions">
+            <input id="search" type="search" placeholder="Поиск по каталогу" aria-label="Поиск по каталогу">
+            <label class="placement-mode"><input type="checkbox" id="place-manually"> Указать место на сцене</label>
+          </div>
           <p class="note catalog-drag-help">Карточку можно перетащить на сцену.</p>
           <div id="catalog" class="catalog"></div>
           <h3>В проекте</h3>

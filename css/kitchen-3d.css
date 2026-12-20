@@ -327,6 +327,9 @@ textarea{resize:vertical}
 @media(max-width:1000px){.tools .send,.project-tools [data-action=screenshot],.project-tools [data-action=draw-wall]{display:none}.camera-tools [data-motion]{display:none}}
 @media(max-width:820px),(max-width:1000px) and (max-height:500px){
   .catalog-drag-help{display:none}
+  .catalog-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center}
+  .catalog-actions #search{margin:0}
+  .catalog-actions input[type=checkbox]{flex:none}
   .wrap{width:calc(100% - 24px)}
   .estimate{display:block}
   .studio{display:flex;flex-direction:column;height:calc(100dvh - 62px - env(safe-area-inset-bottom));min-height:440px}
