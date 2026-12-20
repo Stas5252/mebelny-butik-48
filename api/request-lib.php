@@ -68,9 +68,12 @@ function valid_project_code($code): bool {
     $json = base64_decode($encoded, true);
     if ($json === false || rtrim(base64_encode($json), '=') !== $encoded) return false;
     $data = json_decode($json, false, 32);
+    $poses = null;
     if (is_array($data)) {
         [$layout,$width,$depth,$height,$finish,$modules] = array_pad($data,6,null);
         if (!($finish instanceof \stdClass)) return false;
+        $poses = $data[18] ?? null;
+        if ($poses !== null && !($poses instanceof \stdClass)) return false;
     } elseif ($data instanceof \stdClass) {
         $layout = $data->layout ?? null;
         $width = $data->width ?? null;
@@ -92,9 +95,10 @@ function valid_project_code($code): bool {
     $parts = $compact ? ($modules === '' ? [] : explode(';', $modules)) : $modules;
     if (!is_array($parts) || count($parts) > 48) return false;
     $ids = [];
+    $usedPoses = 0;
     foreach ($parts as $part) {
         if ($compact) {
-            if (!preg_match('/\A([0-9a-z]+),([A-Za-z]+[0-9]*),(back|left|right|island|furniture),([0-9a-z]+),([0-9a-z]+)(?:,[0-9a-z]+,[0-9a-z]+(?:,-?[0-9],[01])?)?\z/', $part, $fields)) return false;
+            if (!preg_match('/\A([0-9a-z]+),([A-Za-z]+[0-9]*),(back|left|right|island|furniture|free),([0-9a-z]+),([0-9a-z]+)(?:,([0-9a-z]+),([0-9a-z]+)(?:,-?[0-9],[01])?)?\z/', $part, $fields)) return false;
             [,$id,$type,$row,$start,$size] = $fields;
             [$id,$start,$size] = array_map(static fn($v) => (int)base_convert($v,36,10), [$id,$start,$size]);
         } elseif (is_array($part)) {
@@ -104,13 +108,31 @@ function valid_project_code($code): bool {
         } else return false;
         if (!is_int($id) || $id < 1 || $id > 1000000 || isset($ids[$id]) ||
             !in_array($type,$types,true) ||
-            !in_array($row,['back','left','right','island','furniture'],true) ||
+            !in_array($row,['back','left','right','island','furniture','free'],true) ||
             ($row === 'left' && !in_array($layout,['corner','u'],true)) ||
             ($row === 'right' && $layout !== 'u') || ($row === 'island' && $layout !== 'island') ||
             !is_int($start) || $start < 0 || !is_int($size) || $size < 1 ||
             $start + $size > (in_array($row,['left','right'],true) ? $depth : $width)) return false;
+        if ($row === 'free') {
+            $pose = $poses->{(string)$id} ?? null;
+            if (!$compact || $start !== 0 || !is_array($pose) || count($pose) !== 3) return false;
+            [$x,$z,$angle] = $pose;
+            if (!is_int($x) || !is_int($z) || !is_int($angle) || $angle < 0 || $angle > 359 ||
+                isset($data[13]->{(string)$id}) || isset($data[14]->{(string)$id})) return false;
+            $upper = in_array($type,['cabinet','hood','drying','shelves','wineUpper','glassUpper','lift','radius','cornerUpper','microwave'],true);
+            $moduleDepth = isset($fields[7]) ? (int)base_convert($fields[7],36,10) :
+                ($type === 'table' ? 750 : ($type === 'stool' ? 475 : ($upper && $type !== 'cornerUpper' ? 340 : 600)));
+            if ($moduleDepth < 1 || $moduleDepth > 750) return false;
+            $r = deg2rad($angle);
+            $halfX = (abs(cos($r))*$size+abs(sin($r))*$moduleDepth)/2;
+            $halfZ = (abs(sin($r))*$size+abs(cos($r))*$moduleDepth)/2;
+            if ($x-$halfX < -.001 || $x+$halfX > $width+.001 ||
+                $z-$halfZ < -.001 || $z+$halfZ > $depth+.001) return false;
+            $usedPoses++;
+        }
         $ids[$id] = true;
     }
+    if ($poses !== null && $usedPoses !== count(get_object_vars($poses))) return false;
     return true;
 }
 function handle_request(array $server, string $input, array $config, callable $send): array {

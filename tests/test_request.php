@@ -72,6 +72,19 @@ try {
         $invalid=$project;$invalid['project']['code']=$badCode;
         check(run_case($invalid,$server,$config,$mailer)['status']===422 && count($sent)===3,'invalid project link accepted');
     }
+    $freeCode = static function ($poses, $modules = '1,base,free,0,go') {
+        $data = array_pad(['line',3600,3000,2700,(object)[],$modules],18,null);
+        $data[] = $poses;
+        return rtrim(strtr(base64_encode(json_encode($data)),'+/','-_'),'=');
+    };
+    check(\MB48Requests\valid_project_code($freeCode((object)['1'=>[1400,1500,45]])), 'valid free pose rejected');
+    check(\MB48Requests\valid_project_code($freeCode((object)['1'=>[1300,170,0]],'1,radius,free,0,8c')), 'valid upper wall pose rejected');
+    foreach ([null, [[1400,1500,0]], (object)['1'=>[1400,1500,360]], (object)['1'=>[1400,1500,0.5]],
+              (object)['1'=>['1400',1500,0]], (object)['1'=>[300,300,45]],
+              (object)['1'=>[1400,1500,0],'2'=>[2400,1500,0]]] as $badPose) {
+        check(!\MB48Requests\valid_project_code($freeCode($badPose)), 'invalid free pose accepted');
+    }
+    check(!\MB48Requests\valid_project_code($freeCode((object)['1'=>[1400,1500,0]],'1,base,back,0,go')), 'row accepted a free pose');
     check(run_case($project,$server,$config,$mailer)['status']===200,'planner submission failed');
     $mail=$sent[3];
     check(str_contains($mail['body'],'3D-конструктор') && str_contains($mail['body'],'Ориентир: 120 000 ₽'),'planner summary missing');
