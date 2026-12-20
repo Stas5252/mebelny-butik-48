@@ -196,6 +196,21 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#undo').click()
         self.assertEqual(page.evaluate(stored+'[2].start'),3000)
 
+    def test_swap_unequal_cabinets_across_middle_cabinet(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=0,width=900),
+            dict(id=2,type='drawers',row='back',start=900,width=600),
+            dict(id=3,type='base',row='back',start=1500,width=600),
+        ])
+        page.locator('#plan [data-module="1"]').press('Enter')
+        page.locator('#swap-target').select_option('3')
+        page.locator('#swap-modules').press('Enter')
+        self.assertEqual(page.evaluate('JSON.parse(localStorage.getItem("mb48-kitchen-project-v1")).modules.map(m=>m.start)'),
+                         [1500,900,0])
+
     def test_plan_measurement_and_utilities_survive_share(self):
         context = self.browser.new_context(viewport={'width':1440,'height':960})
         self.addCleanup(context.close)

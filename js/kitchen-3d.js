@@ -752,10 +752,19 @@
   }
   function exchangePositions(project,m,other) {
     const near = other.start < m.start;
-    const starts = new Map([[m.id,near ? other.start : other.start+other.width-m.width],
-      [other.id,near ? m.start+m.width-other.width : m.start]]);
-    const next = {...project,modules:project.modules.map(n => starts.has(n.id) ? {...n,start:starts.get(n.id)} : n)};
-    return next.modules.filter(n => starts.has(n.id)).every(n => gaps(next,n).some(([a,b]) => n.start >= a && n.start <= b)) ? next : null;
+    const alignments = (module,target,leftFirst) => {
+      const left = target.start, right = left+target.width-module.width;
+      return leftFirst ? [left,right] : [right,left];
+    };
+    const fits = (next,n) => gaps(next,n).some(([a,b]) => n.start >= a && n.start <= b);
+    for (const first of alignments(m,other,near)) {
+      for (const second of alignments(other,m,!near)) {
+        const a = {...m,start:first}, b = {...other,start:second};
+        const next = {...project,modules:project.modules.map(n => n.id === a.id ? a : n.id === b.id ? b : n)};
+        if (fits(next,a) && fits(next,b)) return next;
+      }
+    }
+    return null;
   }
   function warnUnsaved(event) {
     event.preventDefault();
