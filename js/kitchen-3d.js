@@ -3073,6 +3073,7 @@
     $('turn-module').addEventListener('click',() => {
       const m = current();
       if (m?.type !== 'table') return;
+      if (m.locked) return announce(lockedMessage);
       const depth = m.width === standardDepth(m) ? undefined : m.width;
       edit({width:moduleDepth(m),depth});
     });
