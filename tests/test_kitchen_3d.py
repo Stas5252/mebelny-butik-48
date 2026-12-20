@@ -442,7 +442,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio28', url)
+                self.assertIn('?v=studio29', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
@@ -2592,6 +2592,36 @@ class KitchenPlannerTests(unittest.TestCase):
         copy.tap(trial=True)
         box = copy.bounding_box()
         self.assertLessEqual(box['y']+box['height'], page.locator('.dock').bounding_box()['y'])
+
+    def test_compact_mouse_drag_uses_plan_scale_after_clearing_add_notice(self):
+        context = self.browser.new_context(viewport={'width': 667, 'height': 375})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [dict(id=7,type='fridge',row='left',start=1200,width=600)], layout='corner')
+        page.locator('#dismiss-hint').click()
+        page.locator('#open-modules').click()
+        page.locator('#add-wall').select_option('back')
+        page.locator('[data-add=base]').click()
+        page.locator('#close-editor').click()
+        notice = page.locator('#notice')
+        expect(notice).to_contain_text('Добавлено:')
+        expect(notice).to_be_visible()
+        plan = page.locator('#plan')
+        x, y, initial_scale = plan.evaluate("""svg => {
+            const transform = svg.getScreenCTM();
+            const p = new DOMPoint(300, 1500).matrixTransform(transform);
+            return [p.x, p.y, transform.d];
+        }""")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        expect(notice).to_be_hidden()
+        scale = plan.evaluate('svg => svg.getScreenCTM().d')
+        self.assertNotEqual(scale,initial_scale)
+        page.mouse.move(x, y+500*scale, steps=4)
+        page.mouse.up()
+        saved_start = page.evaluate("""JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))
+            .modules.find(m => m.id === 7).start""")
+        self.assertEqual(saved_start,1700)
 
     def test_phone_camera_gestures_clear_preset(self):
         context = self.browser.new_context(viewport={'width': 390, 'height': 844},

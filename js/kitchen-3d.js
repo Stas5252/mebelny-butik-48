@@ -2001,19 +2001,20 @@
       const id = Number(target?.dataset.module);
       const m = state.modules.find((item) => item.id === id);
       drag = {id:e.pointerId,clientX:e.clientX,clientY:e.clientY,moved:false};
-      if (m) Object.assign(drag,{start:planPoint(e),module:m.id,from:m.start,snapshot:copy(state)});
       svg.setPointerCapture(e.pointerId);
       if (e.pointerType !== 'touch') select(id,false);
+      if (m) Object.assign(drag,{transform:svg.getScreenCTM().inverse(),module:m.id,from:m.start,snapshot:copy(state)});
     });
     svg.addEventListener('pointermove',(e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      if (!drag.moved && Math.hypot(e.clientX-drag.clientX,e.clientY-drag.clientY) < 7) return;
+      const dx = e.clientX-drag.clientX, dy = e.clientY-drag.clientY;
+      if (!drag.moved && Math.hypot(dx,dy) < 7) return;
       drag.moved = true;
       if (drag.module == null) return;
       const m = drag.snapshot.modules.find((item) => item.id === drag.module);
       state = drag.snapshot;
-      const p = planPoint(e);
-      const delta = rows(state)[m.row].axis === 'x' ? p.x-drag.start.x : p.y-drag.start.y;
+      const p = new DOMPoint(dx,dy,0,0).matrixTransform(drag.transform);
+      const delta = rows(state)[m.row].axis === 'x' ? p.x : p.y;
       const swapped = swapPositions(state,m,drag.from+delta);
       const pos = swapped ? null : dragPosition(m,drag.from,delta);
       state = swapped || {...state,modules:state.modules.map(n => n === m ? {...n,start:pos} : n)};
