@@ -39,6 +39,7 @@
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
   <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio49">
   <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio49">
+  <link rel="preload" as="script" id="models-script" href="js/GLTFLoader.js?v=128">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -225,6 +226,7 @@
           </div>
           <button data-icon="island" data-target="island">Острова и бары</button>
           <button data-icon="oven" data-kind="equipment">Техника</button>
+          <button type="button" data-tab="objects" data-icon="chair" aria-pressed="false">Предметы</button>
           <button data-icon="sink" data-target="basin">Мойки и смесители</button>
           <button data-icon="chair" data-kind="furniture">Интерьер</button>
           <button data-icon="handle" data-target="handles">Ручки</button>
@@ -287,6 +289,7 @@
               <button type="button" id="remove">Удалить</button>
             </div>
             <button type="button" class="wide" id="check-module">Проверить открывание</button>
+            <button type="button" class="wide" id="dress-module" hidden>На столешницу</button>
             <div class="fields" id="swap-controls" hidden>
               <label>С каким модулем<select id="swap-target"></select></label>
               <button type="button" id="swap-modules">Поменять местами</button>
@@ -377,6 +380,9 @@
             <label>Мойка<select id="basin"></select></label>
             <label>Смеситель<select id="tap"></select></label>
             <label>Вытяжка<select id="extractor"></select></label>
+            <label>Подвесы<select id="pendant"></select></label>
+            <label>Дизайн стола<select id="tableStyle"></select></label>
+            <label>Дизайн стула<select id="stoolStyle"></select></label>
             <label>Световая рейка<select id="lightRail"></select></label>
             <label>Рейлинг<select id="rail"></select></label>
             <label>Ориентация ручек<select id="grip"></select></label>
@@ -391,6 +397,24 @@
             <label>Глубина новых нижних<select id="lowerDepth"></select></label>
             <label>Глубина новых верхних<select id="upperDepth"></select></label>
           </div>
+        </section>
+        <section id="objects" class="panel" aria-labelledby="objects-title" hidden>
+          <h2 id="objects-title">Предметы</h2>
+          <label>Коллекция<select id="object-family">
+            <option value="prop">Техника и декор</option>
+            <option value="basin">Мойки</option>
+            <option value="tap">Смесители</option>
+            <option value="handles">Ручки</option>
+            <option value="tableStyle">Обеденные столы</option>
+            <option value="stoolStyle">Барные стулья</option>
+            <option value="pendant">Подвесные светильники</option>
+          </select></label>
+          <label id="object-place">Поставить на<select id="object-module"></select></label>
+          <p class="note" id="object-help"></p>
+          <button type="button" class="wide" id="object-add" hidden></button>
+          <div id="object-grid" role="group" aria-label="Модели"></div>
+          <button type="button" class="wide" id="object-remove" hidden>Убрать предмет</button>
+          <p class="note" id="object-status" role="status"></p>
         </section>
         <p class="editor-message" id="editor-message" role="status"></p>
         </div>
