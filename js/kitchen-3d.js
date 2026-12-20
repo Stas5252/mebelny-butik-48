@@ -1120,7 +1120,7 @@
   function swap(type) {
     const m = current();
     if (!m || !own(catalog,type) || type === m.type) return;
-    const replacement = {...m,type,shelves:undefined,divider:undefined};
+    const replacement = {...m,type,shelves:undefined,divider:undefined,angle:undefined,length:undefined};
     const widths = [...new Set([m.width,...catalog[type][2]])].sort((a,b) => Math.abs(a-m.width)-Math.abs(b-m.width));
     const choices = widths.flatMap(width => {
       const n = {...replacement,width};
