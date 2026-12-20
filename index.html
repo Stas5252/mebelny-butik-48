@@ -283,6 +283,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
 .nv a:hover, .nv a.active{opacity:1; color:#C8A87A !important}
 .nv a:hover::after, .nv a.active::after{transform:scaleX(1); background:#C8A87A}
 .hd__r{display:flex; align-items:center; gap:14px; flex:none}
+.hd__planner{color:inherit;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap}
 .hd__ph{font:500 15px/1.1 var(--sans); text-decoration:none; white-space:nowrap; letter-spacing:.01em}
 .hd__ph span{display:block; font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; opacity:.55; margin-top:4px}
 .bg{
@@ -822,6 +823,9 @@ p,.lead,.hero__sub,.st__c,.cd__d{
 .inp--full{grid-column:1/-1}
 .cns{grid-column:1/-1; display:flex; gap:11px; align-items:flex-start; font-size:12.5px; color:var(--ink-3); line-height:1.5}
 .cns input{margin-top:2px; accent-color:var(--clay)}
+.contact-channels{margin:0;padding:0;border:0;min-width:0}
+.contact-channels label{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-right:18px}
+.contact-channels input{width:18px;height:18px;accent-color:var(--clay)}
 .err{border-bottom-color:#B4472F !important}
 .done{display:none; text-align:center; padding:clamp(28px,4vw,56px) 0}
 .done.on{display:block; animation:qin .6s var(--e) both}
@@ -1190,6 +1194,8 @@ p,.lead,.hero__sub,.st__c,.cd__d{
 .partner-note a{color:var(--ink-2); text-underline-offset:3px}
 @media(min-width:1701px){.hd__in{gap:24px}.hd .lg{flex-direction:column; align-items:flex-start; gap:5px}.hd .nv{gap:12px}}
 @media(max-width:1700px){.nv,.hd__r{display:none}.bg{display:block}}
+.hd__in>.hd__planner{margin-left:auto}
+@media(min-width:1701px){.hd__in>.hd__planner{display:none}}
 @media(max-width:720px){.partner-grid{grid-template-columns:1fr}.partner-card .b{width:100%; justify-content:center}.partner-card__logo{margin-bottom:22px}}
 
 /* ========== 20. responsive ========== */
@@ -1324,7 +1330,6 @@ p,.lead,.hero__sub,.st__c,.cd__d{
     <nav class="nv" aria-label="Основная навигация">
       <a href="#cats">Направления</a>
       <a href="#calc">Расчёт</a>
-      <a href="kitchen-3d.html">3D-конструктор кухни</a>
       <a href="#quiz">Подбор</a>
       <a href="#works">Работы</a>
       <a href="#prod">Цех</a>
@@ -1333,8 +1338,10 @@ p,.lead,.hero__sub,.st__c,.cd__d{
       <a href="#reviews">Отзывы</a>
       <a href="#contacts">Контакты</a>
     </nav>
+    <a class="hd__planner" href="kitchen-3d.html">3D-конструктор</a>
     <button class="bg" id="bg" aria-label="Меню" aria-controls="mm" aria-expanded="false"><i></i><i></i><i></i></button>
     <div class="hd__r">
+      <a class="hd__planner" href="kitchen-3d.html">3D-конструктор</a>
       <a class="hd__ph" href="tel:+79042822376">+7 (904) 282-23-76<span>Липецк &middot; ежедневно 9–19</span></a>
       <a class="b b--sm b--lined" href="#cta" id="hdCta">Заказать замер <span class="ar">&rarr;</span></a>
     </div>
@@ -1378,9 +1385,10 @@ p,.lead,.hero__sub,.st__c,.cd__d{
       <h1 class="d1 r" style="--d:.15s">Кухни и&nbsp;шкафы, сделанные под&nbsp;вашу квартиру</h1>
       <p class="hero__sub r" style="--d:.5s">Проектируем, производим и&nbsp;ставим сами &mdash; без&nbsp;посредников, типовых решений и&nbsp;наценок. С&nbsp;2011&nbsp;года.</p>
       <div class="hero__act r" style="--d:.62s">
-        <a class="b b--paper" href="#calc">Рассчитать стоимость <span class="ar">&rarr;</span></a>
-        <a class="b b--lined" href="#quiz">Подобрать кухню</a>
-        <a class="b b--lined" href="poleznye-materialy.html">Статьи <span class="ar" aria-hidden="true">&rarr;</span></a>
+        <a class="b b--paper" href="#cta">Заказать замер <span class="ar">&rarr;</span></a>
+        <a class="b b--lined" href="#calc">Рассчитать кухню</a>
+        <a class="b b--lined" href="tel:+79042822376">Позвонить</a>
+        <a class="b b--lined" data-max-link href="https://max.ru/u/f9LHodD0cOL9nvKpl2yfY2g-sgJwDp6mS9ZNbPY0Vynfl8oBHYOJvNeLnLU" target="_blank" rel="noopener noreferrer">Написать в MAX</a>
       </div>
     </div>
 
@@ -2101,7 +2109,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
 
               <div>
                 <div style="font-size:12px; font-weight:700; margin-bottom:8px; color:var(--ink-2);">1. Как удобнее с&nbsp;вами связаться?</div>
-                <div class="kz-messengers" role="group" aria-label="Способ связи">
+                <div class="kz-messengers" role="group" aria-label="Способы связи (можно выбрать оба)">
                   <button type="button" class="kz-msg-btn on" data-msg="MAX" aria-pressed="true">
                     <svg viewBox="0 0 24 24" fill="none" width="18" height="18" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#2366F5"/><path d="M18 11.5a6 6 0 0 1-6 6H6v-6a6 6 0 1 1 12 0Z" fill="#fff"/><circle cx="12" cy="11.5" r="3.3" fill="#2366F5"/></svg>
                     <span>MAX</span>
@@ -2111,6 +2119,7 @@ p,.lead,.hero__sub,.st__c,.cd__d{
                     <span>Звонок</span>
                   </button>
                 </div>
+                <p id="kz-contact-status" role="status"></p>
               </div>
 
               <button type="submit" class="b b--paper b--full" id="kzSubmit" style="min-height:54px; font-size:14.5px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; background:linear-gradient(135deg, #F3DFBF 0%, #C8A87A 50%, #9B7846 100%) !important; color:#0E0D0B !important;">
@@ -2766,12 +2775,11 @@ p,.lead,.hero__sub,.st__c,.cd__d{
               <option>Мебель под лестницу</option><option>Мебель для ванной</option><option>Другое</option>
             </select>
           </label>
-          <label class="inp"><span class="field-label">Как с вами связаться?</span>
-            <select disabled name="channel" required aria-describedby="mainFormStatus">
-              <option value="" disabled selected>Выберите способ</option>
-              <option value="MAX">Написать в MAX</option><option value="Звонок">Позвонить</option>
-            </select>
-          </label>
+          <fieldset class="contact-channels inp--full">
+            <legend class="field-label">Как с вами связаться? Можно выбрать оба способа</legend>
+            <label><input disabled type="checkbox" name="channel" value="MAX" aria-describedby="mainFormStatus"> MAX</label>
+            <label><input disabled type="checkbox" name="channel" value="Звонок" aria-describedby="mainFormStatus"> Звонок</label>
+          </fieldset>
           <label class="inp"><span class="field-label">Имя</span><input disabled type="text" name="name" aria-describedby="mainFormStatus" placeholder="Имя" autocomplete="name" required maxlength="100"></label>
           <label class="inp"><span class="field-label">Телефон</span><input disabled type="tel" name="phone" aria-describedby="mainFormStatus" placeholder="+7 (___) ___-__-__" autocomplete="tel" required maxlength="30"></label>
           <label class="inp inp--full"><span class="field-label">Комментарий</span><textarea disabled name="comment" rows="3" aria-describedby="mainFormStatus" placeholder="Размеры, сроки, пожелания (необязательно)" maxlength="4000"></textarea></label>
@@ -3311,7 +3319,6 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
     dim1: '280',
     dim2: '160',
     noDims: false,
-    messenger: 'MAX',
     phone: ''
   };
 
@@ -3435,13 +3442,8 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
 
   $$('.kz-msg-btn').forEach(function(btn){
     btn.addEventListener('click', function(){
-      $$('.kz-msg-btn').forEach(function(b){
-        b.classList.remove('on');
-        b.setAttribute('aria-pressed', 'false');
-      });
-      btn.classList.add('on');
-      btn.setAttribute('aria-pressed', 'true');
-      state.messenger = btn.getAttribute('data-msg');
+      btn.setAttribute('aria-pressed', String(btn.classList.toggle('on')));
+      $('#kz-contact-status').textContent = '';
     });
   });
 
@@ -3473,13 +3475,19 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
       return;
     }
 
+    var channels = $$('.kz-msg-btn[aria-pressed="true"]').map(function(btn){return btn.dataset.msg;});
+    if (!channels.length) {
+      $('#kz-contact-status').textContent = 'Выберите хотя бы один способ связи.';
+      $('.kz-msg-btn').focus();
+      return;
+    }
     var dimensions = updatePreview();
     var leadText = 'Подбор кухни:\n' +
       (state.tier ? '• Образец из калькулятора: ' + state.tier + '\n' : '') +
       '• Форма: ' + state.shape + '\n' +
       applianceLines().map(function(line){ return '• ' + line; }).join('\n') + '\n' +
       '• Размеры кухни: ' + dimensions;
-    if(W.prepareContactProject) W.prepareContactProject(leadText,state.messenger);
+    if(W.prepareContactProject) W.prepareContactProject(leadText,channels.join(', '));
 
   });
 
@@ -3584,6 +3592,6 @@ window.prefillKitchenQuiz = function(shape, fridge, hood, len, tier){
 })();
 </script>
 <script src="js/contact-settings.js?v=20261103-legal2"></script>
-<script src="js/contacts.js?v=20261216-orders"></script>
+<script src="js/contacts.js?v=20261216-channels"></script>
 </body>
 </html>

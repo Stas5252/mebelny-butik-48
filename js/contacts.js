@@ -43,8 +43,12 @@
     field.style.height=(field.scrollHeight+2)+'px';
   }
   window.addEventListener('resize',resizeProjectSummary);
+  const channels = form ? Array.from(form.querySelectorAll('[name="channel"]')) : [];
+  function contactChannels(){
+    return channels.filter(field=>field.checked).map(field=>field.value).join(', ');
+  }
   function projectText(){
-    return description ? description+'\n• Способ связи: '+form.elements.channel.value : '';
+    return description ? description+(contactChannels()?'\n• Способ связи: '+contactChannels():'') : '';
   }
   function updateFurniture(){
     var other=form.elements.furniture.value==='Другое';
@@ -64,7 +68,7 @@
     document.getElementById('downloadContactDraft').hidden=true;
     document.getElementById('mainFormStatus').textContent='';
     form.elements.furniture.value='Кухня';
-    form.elements.channel.value=channel;
+    if(channel) channels.forEach(field=>{field.checked=channel.split(', ').includes(field.value);});
     updateFurniture();
     var box=document.getElementById('projectSummary');
     var field=document.getElementById('projectText');
@@ -122,18 +126,18 @@
       contactDraft='';
       document.getElementById('downloadContactDraft').hidden=true;
       var name=form.elements.name,phone=form.elements.phone,consent=form.elements.consent;
-      var furniture=form.elements.furniture,channel=form.elements.channel,comment=form.elements.comment;
-      [furniture,channel,name,phone,comment,consent].forEach(function(field){field.removeAttribute('aria-invalid');});
+      var furniture=form.elements.furniture,channel=contactChannels(),comment=form.elements.comment;
+      [furniture,...channels,name,phone,comment,consent].forEach(function(field){field.removeAttribute('aria-invalid');});
       if(!furniture.value){error('Выберите, какая мебель нужна.',furniture);return;}
-      if(!channel.value){error('Выберите способ связи: MAX или звонок.',channel);return;}
+      if(!channel){error('Выберите хотя бы один способ связи: MAX или звонок.',channels[0]);return;}
       if(furniture.value==='Другое' && !comment.value.trim()){error('Напишите в комментарии, какая мебель нужна.',comment);return;}
       if(!name.value.trim()){error('Укажите имя.',name);return;}
       if(!/^[78]\d{10}$/.test(phone.value.replace(/\D/g,''))){error('Укажите телефон РФ: 11 цифр, начиная с +7 или 8.',phone);return;}
       if(!consent.checked){error(contactEmail()?'Подтвердите отдельное согласие на обработку данных.':'Ознакомьтесь с проектом согласия и отметьте галочку для подготовки локального черновика.',consent);return;}
       var email=contactEmail();
-      var subject='Заявка: '+furniture.value+' — '+channel.value;
+      var subject='Заявка: '+furniture.value+' — '+channel;
       var quiz=description;
-      var body='Мебель: '+furniture.value+'\nСпособ связи: '+channel.value+'\nИмя: '+name.value.trim()+'\nТелефон: '+phone.value.trim()+
+      var body='Мебель: '+furniture.value+'\nСпособ связи: '+channel+'\nИмя: '+name.value.trim()+'\nТелефон: '+phone.value.trim()+
         (comment.value.trim()?'\n\nКомментарий: '+comment.value.trim():'')+(quiz?'\n\n'+quiz:'')+
         (email?'\n\nСогласие на обработку персональных данных для ответа на обращение: подтверждено.':'\n\nЛокальный черновик. Получатель не настроен; временные документы необходимо дополнить. Ознакомление с проектом согласия: отмечено.')+
         '\nРедакция согласия: '+settings.consentVersion+'.\nТекст: '+new URL('consent.html',location.href).href+
@@ -148,7 +152,7 @@
       if(endpoint){
         if(!requestId) requestId=newRequestId();
         var payload={requestId:requestId,name:name.value.trim(),phone:phone.value.trim(),comment:comment.value.trim(),
-          furniture:furniture.value,channel:channel.value,quiz:quiz,
+          furniture:furniture.value,channel:channel,quiz:quiz,
           consent:consent.checked,consentVersion:settings.consentVersion,website:form.elements.website?form.elements.website.value:''};
         sending=true;form.setAttribute('aria-busy','true');
         var fields=Array.from(form.elements),disabled=fields.map(function(field){return field.disabled;});
@@ -177,7 +181,8 @@
     form.addEventListener('input',function(event){
       if(sending) return;
       if(event.target===form.elements.furniture) updateFurniture();
-      if(event.target===form.elements.channel && description){
+      if(channels.includes(event.target) && description){
+        channels.forEach(field=>field.removeAttribute('aria-invalid'));
         document.getElementById('projectText').value=projectText();
         resizeProjectSummary();
       }

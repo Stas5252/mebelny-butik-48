@@ -2204,10 +2204,17 @@
     let sending = false;
     let lastBody;
     let requestId;
+    const channels = [...form.querySelectorAll('[name="channel"]')];
     form.addEventListener('submit',async (event) => {
       event.preventDefault();
       if (sending || !form.reportValidity()) return;
       const fields = form.elements;
+      const channel = channels.filter(field => field.checked).map(field => field.value).join(', ');
+      if (!channel) {
+        status.textContent = 'Выберите хотя бы один способ связи: MAX или звонок.';
+        channels[0].focus();
+        return;
+      }
       const name = fields.name.value.trim();
       const phone = fields.phone.value.trim();
       if (!name) { status.textContent = 'Укажите имя.'; fields.name.focus(); return; }
@@ -2221,7 +2228,7 @@
         status.textContent = 'Ссылка слишком длинная для заявки. Скопируйте ссылку на проект и свяжитесь с салоном.';
         return;
       }
-      const body = {name,phone,furniture:'Кухня',channel:fields.channel.value,project,comment:fields.comment.value.trim(),
+      const body = {name,phone,furniture:'Кухня',channel,project,comment:fields.comment.value.trim(),
         consent:fields.consent.checked,consentVersion:settings.consentVersion,website:fields.website.value};
       const bodyString = JSON.stringify(body);
       if (bodyString !== lastBody || !requestId) {

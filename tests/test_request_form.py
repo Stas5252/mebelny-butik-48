@@ -20,7 +20,7 @@ class RequestFormTests(unittest.TestCase):
  def tearDown(self):self.context.close()
  def fill(self):
   self.page.locator('#mainForm [name=furniture]').select_option('Кухня')
-  self.page.locator('#mainForm [name=channel]').select_option('MAX')
+  self.page.locator('#mainForm [name=channel][value=MAX]').check()
   self.page.locator('#mainForm [name=name]').fill('Татьяна')
   self.page.locator('#mainForm [name=phone]').fill('+7 (900) 123-45-67')
   self.page.locator('#mainForm [name=comment]').fill('Кухня & остров, 270 см')
@@ -47,7 +47,7 @@ class RequestFormTests(unittest.TestCase):
   form.locator('[name=furniture]').select_option('Другое')
   submit.click()
   self.assertIn('способ связи',self.page.locator('#mainFormStatus').inner_text())
-  form.locator('[name=channel]').select_option('Звонок')
+  form.locator('[name=channel][value="Звонок"]').check()
   submit.click()
   self.assertIn('комментарии',self.page.locator('#mainFormStatus').inner_text())
  def test_corner_keeps_the_one_known_wall(self):
@@ -75,8 +75,9 @@ class RequestFormTests(unittest.TestCase):
   for _ in range(3):self.page.locator('#kzNext').click()
   self.page.locator('[data-msg="Звонок"]').click()
   self.page.locator('#kzSubmit').click()
-  self.assertEqual(self.page.locator('#mainForm [name=channel]').input_value(),'Звонок')
-  self.page.locator('#mainForm [name=channel]').select_option('MAX')
+  self.assertEqual(self.page.locator('#mainForm [name=channel]:checked').evaluate_all('(fields) => fields.map(field => field.value)'),['MAX','Звонок'])
+  self.assertIn('Способ связи: MAX, Звонок',self.page.locator('#projectText').input_value())
+  self.page.locator('#mainForm [name=channel][value="Звонок"]').uncheck()
   self.assertIn('Способ связи: MAX',self.page.locator('#projectText').input_value())
   sent=[]
   def capture(route):

@@ -62,8 +62,10 @@ try {
     check(run_case(payload('33333333-3333-4333-8333-333333333333'),$server,$config,$mailer)['status']===429,'rate limit not enforced');
     $server['REMOTE_ADDR']='192.0.2.6';
     $quiz=payload('44444444-4444-4444-8444-444444444444');
+    $quiz['channel']='MAX, Звонок';
     $quiz['quiz']="Подбор кухни:\n• Форма: Прямая\n• Размеры кухни: 270 см";
     check(run_case($quiz,$server,$config,$mailer)['status']===200 && str_contains($sent[2]['body'],$quiz['quiz']),'quiz missing');
+    check($sent[2]['subject']==='Заявка: Кухня — MAX, Звонок' && str_contains($sent[2]['body'],'Способ связи: MAX, Звонок'),'missing combined channels');
     $project=payload('55555555-5555-4555-8555-555555555555');
     $project['project']=['code'=>'dGVzdA','details'=>'Шкаф 600 мм','overview'=>'Ориентир: 120 000 ₽'];
     check(run_case($project,$server,$config,$mailer)['status']===200,'planner submission failed');

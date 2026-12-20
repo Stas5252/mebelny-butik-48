@@ -87,7 +87,7 @@ function handle_request(array $server, string $input, array $config, callable $s
     if (($data['consentVersion'] ?? '') !== CONSENT_VERSION) return result(422, 'Обновите страницу и подтвердите актуальную редакцию согласия.');
     $furniture = $data['furniture'] ?? '';
     $channel = $data['channel'] ?? '';
-    if (!in_array($furniture,FURNITURE,true) || !in_array($channel,['MAX','Звонок'],true)) {
+    if (!in_array($furniture,FURNITURE,true) || !in_array($channel,['MAX','Звонок','MAX, Звонок'],true)) {
         return result(422, 'Обновите страницу и выберите мебель и способ связи.');
     }
     $comment = trim($data['comment'] ?? '');
