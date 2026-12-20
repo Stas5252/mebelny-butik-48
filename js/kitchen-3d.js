@@ -1870,6 +1870,7 @@
   function startMeasurement() {
     setPlacement();
     stopWall();
+    notify('');
     closeEditor(true);
     setView('2d');
     measuring = {points:[],cursor:{x:Math.round(state.width/2),y:Math.round(state.depth/2)}};

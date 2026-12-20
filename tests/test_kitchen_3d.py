@@ -318,6 +318,7 @@ class KitchenPlannerTests(unittest.TestCase):
         cursor = page.locator('#plan [data-measurement] path').bounding_box()
         guide = page.locator('#measure-guide').bounding_box()
         self.assertLessEqual(cursor['y']+cursor['height'],guide['y'])
+        expect(page.locator('#notice')).to_be_hidden()
         self.save_screenshot(page,'phone-keyboard-measure.png')
 
     def test_phone_3d_touch_previews_before_confirming(self):
@@ -375,7 +376,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio26', url)
+                self.assertIn('?v=studio27', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
