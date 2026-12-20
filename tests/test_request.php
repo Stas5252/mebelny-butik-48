@@ -69,11 +69,16 @@ try {
     check(run_case($quiz,$server,$config,$mailer)['status']===200 && str_contains($sent[2]['body'],$quiz['quiz']),'quiz missing');
     check($sent[2]['subject']==='Заявка: Кухня — MAX, Звонок' && str_contains($sent[2]['body'],'Способ связи: MAX, Звонок'),'missing combined channels');
     $project=payload('55555555-5555-4555-8555-555555555555');
-    $project['project']=['code'=>'dGVzdA','details'=>'Шкаф 600 мм','overview'=>'Ориентир: 120 000 ₽'];
+    $code = rtrim(strtr(base64_encode('["line",3600,3000,2700,{},"1,base,back,0,go",null,[]]'), '+/', '-_'), '=');
+    $project['project']=['code'=>$code,'details'=>'Шкаф 600 мм','overview'=>'Ориентир: 120 000 ₽'];
+    foreach (['a','dGVzdA',rtrim(base64_encode('["line",3600,3000,2700,{},"1,unknown,back,0,go"]'),'=')] as $badCode) {
+        $invalid=$project;$invalid['project']['code']=$badCode;
+        check(run_case($invalid,$server,$config,$mailer)['status']===422 && count($sent)===3,'invalid project link accepted');
+    }
     check(run_case($project,$server,$config,$mailer)['status']===200,'planner submission failed');
     $mail=$sent[3];
     check(str_contains($mail['body'],'3D-конструктор') && str_contains($mail['body'],'Ориентир: 120 000 ₽'),'planner summary missing');
-    check($mail['link']==='https://mebelbutik-48.online/kitchen-3d.html#project=dGVzdA' && str_contains($mail['attachments']['kitchen.txt'],'Шкаф 600 мм'),'planner details missing');
+    check($mail['link']==='https://mebelbutik-48.online/kitchen-3d.html#project='.$code && str_contains($mail['attachments']['kitchen.txt'],'Шкаф 600 мм'),'planner details missing');
     $stored=file_get_contents($state);
     check(!str_contains($stored,'Татьяна') && !str_contains($stored,'Кухня') && !str_contains($stored,'192.0.2.5'),'contact data persisted in limiter');
     echo "PASS: validation, consent, origin, recipient, duplicate prevention, failures, retry and rate limit\n";

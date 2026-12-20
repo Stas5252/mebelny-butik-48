@@ -63,6 +63,57 @@ function result(int $status, string $message, bool $ok = false, string $id = '')
 function valid_text($value, int $max): bool {
     return is_string($value) && preg_match('//u', $value) === 1 && preg_match_all('/./us', $value) <= $max;
 }
+function valid_project_code($code): bool {
+    if (!is_string($code) || !preg_match('/\A[A-Za-z0-9_-]{1,9999}\z/', $code)) return false;
+    $encoded = strtr($code, '-_', '+/');
+    $json = base64_decode($encoded, true);
+    if ($json === false || rtrim(base64_encode($json), '=') !== $encoded) return false;
+    $data = json_decode($json, false, 32);
+    if (is_array($data)) {
+        [$layout,$width,$depth,$height,$finish,$modules] = array_pad($data,6,null);
+        if (!($finish instanceof \stdClass)) return false;
+    } elseif ($data instanceof \stdClass) {
+        $layout = $data->layout ?? null;
+        $width = $data->width ?? null;
+        $depth = $data->depth ?? null;
+        $height = $data->height ?? null;
+        $modules = $data->modules ?? null;
+        if (!is_array($modules)) return false;
+    } else return false;
+    if (!in_array($layout,['line','corner','u','island'],true) ||
+        !is_int($width) || $width < 1800 || $width > 9000 ||
+        !is_int($depth) || $depth < 1800 || $depth > 9000 ||
+        !is_int($height) || $height < 2200 || $height > 4000 ||
+        ($layout === 'island' && ($width < 2400 || $depth < 2700))) return false;
+    $types = ['base','drawers','sink','oven','dishwasher','cabinet','hood','fridge','freeFridge','tall','bottle',
+        'drying','shelves','bar','appliance','ovenTower','duoTower','microwave','wine','wineBase','wineUpper',
+        'drawers2','drawers4','openBase','glassBase','glassUpper','lift','glassTall','openTall','hob','ovenOnly',
+        'niche','radius','cornerUpper','stool','table'];
+    $compact = is_string($modules);
+    $parts = $compact ? ($modules === '' ? [] : explode(';', $modules)) : $modules;
+    if (!is_array($parts) || count($parts) > 48) return false;
+    $ids = [];
+    foreach ($parts as $part) {
+        if ($compact) {
+            if (!preg_match('/\A([0-9a-z]+),([A-Za-z]+[0-9]*),(back|left|right|island|furniture),([0-9a-z]+),([0-9a-z]+)(?:,[0-9a-z]+,[0-9a-z]+(?:,-?[0-9],[01])?)?\z/', $part, $fields)) return false;
+            [,$id,$type,$row,$start,$size] = $fields;
+            [$id,$start,$size] = array_map(static fn($v) => (int)base_convert($v,36,10), [$id,$start,$size]);
+        } elseif (is_array($part)) {
+            [$id,$type,$row,$start,$size] = array_pad($part,5,null);
+        } elseif ($part instanceof \stdClass) {
+            [$id,$type,$row,$start,$size] = [$part->id ?? null,$part->type ?? null,$part->row ?? null,$part->start ?? null,$part->width ?? null];
+        } else return false;
+        if (!is_int($id) || $id < 1 || $id > 1000000 || isset($ids[$id]) ||
+            !in_array($type,$types,true) ||
+            !in_array($row,['back','left','right','island','furniture'],true) ||
+            ($row === 'left' && !in_array($layout,['corner','u'],true)) ||
+            ($row === 'right' && $layout !== 'u') || ($row === 'island' && $layout !== 'island') ||
+            !is_int($start) || $start < 0 || !is_int($size) || $size < 1 ||
+            $start + $size > (in_array($row,['left','right'],true) ? $depth : $width)) return false;
+        $ids[$id] = true;
+    }
+    return true;
+}
 function handle_request(array $server, string $input, array $config, callable $send): array {
     if (($server['REQUEST_METHOD'] ?? '') !== 'POST') return result(405, 'Используйте форму заявки.');
     if (($config['accept_requests'] ?? false) !== true) return result(503, 'Онлайн-заявки временно недоступны. Позвоните в салон: +7 (904) 282-23-76.');
@@ -100,8 +151,7 @@ function handle_request(array $server, string $input, array $config, callable $s
         return result(422, 'Проверьте параметры кухни.');
     }
     if ($project !== null) {
-        if ($quiz !== '' || !is_array($project) || !is_string($project['code'] ?? null) ||
-            !preg_match('/\A[A-Za-z0-9_-]{1,9999}\z/', $project['code']) ||
+        if ($quiz !== '' || !is_array($project) || !valid_project_code($project['code'] ?? null) ||
             !valid_text($project['overview'] ?? null,1000) || !trim($project['overview']) ||
             !valid_text($project['details'] ?? null,6000) || !trim($project['details'])) {
             return result(422, 'Проверьте проект кухни.');

@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import socket
@@ -35,10 +36,11 @@ class RequestEmailTests(unittest.TestCase):
                                 break
                         except OSError:
                             time.sleep(.05)
+                    code = base64.urlsafe_b64encode(b'["line",3600,3000,2700,{},"1,base,back,0,go",null,[]]').decode().rstrip('=')
                     for furniture, extra in [
                         ('Мебель под лестницу', {}),
                         ('Кухня', {'quiz':'Подбор кухни:\n• Форма: Угловая'}),
-                        ('Кухня', {'project':{'overview':'Модулей: 10', 'code':'dGVzdA', 'details':'Тумба 600 мм'}})
+                        ('Кухня', {'project':{'overview':'Модулей: 1', 'code':code, 'details':'Тумба 600 мм'}})
                     ]:
                         payload = dict(requestId=str(uuid.uuid4()), name='Тест', phone='+79000000000',
                                        comment='Рама <b> & зеркало', furniture=furniture, channel='Звонок',
@@ -66,7 +68,7 @@ class RequestEmailTests(unittest.TestCase):
                             self.assertIn('Угловая', html)
                         if 'project' in extra:
                             self.assertIn('Тумба 600 мм', files['kitchen.txt'])
-                            self.assertIn('Модулей: 10', html)
-                            self.assertIn('href="https://mebelbutik-48.online/kitchen-3d.html#project=dGVzdA"', html)
+                            self.assertIn('Модулей: 1', html)
+                            self.assertIn(f'href="https://mebelbutik-48.online/kitchen-3d.html#project={code}"', html)
                 finally:
                     server.terminate()
