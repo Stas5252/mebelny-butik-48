@@ -207,7 +207,7 @@
   const innerHeight = (m,finish = state.finish) => moduleHeight(m)-trim(category(m),finish)-36;
   const maxShelves = (m,finish) => Math.max(0,Math.min(9,Math.floor((innerHeight(m,finish)-100)/118)));
   const standardShelves = (m,finish) => Math.min(shelfDefaults[m.type],maxShelves(m,finish));
-  const shelfCount = (m,finish) => Math.min(m.shelves ?? 9,standardShelves(m,finish) < (m.shelves ?? 0) ? maxShelves(m,finish) : m.shelves ?? standardShelves(m,finish));
+  const shelfCount = (m,finish) => Math.min(m.shelves ?? standardShelves(m,finish),maxShelves(m,finish));
   function storageSpec(m) {
     if (!own(shelfDefaults,m.type)) return '';
     const n = shelfCount(m), columns = m.divider ? 2 : 1;
@@ -529,7 +529,7 @@
         .map(([k]) => [k,m.front[k]]));
       if (Object.keys(front).length && supportsCustomFront(m,s.finish)) item.front = front;
       if (own(shelfDefaults,m.type)) {
-        if (Number.isInteger(m.shelves) && m.shelves >= 0 && m.shelves <= maxShelves(m,s.finish)) item.shelves = m.shelves;
+        if (Number.isInteger(m.shelves) && m.shelves >= 0 && m.shelves <= 9) item.shelves = m.shelves;
         if (m.divider === true) item.divider = true;
       }
       if (m.locked === true) item.locked = true;
