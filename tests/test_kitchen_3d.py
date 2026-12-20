@@ -581,7 +581,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio33', url)
+                self.assertIn('?v=studio34', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
