@@ -2239,7 +2239,8 @@ class KitchenPlannerTests(unittest.TestCase):
                           'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak',
                           'wall': 'linen', 'backsplash': 'stone', 'lighting': 'led', 'cornice': 'none',
                           'basin': 'steel', 'tap': 'steel', 'extractor': 'builtIn', 'rail': 'none',
-                          'grip': 'horizontal', 'corpus': 'facade', 'edge': 'same', 'plinthHeight': '100', 'topThickness': '38', 'board': '18', 'lightRail': 'none', 'lowerDepth': '600', 'upperDepth': '340'})
+                          'grip': 'horizontal', 'corpus': 'facade', 'edge': 'same', 'plinthHeight': '100', 'topThickness': '38', 'board': '18', 'lightRail': 'none', 'lowerDepth': '600', 'upperDepth': '340',
+                          'pendant': 'dome', 'tableStyle': 'nord', 'stoolStyle': 'cafe'})
         saved = page.evaluate('(key) => localStorage.getItem(key)', key)
         project['layout'] = ['line']
         page.goto(share())
