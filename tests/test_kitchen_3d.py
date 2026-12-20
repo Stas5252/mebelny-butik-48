@@ -148,11 +148,14 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#guide-title')).to_have_text('О конструкторе')
         page.locator('#guide-next').tap()
         expect(page.locator('#guide-title')).to_have_text('Поставьте шкаф')
+        expect(page.locator('#guide-text')).to_contain_text('«Место вручную»')
         self.save_screenshot(page,'phone-guide.png')
         page.locator('#guide-close').tap()
         page.locator('#dismiss-hint').tap()
         page.get_by_role('button',name='О конструкторе').tap()
         expect(page.locator('#guide-count')).to_have_text('Шаг 1 из 5')
+        page.locator('#guide-next').tap()
+        expect(page.locator('#guide-text')).to_contain_text('«Место вручную»')
         page.locator('#guide-close').tap()
         page.locator('#open-editor').tap()
         page.locator('[data-tab=modules]').tap()
@@ -161,7 +164,7 @@ class KitchenPlannerTests(unittest.TestCase):
             expect(page.locator('#catalog button')).to_have_count(1)
             expect(page.locator('[data-add=dishwasher]')).to_be_visible()
         page.locator('[data-catalog-width=dishwasher]').select_option('450')
-        page.locator('#place-manually').check()
+        page.get_by_role('checkbox',name='Место вручную',exact=True).check()
         page.locator('[data-add=dishwasher]').tap()
         expect(page.locator('#editor')).to_be_hidden()
         expect(page.locator('#placement-name')).to_have_text('Тумба под посудомойку: нажмите на место установки')
@@ -442,7 +445,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio29', url)
+                self.assertIn('?v=studio30', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
