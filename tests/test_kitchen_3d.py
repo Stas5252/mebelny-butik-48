@@ -232,7 +232,8 @@ class KitchenPlannerTests(unittest.TestCase):
         other.locator('#object-remove').click()
         expect(other.locator('[data-object=espresso]')).to_have_attribute('aria-pressed','false')
         page.locator('#view2d').click()
-        page.locator('#plan [data-module="1"]').click()
+        page.locator('[data-tab=modules]').click()
+        page.locator('#module-list button').first.click()
         page.locator('#quick-type').select_option('sink')
         page.wait_for_function("""() => {
             const m = JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules.find(m => m.id===1);
