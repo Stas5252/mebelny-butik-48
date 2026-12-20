@@ -266,6 +266,29 @@ class KitchenPlannerTests(unittest.TestCase):
         page.evaluate("dispatchEvent(new Event('beforeprint'))")
         self.assertEqual(marks('#print-plan'),points)
 
+    def test_utilities_at_adjacent_walls_do_not_overlap(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [])
+        page.get_by_text('Коммуникации',exact=True).click()
+        for index,(kind,wall,start) in enumerate([('water','back',0),('drain','back',0),('socket','left',150)]):
+            page.locator('#utility-type').select_option(kind)
+            page.locator('#add-utility').click()
+            page.locator(f'[data-utility-wall="{index}"]').select_option(wall)
+            position = page.locator(f'[data-utility-start="{index}"]')
+            position.fill(str(start))
+            position.press('Tab')
+        for selector in ['#plan','#print-plan']:
+            if selector == '#print-plan':
+                page.evaluate("dispatchEvent(new Event('beforeprint'))")
+            points = page.locator(selector+' [data-utility] circle').evaluate_all(
+                'items => items.map(c => [c.cx.baseVal.value,c.cy.baseVal.value])')
+            self.assertEqual(len(points),3)
+            for i,(x,y) in enumerate(points):
+                for other_x,other_y in points[:i]:
+                    self.assertGreaterEqual((x-other_x)**2+(y-other_y)**2,143**2)
+
     def test_tape_measure_keyboard_does_not_move_cabinets(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
