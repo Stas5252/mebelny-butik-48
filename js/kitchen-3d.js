@@ -1667,11 +1667,11 @@
   const sliding = new Set(['drawers','drawers2','drawers4','bottle']);
   function frontFrame(s,m) {
     // Local x runs along the facade, z points into the aisle.
-    const b = box(s,m,moduleDepth(m));
-    const [x,z,a,c] = {
-      back:[b.x,b.z+b.d,1,0],left:[b.x+b.w,b.z+b.d,0,-1],
-      right:[b.x,b.z,0,1],island:[b.x+b.w,b.z,-1,0]
-    }[m.row];
+    const b = box(s,m,moduleDepth(m)), r = real(m), t = (m.turn || 0)*Math.PI/180;
+    const [a0,c0] = {back:[1,0],left:[0,-1],right:[0,1],island:[-1,0]}[m.row];
+    const cos = Math.round(Math.cos(t)), sin = Math.round(Math.sin(t));
+    const a = a0*cos+c0*sin, c = c0*cos-a0*sin;
+    const x = b.x+b.w/2-a*r.width/2-c*moduleDepth(r)/2, z = b.z+b.d/2-c*r.width/2+a*moduleDepth(r)/2;
     const turn = (u,v,w,d,cos,sin) => {
       const dx = w*cos-d*sin, dz = w*sin+d*cos;
       return {x:u+Math.min(0,dx),z:v+Math.min(0,dz),w:Math.abs(dx),d:Math.abs(dz)};
@@ -1700,15 +1700,15 @@
     );
     const checks = [];
     for (const m of s.modules) {
-      const kind = category(m), w = m.width, name = moduleName(m,s.finish);
+      const kind = category(m), r = real(m), w = r.width, name = moduleName(m,s.finish);
       const low = kind === 'upper' ? 1455 : kind === 'furniture' ? 0 : trim('tall',s.finish);
       const high = (kind === 'upper' ? low : 0)+moduleHeight(m);
       bodies.push({...box(s,m,moduleDepth(m)),id:m.id,name,low,high});
-      if (kind === 'furniture' || standalone(m,s.finish) || m.turn) continue;
+      if (kind === 'furniture' || standalone(m,s.finish)) continue;
       const frame = frontFrame(s,m);
       const drawer = sliding.has(m.type);
       const split = hinged.has(m.type) && w >= 600 && !['cornerUpper','niche'].includes(m.type);
-      const radius = drawer ? Math.min(500,moduleDepth(m)-50) : w/(split ? 2 : 1)-10;
+      const radius = drawer ? Math.min(500,moduleDepth(r)-50) : w/(split ? 2 : 1)-10;
       const reach = s.finish.handles === 'push' ? 0 : s.finish.handles === 'gola' && kind !== 'tall' && !m.type.startsWith('glass') ? 15 : 42;
       const top = high-(kind === 'lower' ? +s.finish.topThickness || 38 : 0);
       const glass = m.type.startsWith('glass');
@@ -1718,7 +1718,7 @@
       const y = kind === 'upper' ? low+(glass ? 131 : 65) : kind === 'tall' ? low+(top-low)*(glass ? .52 : .55) : top-(glass ? 131 : 67);
       const handles = [];
       if (drawer || hinged.has(m.type)) checks.push({
-        m,frame,drawer,split,radius,reach,low,top,handles
+        m:r,frame,drawer,split,radius,reach,low,top,handles
       });
       const handle = (center,width,y,height,depth) => {
         const grip = {start:center-width/2,end:center+width/2,low:y-height/2,high:y+height/2};
