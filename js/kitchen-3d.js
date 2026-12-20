@@ -303,26 +303,31 @@
     return [a.u,a.v,b.u,b.v].every(axis =>
       Math.abs(dot([a.x-b.x,a.z-b.z],axis)) < radius(a,axis)+radius(b,axis)-.001);
   }
+  function collisionRange(a,b,axisIndex) {
+    if (!overlappingHeight(a,b)) return null;
+    let lo = -Infinity, hi = Infinity;
+    for (const axis of [a.u,a.v,b.u,b.v]) {
+      const offset = dot([b.x-a.x,b.z-a.z],axis), reach = radius(a,axis)+radius(b,axis)-.001;
+      const speed = axis[axisIndex];
+      if (Math.abs(speed) < 1e-9) {
+        if (Math.abs(offset) >= reach) return null;
+      } else {
+        const first = (offset-reach)/speed, last = (offset+reach)/speed;
+        lo = Math.max(lo,Math.min(first,last));
+        hi = Math.min(hi,Math.max(first,last));
+      }
+    }
+    return lo < hi ? [lo,hi] : null;
+  }
   function excludeFreeModules(s,module,row,ranges) {
     const blockers = s.modules.filter(n => n.pose && n.id !== module.id);
     if (!blockers.length || !ranges.length) return ranges;
     const a = oriented(s,{...module,start:0});
     for (const m of blockers) {
-      const b = oriented(s,m);
-      if (!overlappingHeight(a,b)) continue;
-      let lo = -Infinity, hi = Infinity;
-      for (const axis of [a.u,a.v,b.u,b.v]) {
-        const offset = dot([b.x-a.x,b.z-a.z],axis), reach = radius(a,axis)+radius(b,axis)-.001;
-        const speed = axis[row.axis === 'x' ? 0 : 1];
-        if (Math.abs(speed) < 1e-9) {
-          if (Math.abs(offset) >= reach) {hi = lo;break;}
-        } else {
-          const first = (offset-reach)/speed, last = (offset+reach)/speed;
-          lo = Math.max(lo,Math.min(first,last));
-          hi = Math.min(hi,Math.max(first,last));
-        }
-      }
-      if (lo < hi) ranges = ranges.flatMap(([x,y]) =>
+      const blocked = collisionRange(a,oriented(s,m),row.axis === 'x' ? 0 : 1);
+      if (!blocked) continue;
+      const [lo,hi] = blocked;
+      ranges = ranges.flatMap(([x,y]) =>
         [[x,Math.min(y,Math.floor(lo))],[Math.max(x,Math.ceil(hi)),y]].filter(([l,r]) => l <= r));
     }
     return ranges;
@@ -472,8 +477,14 @@
       // The deepest cabinet extends the slab across every module and any gaps between them.
       const far = Math.max(footprint.z+footprint.d+islandOverhang,top ? top.z+top.d : 0);
       if (far > s.depth) return [];
+      const near = footprint.z-islandLip;
+      const profile = rectangle({x:0,z:near,w:0,d:far-near},worktopHeight-Number(s.finish.topThickness),worktopHeight);
+      for (const m of s.modules.filter(m => m.pose)) {
+        const blocked = collisionRange(profile,oriented(s,m),0);
+        if (blocked) obstacles.push({x:blocked[0],w:blocked[1]-blocked[0],z:near,d:far-near});
+      }
       for (const b of obstacles) {
-        if (b.z >= far || b.z+b.d <= footprint.z-islandLip) continue;
+        if (b.z >= far || b.z+b.d <= near) continue;
         if (top && top.x < b.x+b.w && top.x+top.w > b.x) return [];
         occupy(top && top.x >= b.x+b.w ? 0 : b.x-row.x-islandLip,
           top && top.x+top.w <= b.x ? row.end : b.x+b.w-row.x+islandLip);

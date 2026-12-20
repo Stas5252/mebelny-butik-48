@@ -250,6 +250,22 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(part['row'],'free')
         self.assertAlmostEqual(part['pose']['x'],300,delta=5)
 
+    def test_catalog_add_finds_island_slot_clear_of_worktop_overhang(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page,[
+            *[dict(id=i+1,type='base',row='back',start=i*900,width=900) for i in range(4)],
+            dict(id=5,type='base',row='free',start=0,width=600,pose=dict(x=900,z=2440,angle=0)),
+        ],layout='island')
+        page.locator('[data-tab=modules]').click()
+        page.locator('#search').fill('ПММ')
+        page.locator('[data-add=dishwasher]').click()
+        project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(len(project['modules']),6)
+        self.assertEqual(project['modules'][-1]['row'],'island')
+        self.assertGreaterEqual(project['modules'][-1]['start'],620)
+
     def test_free_bases_snap_and_block_overlap_but_allow_upper_above(self):
         context = self.browser.new_context(viewport={'width':1440,'height':960})
         self.addCleanup(context.close)
