@@ -1795,6 +1795,25 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertGreaterEqual(saved['modules'][0]['start']+300-55,450)
         context.close()
 
+    def test_free_sink_warns_for_duct_over_rotated_tap_until_clear(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='sink',row='free',start=0,width=600,pose=dict(x=1300,z=1400,angle=90)),
+        ], features=[dict(type='duct',wall='left',start=1330,width=140,height=500,depth=1100,sill=900)])
+        page.locator('#view2d').click()
+        expect(page.locator('#clearance-warning')).to_contain_text('пересекает смеситель')
+        expect(page.locator('#clearance-warning')).to_be_visible()
+        page.locator('#plan [data-module="1"]').press('Enter')
+        page.locator('#module-angle').fill('270')
+        page.locator('#module-angle').press('Tab')
+        expect(page.locator('#clearance-warning')).to_be_hidden()
+        page.locator('#module-angle').fill('90')
+        page.locator('#module-angle').press('Tab')
+        expect(page.locator('#editor-message')).to_contain_text('пересекает смеситель')
+        expect(page.locator('#module-angle')).to_have_value('270')
+
     def test_restore_duct_over_tap_preserves_both_and_warns_until_moved(self):
         context = self.browser.new_context()
         page = self.open_planner(context)

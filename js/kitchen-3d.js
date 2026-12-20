@@ -327,11 +327,18 @@
     }
     return ranges;
   }
-  function freeBlocker(s,m) {
+  const rectangle = ({x,z,w,d},bottom,top) => ({x:x+w/2,z:z+d/2,w,d,u:[1,0],v:[0,1],bottom,top});
+  function freeTapBlocker(s,m) {
+    if (m.type !== 'sink' || !m.pose) return null;
+    const a = oriented(s,m);
+    const offset = 15-a.d/2+245/2;
+    const tap = {...a,x:a.x+a.v[0]*offset,z:a.z+a.v[1]*offset,w:110,d:245,bottom:a.top,top:a.top+292};
+    return features(s).find(f => f.depth && intersects(tap,rectangle(featureBox(s,f),f.sill,f.sill+f.height)));
+  }
+  function freeBlocker(s,m,allowOldTap = false) {
     const a = oriented(s,m), [x,z] = extent(a);
     if (a.x-x < -.001 || a.x+x > s.width+.001 || a.z-z < -.001 || a.z+z > s.depth+.001 || a.top > s.height)
       return 'модуль выходит за границы помещения';
-    const rectangle = ({x,z,w,d},bottom,top) => ({x:x+w/2,z:z+d/2,w,d,u:[1,0],v:[0,1],bottom,top});
     for (const f of features(s)) if (intersects(a,rectangle(featureBox(s,f,f.type === 'window' ? 1 : undefined),f.sill,f.sill+f.height)))
       return 'мешает «'+featureNames[f.type]+'»';
     for (const c of cornerUnits(s)) if (intersects(a,rectangle({...c,w:cornerSize,d:cornerSize},0,worktopHeight)))
@@ -340,7 +347,9 @@
     if (top && m.row !== 'island' && intersects(a,rectangle(top,worktopHeight-Number(s.finish.topThickness),worktopHeight)))
       return 'мешает столешница острова';
     const other = s.modules.find(n => n.id !== m.id && intersects(a,oriented(s,n)));
-    return other ? 'мешает «'+moduleName(other,s.finish)+'»' : '';
+    const tap = !allowOldTap && freeTapBlocker(s,m);
+    return other ? 'мешает «'+moduleName(other,s.finish)+'»' :
+      tap ? 'Препятствие «'+featureNames[tap.type]+'» пересекает смеситель.' : '';
   }
   function freeModule(m,x,z,angle = moduleAngle(m)) {
     const r = real(m);
@@ -765,7 +774,7 @@
       if (start !== null) s.modules.push({...item,start});
     }
     for (const item of free) {
-      if (freeBlocker(s,item)) return null;
+      if (freeBlocker(s,item,true)) return null;
       s.modules.push(item);
     }
     const restored = new Map(s.modules.map(m => [m.id,m]));
@@ -1129,7 +1138,13 @@
   }
   function commit(next, before = state, checkpoint = false) {
     if (JSON.stringify(next) === JSON.stringify(before)) return false;
-    const reason = next.modules.filter(m => m.pose).map(m => freeBlocker(next,m)).find(Boolean);
+    const reason = next.modules.filter(m => m.pose).map(m => {
+      const old = before.modules.find(n => n.id === m.id);
+      const oldTap = old && freeTapBlocker(before,old), tap = freeTapBlocker(next,m);
+      const unchanged = oldTap && tap && JSON.stringify(oldTap) === JSON.stringify(tap) &&
+        JSON.stringify(oriented(before,old)) === JSON.stringify(oriented(next,m));
+      return freeBlocker(next,m,unchanged);
+    }).find(Boolean);
     if (reason) {
       state = before;
       render();
@@ -2879,7 +2894,8 @@
   }
   const labels = {modules:'Модули',facades:'Доплата за фасады',worktop:'Столешница',handles:'Ручки',plinth:'Цоколь',floor:'Пол',wall:'Стены',backsplash:'Фартук',lighting:'Подсветка',cornice:'Карниз',basin:'Мойка',tap:'Смеситель',extractor:'Вытяжка',rail:'Рейлинг',total:'Ориентир'};
   function tapConflict(m) {
-    return m.type === 'sink' && !m.pose && !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b);
+    if (m.pose) return !!freeTapBlocker(state,m);
+    return m.type === 'sink' && !gaps(state,m,{keepLegacy:true}).some(([a,b]) => m.start >= a && m.start <= b);
   }
   function sampleCode(project) {
     const modules = project.modules.map(m => ({
