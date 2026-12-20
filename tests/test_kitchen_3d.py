@@ -2264,6 +2264,23 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#top-total')).to_have_text('от 284 000 ₽')
         self.assertFalse(errors)
 
+    def test_locking_and_new_cabinet_depth_keep_sample_price(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.on('dialog', lambda dialog: dialog.accept())
+        page.locator('#editor-tabs [data-samples]').click()
+        page.locator('[data-sample=soloStandard]').click()
+        page.locator('#sample-list .primary').first.click()
+        page.locator('#next-modules').click()
+        page.locator('#module-list button').nth(1).click()
+        page.locator('#lock-module').click(force=True)
+        page.locator('#lowerDepth').select_option('500',force=True)
+        page.locator('#grip').select_option('vertical',force=True)
+        expect(page.locator('#top-total')).to_contain_text('≈')
+        page.locator('#grip').select_option('horizontal',force=True)
+        expect(page.locator('#top-total')).to_have_text('от 98 000 ₽')
+
     def test_showroom_restoring_standard_shelves_restores_sample_price(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)

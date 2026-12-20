@@ -1127,6 +1127,11 @@
     if (!current()) return;
     const next = copy(state);
     const m = next.modules.find((item) => item.id === selected);
+    if (m.locked && ((desired ?? m.start) !== m.start || (change.row ?? m.row) !== m.row)) {
+      renderEditor();
+      announce(lockedMessage);
+      return;
+    }
     Object.assign(m,change);
     if (!supportsCustomFront(m,next.finish)) delete m.front;
     if (!validSize(next,m)) {
@@ -1305,7 +1310,12 @@
     const next = copy(state);
     const m = next.modules.find(item => item.id === selected);
     if (!m) return;
+    const from = m.start;
     m.start = rows(next)[m.row].start+$('exact-start').valueAsNumber;
+    if (m.locked && m.start !== from) {
+      $('size-error').textContent = lockedMessage;
+      return;
+    }
     m.width = $('exact-width').valueAsNumber;
     m.height = $('exact-height').valueAsNumber;
     m.depth = $('exact-depth').valueAsNumber;
@@ -1639,6 +1649,7 @@
       const top = high-(kind === 'lower' ? 38 : 0);
       const glass = m.type.startsWith('glass');
       const vertical = kind === 'tall' || glass;
+      const side = s.finish.grip === 'vertical' && !vertical && hinged.has(m.type) && s.finish.handles !== 'gola';
       const length = glass ? 146 : w*(split ? .22 : .4);
       const y = kind === 'upper' ? low+(glass ? 131 : 65) : kind === 'tall' ? low+(top-low)*(glass ? .52 : .55) : top-(glass ? 131 : 67);
       const handles = [];
@@ -1670,7 +1681,8 @@
       } else if (hinged.has(m.type) || ['bottle','dishwasher'].includes(m.type)) {
         for (const u of split ? [w/4,3*w/4] : [w/2]) {
           const center = glass ? u+(u>w/2 ? -1 : 1)*(radius/2-16) : u;
-          handle(center,vertical ? 16 : length,y,vertical ? length : 16,reach);
+          if (side) handle(u+(split && u>w/2 ? -1 : 1)*(w/(split ? 4 : 2)-40),16,kind === 'upper' ? low+100 : top-100,128,reach);
+          else handle(center,vertical ? 16 : length,y,vertical ? length : 16,reach);
         }
       }
     }
@@ -2034,7 +2046,7 @@
       drag = {id:e.pointerId,clientX:e.clientX,clientY:e.clientY,moved:false};
       svg.setPointerCapture(e.pointerId);
       if (e.pointerType !== 'touch') select(id,false);
-      if (m?.locked) announce(lockedMessage);
+      if (m?.locked) {drag.locked = m.id;announce(lockedMessage);}
       else if (m) Object.assign(drag,{transform:svg.getScreenCTM().inverse(),module:m.id,from:m.start,snapshot:copy(state)});
     });
     svg.addEventListener('pointermove',(e) => {
@@ -2059,7 +2071,8 @@
       const old = drag;
       drag = null;
       if (old.module == null) {
-        if (!old.moved) deselect();
+        if (old.locked != null) select(old.locked,!old.moved);
+        else if (!old.moved) deselect();
       } else if (!old.moved) select(old.module,true);
       else {
         if (e.pointerType === 'touch') select(old.module,false);
@@ -2368,10 +2381,12 @@
   function sampleCode(project) {
     const modules = project.modules.map(m => ({
       ...m,
+      locked:undefined,
       shelves:m.shelves === standardShelves(m) ? undefined : m.shelves,
       front:solidFrontArea(m,project.finish) ? m.front : undefined
     }));
-    return projectCode({...project,modules});
+    const {lowerDepth,upperDepth} = initial.finish;
+    return projectCode({...project,finish:{...project.finish,lowerDepth,upperDepth},modules});
   }
   function sampleReference() {
     const sample = samples[state.sample];
@@ -2388,7 +2403,8 @@
     const fit = ['Фасады: '+finishes.facade[state.finish.facade][0]+', '+colors[state.finish.color][0],
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
       'Рисунок фасадов: '+finishes.profile[state.finish.profile][0],
-      ...['worktop','handles','plinth','floor','wall','backsplash','lighting','cornice','basin','tap','extractor','rail'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0])];
+      ...['worktop','handles','plinth','floor','wall','backsplash','lighting','cornice','basin','tap','extractor','rail'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0]),
+      ...(state.finish.grip === 'vertical' && !['gola','push'].includes(state.finish.handles) ? ['Ориентация ручек: вертикально'] : [])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
