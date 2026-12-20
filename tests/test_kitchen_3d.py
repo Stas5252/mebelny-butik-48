@@ -126,6 +126,7 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertIn('Ориентир',text)
         rows = [line.split(';') for line in text.splitlines()]
         self.assertEqual([row[-1] != '""' for row in rows[1:4]],[True,True,False])
+        expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
         with page.expect_download() as shot:
             page.locator('#scene-shot').click()
         self.assertEqual(shot.value.path().read_bytes()[:8],b'\x89PNG\r\n\x1a\n')
