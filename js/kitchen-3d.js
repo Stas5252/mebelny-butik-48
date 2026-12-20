@@ -1170,7 +1170,6 @@
     const m = current();
     if (!m || !own(catalog,type) || type === m.type) return;
     const replacement = {...real(m),type,shelves:undefined,divider:undefined,angle:undefined,length:undefined,turn:undefined};
-    if (!hasCounter(replacement)) delete replacement.prop;
     const widths = [...new Set([m.width,...catalog[type][2]])].sort((a,b) => Math.abs(a-m.width)-Math.abs(b-m.width));
     const choices = widths.flatMap(width => {
       const n = {...replacement,width};
@@ -1218,6 +1217,7 @@
       return;
     }
     Object.assign(m,change);
+    if (!hasCounter(m)) delete m.prop;
     if (!supportsCustomFront(m,next.finish)) delete m.front;
     if (!validSize(next,m)) {
       renderEditor();

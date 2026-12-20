@@ -231,6 +231,13 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(other.locator('#basin')).to_have_value('double')
         other.locator('#object-remove').click()
         expect(other.locator('[data-object=espresso]')).to_have_attribute('aria-pressed','false')
+        page.locator('#view2d').click()
+        page.locator('#plan [data-module="1"]').click()
+        page.locator('#quick-type').select_option('sink')
+        page.wait_for_function("""() => {
+            const m = JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules.find(m => m.id===1);
+            return m.type === 'sink' && !m.prop;
+        }""")
 
     def test_missing_blender_file_keeps_3d_available(self):
         context = self.browser.new_context()
