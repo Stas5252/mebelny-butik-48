@@ -3549,6 +3549,22 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(recovered['features'], [project['features'][1], project['features'][3]])
         context.close()
 
+    def test_adding_note_keeps_starter_openings_automatic(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        page.locator('#menu-more summary').click()
+        page.locator('#menu-more [data-info=notes]').click()
+        page.locator('#note-text').fill('Проверить окно')
+        page.locator('#info .primary').click()
+        page.keyboard.press('Escape')
+        page.locator('[data-tab=room]').click()
+        page.locator('#room-depth').fill('2700')
+        page.locator('#room-depth').press('Tab')
+        expect(page.locator('#room-depth')).to_have_value('2700')
+        page.locator('.room-details summary').click()
+        expect(page.locator('#feature-0-start')).to_have_value('1620')
+
     def test_reopened_automatic_openings_follow_room_dimensions(self):
         context = self.browser.new_context()
         context.grant_permissions(['clipboard-read', 'clipboard-write'])

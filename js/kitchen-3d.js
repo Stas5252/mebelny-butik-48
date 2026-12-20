@@ -3330,10 +3330,10 @@
       });
       const field = element('textarea','',{id:'note-text',rows:3,maxlength:300,placeholder:'Например: розетка под вытяжку, высота хозяйки 160 см','aria-label':'Новый комментарий'});
       const add = button('Добавить комментарий',{class:'primary'},() => {
-        const text = field.value.trim();
+        const text = field.value.replace(/\s+/g,' ').trim();
         if (!text) {field.focus();return;}
         if (notes.length >= 20) {notify('В проекте может быть до 20 комментариев.');return;}
-        const next = restore({...state,notes:[...notes,text]});
+        const next = {...state,notes:[...notes,text]};
         if (projectCode(next).length >= projectCodeLimit) {notify('Комментарии не помещаются в проект. Сократите текст или удалите старые.');return;}
         commit(next);
         showNotes();
