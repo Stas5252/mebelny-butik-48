@@ -117,13 +117,14 @@ window.createKitchenScene = function (host, onLost, edit) {
     if (pointer?.id !== event.pointerId) return;
     if (!pointer.moved && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y) < 6) return;
     const line = pointerRay(event);
-    if (Math.abs(line.direction.dot(pointer.plane.normal)) < .015) return;
-    const point = line.intersectPlane(pointer.plane,new T.Vector3());
-    if (!point) return;
+    const point = Math.abs(line.direction.dot(pointer.plane.normal)) < .015 ? null : line.intersectPlane(pointer.plane,new T.Vector3());
+    const floor = line.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-pointer.origin.y),new T.Vector3());
+    // A ray that misses the wall's drag plane can still point at another row.
+    if (!point && !floor) return;
     if (!pointer.moved && event.pointerType === 'touch') edit.start(pointer.module,true);
     pointer.moved = true;
-    const floor = line.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-pointer.origin.y),new T.Vector3());
-    pointer.offset = edit.move(point.sub(pointer.origin).dot(pointer.direction)*1000,floor && {x:floor.x*1000,z:floor.z*1000});
+    pointer.offset = edit.move(point ? point.sub(pointer.origin).dot(pointer.direction)*1000 : pointer.offset*1000,
+      floor && {x:floor.x*1000,z:floor.z*1000});
     positionOutline();
   }
   canvas.addEventListener('pointermove',movePointer);
