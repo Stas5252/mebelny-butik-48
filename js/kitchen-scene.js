@@ -723,6 +723,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.356,0,false);
     }
     const thick = (+s.finish.topThickness || 38)/1000, toe = (+s.finish.plinthHeight || 100)/1000+.003;
+    const board = (+s.finish.board || 18)/1000, floating = s.finish.plinth === 'float';
     const edgeColor = {dark:'#2b2b2b',light:'#ece7dc',steel:'#b9bdbd'}[s.finish.edge];
     const edging = edgeColor && mat(edgeColor,edgeColor === '#b9bdbd' ? .35 : .6);
     function rim(group,x,y,z,w,d) {
@@ -782,7 +783,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       top(edge,z,x+w-edge,d);
     }
     for (const {x,z,size} of corners) {
-      slab(x+.016,0,z+.013,size-.035,toe-.002,size-.035,plinth);
+      if (!floating) slab(x+.016,0,z+.013,size-.035,toe-.002,size-.035,plinth);
       slab(x+.003,toe-.003,z+.003,size-.006,.891-thick-toe,size-.006,facade);
       top(x,z,size,size);
     }
@@ -820,8 +821,10 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
       if (furniture) {
         if (type === 'table') {
-          box(cabinet,0,.725,0,w,.05,d,countertop);
-          for (const xx of [-1,1]) for (const zz of [-1,1]) box(cabinet,xx*(w/2-.08),.35,zz*(d/2-.08),.055,.70,.055,walnut);
+          const tw = m.angle ? m.length/1000 : w, td = m.angle ? .75 : d;
+          if (m.angle) cabinet.rotation.y += m.angle*Math.PI/180;
+          box(cabinet,0,.725,0,tw,.05,td,countertop);
+          for (const xx of [-1,1]) for (const zz of [-1,1]) box(cabinet,xx*(tw/2-.08),.35,zz*(td/2-.08),.055,.70,.055,walnut);
         } else {
           part(cabinet,new T.CylinderGeometry(.21,.21,.045,24),walnut,0,.727,0);
           part(cabinet,new T.CylinderGeometry(.03,.038,.69,12),frameMat,0,.355,0);
@@ -947,9 +950,9 @@ window.createKitchenScene = function (host, onLost, edit) {
       } else {
         box(cabinet,0,y+h/2,0,w-.005,h,d-.011,frameMat);
       }
-      box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,shell);
-      if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,shell);
-      if (!upper && type !== 'bar') box(cabinet,0,toe/2+.0035,-.038,w-.008,toe-.001,d-.096,plinth);
+      box(cabinet,-w/2+board/2,y+h/2,0,board,h,d,shell);
+      if (type !== 'radius') box(cabinet,w/2-board/2,y+h/2,0,board,h,d,shell);
+      if (!upper && type !== 'bar' && !floating) box(cabinet,0,toe/2+.0035,-.038,w-.008,toe-.001,d-.096,plinth);
       if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,shell);
       if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-thick/2,.011,w,d+.022);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
@@ -1138,6 +1141,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (upper) {
         box(cabinet,0,y-.012,-.032,w-.022,.018,d-.07,type==='hood' ? steel : pale);
         if (s.finish.lighting === 'led') box(cabinet,0,y-.024,d*.26,w*.73,.007,.018,glow,false);
+        if (s.finish.lightRail === 'trim' && type !== 'hood') box(cabinet,0,y-.02,d/2-.009,w,.04,.018,face);
         if (s.finish.cornice === 'trim' && y+h+.056 <= H) box(cabinet,0,y+h+.028,.012,w,.056,d+.032,face);
         if (s.finish.rail === 'steel' && type !== 'hood') {
           const z=-d/2+.045;

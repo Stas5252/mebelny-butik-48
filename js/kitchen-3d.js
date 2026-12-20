@@ -113,7 +113,7 @@
     'upper-facade':{same:['Как нижние'],...colors},
     worktop:{laminate:['Пластик HPL', 4300, '#5d4f42'], compact:['Компакт-плита', 9600, '#343436'], stone:['Искусственный камень', 16300, '#ddd7c9'], wood:['Дуб',9600,'#e5c998']},
     handles:{bar:['Накладные', 550, '#9e7542'], black:['Чёрные', 760, '#272322'], gola:['Профиль Gola', 1280, '#756e65'], push:['Push-to-open',0,'#272322']},
-    plinth:{color:['В цвет фасадов', 650], black:['Чёрный', 1050], aluminum:['Алюминий', 1580]},
+    plinth:{color:['В цвет фасадов', 650], black:['Чёрный', 1050], aluminum:['Алюминий', 1580], float:['Без цоколя, парящие базы', 0]},
     floor:{oak:['Дубовый паркет',0], tile:['Светлая плитка',0]},
     wall:{linen:['Тёплый белый','#ffffff'],sand:['Песочный','#e4c8a7'],mist:['Серо-голубой','#bfcfda']},
     backsplash:{tile:['Плитка'],glass:['Стекло'],stone:['Камень'],none:['Без фартука']},
@@ -128,6 +128,8 @@
     corpus:{facade:['В цвет фасадов'],white:['Белый','#f1efe9'],oak:['Дуб','#c9a878'],graphite:['Графит','#3a3c3d']},
     plinthHeight:{80:['80 мм'],100:['100 мм'],120:['120 мм'],150:['150 мм']},
     topThickness:{28:['28 мм'],38:['38 мм'],60:['60 мм']},
+    board:{16:['16 мм'],18:['18 мм']},
+    lightRail:{none:['Без рейки'],trim:['В цвет фасадов']},
     lowerDepth:{500:['500 мм'],560:['560 мм'],600:['600 мм']},
     upperDepth:{300:['300 мм'],340:['340 мм'],400:['400 мм']}
   };
@@ -135,7 +137,7 @@
   const constraints = {width:[1800,9000], depth:[1800,9000], height:[2200,4000]};
   const initial = {
     layout:'corner', width:3600, depth:3000, height:2700,
-    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none',grip:'horizontal',corpus:'facade',edge:'same',plinthHeight:'100',topThickness:'38',lowerDepth:'600',upperDepth:'340'},
+    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none',grip:'horizontal',corpus:'facade',edge:'same',plinthHeight:'100',topThickness:'38',board:'18',lightRail:'none',lowerDepth:'600',upperDepth:'340'},
     modules:[
       {id:1,type:'drawers',row:'back',start:600,width:600},
       {id:2,type:'sink',row:'back',start:1200,width:600},
@@ -204,20 +206,22 @@
     color:m.front?.color ?? (category(m) === 'upper' ? upperColor(finish) : finish.color)
   });
   const customTypes = new Set([...Object.keys(shelfDefaults),'drawers','drawers2','drawers4','bottle']);
-  const innerHeight = (m,finish = state.finish) => moduleHeight(m)-trim(category(m),finish)-36;
+  const board = finish => +finish?.board || 18;
+  const innerHeight = (m,finish = state.finish) => moduleHeight(m)-trim(category(m),finish)-2*board(finish);
   const maxShelves = (m,finish) => Math.max(0,Math.min(9,Math.floor((innerHeight(m,finish)-100)/118)));
   const standardShelves = (m,finish) => Math.min(shelfDefaults[m.type],maxShelves(m,finish));
   const shelfCount = (m,finish) => Math.min(m.shelves ?? standardShelves(m,finish),maxShelves(m,finish));
   function storageSpec(m) {
     if (!own(shelfDefaults,m.type)) return '';
     const n = shelfCount(m), columns = m.divider ? 2 : 1;
-    const w = Math.floor((m.width-36-(columns-1)*18)/columns);
-    const h = Math.floor((innerHeight(m)-n*18)/(n+1));
+    const t = board(state.finish);
+    const w = Math.floor((m.width-2*t-(columns-1)*t)/columns);
+    const h = Math.floor((innerHeight(m)-n*t)/(n+1));
     return `Полок по высоте: ${n}${m.divider ? ', с перегородкой' : ''} · ячеек: ${(n+1)*columns} · проём ${w} × ${h} мм`;
   }
   function storagePrice(m) {
     if (!own(shelfDefaults,m.type)) return 0;
-    const area = (shelfCount(m)-standardShelves(m))*(m.width-36)+(m.divider ? innerHeight(m) : 0);
+    const area = (shelfCount(m)-standardShelves(m))*(m.width-2*board(state.finish))+(m.divider ? innerHeight(m) : 0);
     return Math.round(area*moduleDepth(m)*.0024);
   }
   function sizeLimits(s,m) {
@@ -237,8 +241,27 @@
     }
     return limits;
   }
-  const turned = m => m.type === 'table' && m.width === 750 && catalog.table[2].includes(m.depth);
+  // A table at a free angle stores its real length and occupies the bounding box of the turned top.
+  const footprint = (length,angle) => {
+    const a = angle*Math.PI/180, c = Math.abs(Math.cos(a)), n = Math.sin(a);
+    return {width:Math.round(length*c+750*n),depth:Math.round(length*n+750*c)};
+  };
+  const tableLength = m => m.angle ? m.length : turned(m) ? m.depth : m.width;
+  const tableAngle = m => m.angle || (turned(m) ? 90 : 0);
+  const turnedTo = (length,angle) => {
+    angle = (angle%180+180)%180;
+    return angle === 0 ? {width:length,depth:undefined,angle:undefined,length:undefined} :
+      angle === 90 ? {width:750,depth:length,angle:undefined,length:undefined} : {...footprint(length,angle),angle,length};
+  };
+  const shownWidth = m => m.type === 'table' ? tableLength(m) : m.width;
+  const turned = m => m.type === 'table' && !m.angle && m.width === 750 && catalog.table[2].includes(m.depth);
   function validSize(s,m) {
+    if (m.angle != null) {
+      if (m.type !== 'table' || !Number.isInteger(m.angle) || m.angle < 1 || m.angle > 179 || m.angle === 90 ||
+          !catalog.table[2].includes(m.length)) return false;
+      const size = footprint(m.length,m.angle);
+      return m.width === size.width && m.depth === size.depth;
+    }
     if (turned(m)) return true;
     if (!customTypes.has(m.type) && !catalog[m.type][2].includes(m.width)) return false;
     const values = {width:m.width,height:moduleHeight(m),depth:moduleDepth(m)};
@@ -533,6 +556,7 @@
         if (m.divider === true) item.divider = true;
       }
       if (m.locked === true) item.locked = true;
+      if (m.angle != null) Object.assign(item,{angle:m.angle,length:m.length});
       if (moduleHeight(m) !== standardHeight(m)) item.height = m.height;
       if (moduleDepth(m) !== standardDepth(m)) item.depth = m.depth;
       if (m.row === 'furniture' && category(m) === 'furniture' && Number.isFinite(m.start)) furniture.push(item);
@@ -594,7 +618,7 @@
   function decodeProject(code) {
     const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
     if (!Array.isArray(value)) return restore(value);
-    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts,utilities,locked] = value;
+    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts,utilities,locked,turns] = value;
     const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
@@ -604,7 +628,8 @@
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
     }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth,shelves,divider]) =>
-      ({id,type,row,start,width,height,depth,shelves,divider:divider === 1,front:fronts?.[id],locked:Array.isArray(locked) && locked.includes(id)}))});
+      ({id,type,row,start,width,height,depth,shelves,divider:divider === 1,front:fronts?.[id],locked:Array.isArray(locked) && locked.includes(id),
+       angle:turns?.[id]?.[0] ?? undefined,length:turns?.[id]?.[1] ?? undefined}))});
   }
   const projectCodeLimit = 10000;
   const recentKey = key+'-recent';
@@ -1088,9 +1113,9 @@
     const m = current();
     if (!m) return;
     const widths = catalog[m.type][2];
-    const key = turned(m) ? 'depth' : 'width';
-    const width = step < 0 ? widths.filter(n => n < m[key]).at(-1) : widths.find(n => n > m[key]);
-    if (width) edit({[key]:width});
+    const now = m.type === 'table' ? tableLength(m) : m.width;
+    const width = step < 0 ? widths.filter(n => n < now).at(-1) : widths.find(n => n > now);
+    if (width) edit(m.type === 'table' ? turnedTo(width,tableAngle(m)) : {width});
   }
   function swap(type) {
     const m = current();
@@ -1364,7 +1389,7 @@
     $('focus-module').hidden = !m;
     if (m) {
       const item = catalog[m.type];
-      $('quick-name').textContent = moduleName(m,state.finish)+' · '+m.width+' мм';
+      $('quick-name').textContent = moduleName(m,state.finish)+' · '+shownWidth(m)+' мм';
       $('quick-dimensions').textContent = `${m.width} × ${moduleHeight(m)} × ${moduleDepth(m)} мм`;
       $('quick-less').disabled = m.width === item[2][0];
       $('quick-more').disabled = m.width === item[2].at(-1);
@@ -1381,8 +1406,11 @@
       $('turn-module').hidden = m.type !== 'table';
       $('lock-module').textContent = m.locked ? 'Открепить' : 'Закрепить';
       $('lock-module').setAttribute('aria-pressed',String(!!m.locked));
-      const widths = turned(m) ? item[2] : [...new Set([...item[2],m.width])].sort((a,b) => a-b);
-      options($('module-width'),widths.map((n) => [n,n+' мм']),turned(m) ? m.depth : m.width);
+      const table = m.type === 'table';
+      const widths = table ? item[2] : [...new Set([...item[2],m.width])].sort((a,b) => a-b);
+      options($('module-width'),widths.map((n) => [n,n+' мм']),table ? tableLength(m) : m.width);
+      $('angle-field').hidden = !table;
+      if (table) $('module-angle').value = tableAngle(m);
       renderSizes(m);
       $('storage').hidden = !own(shelfDefaults,m.type);
       if (!$('storage').hidden) {
@@ -1407,7 +1435,7 @@
     $('module-list').replaceChildren(...state.modules.map(item => {
       const cost = standalone(item,state.finish) ? ' · техника не учтена' :
         ref?.unchanged ? '' : ' · '+money.format(modulePrice(item));
-      return button(moduleName(item,state.finish)+' · '+item.width+' мм'+cost,
+      return button(moduleName(item,state.finish)+' · '+shownWidth(item)+' мм'+cost,
         {'aria-pressed':String(item.id === selected)},() => select(item.id,false));
     }));
     for (const k of Object.keys(finishes)) if (k !== 'profile') $(k).value = state.finish[k];
@@ -1842,11 +1870,16 @@
       const band = shallowest-depth < 140 ? Math.floor(shallowest/2) : depth;
       const b = box(state,m,band);
       const active = interactive && m.id === selected;
-      const g = shape('g',interactive ? {'data-module':m.id,role:'button',tabindex:0,'aria-pressed':String(active),'aria-label':name+', '+m.width+' мм, '+rowNames[m.row]} : {});
-      g.append(shape('title',{},name+' · '+m.width+' мм'));
+      const g = shape('g',interactive ? {'data-module':m.id,role:'button',tabindex:0,'aria-pressed':String(active),'aria-label':name+', '+shownWidth(m)+' мм, '+rowNames[m.row]} : {});
+      g.append(shape('title',{},name+' · '+shownWidth(m)+' мм'));
       const border = {rx:17,stroke:active ? '#8c5520' : '#514536','stroke-width':active ? 27 : 12,
         ...(kind === 'upper' ? {'stroke-dasharray':'32 17'} : {})};
-      g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{...border,fill:colors[frontFinish(m,state.finish).color][1]}));
+      const fill = colors[frontFinish(m,state.finish).color][1];
+      if (m.angle) {
+        const cx = b.x+b.w/2, cz = b.z+b.d/2;
+        g.append(rect(b.x,b.z,b.w,b.d,{fill:'transparent'}));
+        g.append(rect(cx-m.length/2+8,cz-367,m.length-16,734,{...border,fill,transform:`rotate(${-m.angle} ${cx} ${cz})`}));
+      } else g.append(rect(b.x+8,b.z+8,b.w-16,b.d-16,{...border,fill}));
       if (band < depth) {
         const actual = box(state,m,depth);
         g.append(rect(actual.x+8,actual.z+8,actual.w-16,actual.d-16,{...border,fill:'none','pointer-events':'none'}));
@@ -1854,7 +1887,7 @@
       g.append(rect(b.x+b.w/2-69,b.z+b.d/2-57,138,114,{fill:'#fffbeb',rx:26,opacity:.9,'pointer-events':'none'}));
       g.append(text(b.x+b.w/2,b.z+b.d/2,symbol,{'font-size':86,'font-weight':700,'pointer-events':'none'}));
       const horizontal = rows(state)[m.row].axis === 'x';
-      g.append(text(horizontal ? b.x+b.w/2 : b.x+b.w*.73,horizontal ? b.z+b.d*.82 : b.z+b.d/2+130,String(m.width),{'font-size':69,'pointer-events':'none',fill:'#28231c',stroke:'#fffbeb','stroke-width':13,'paint-order':'stroke',
+      g.append(text(horizontal ? b.x+b.w/2 : b.x+b.w*.73,horizontal ? b.z+b.d*.82 : b.z+b.d/2+130,String(shownWidth(m)),{'font-size':69,'pointer-events':'none',fill:'#28231c',stroke:'#fffbeb','stroke-width':13,'paint-order':'stroke',
         ...(horizontal && band < 300 ? {transform:`translate(${Math.min(m.width*.28,150)} ${-band*.32})`} : {})}));
       svg.append(g);
     }
@@ -2298,7 +2331,8 @@
       }
     },0);
   }
-  const modulePrice = m => Math.round(catalog[m.type][4]*m.width/600*
+  const modulePrice = m => m.type === 'table' ? Math.round(catalog.table[4]*tableLength(m)/600) :
+    Math.round(catalog[m.type][4]*m.width/600*
     (moduleHeight(m)/standardHeight(m))*(moduleDepth(m)/standardDepth(m)))+storagePrice(m);
   function price(corners,finish = state.finish) {
     const p = {modules:0,facades:0,profile:0,worktop:0,handles:0,plinth:0};
@@ -2422,6 +2456,8 @@
       ...(state.finish.grip === 'vertical' && !['gola','push'].includes(state.finish.handles) ? ['Ориентация ручек: вертикально'] : []),
       ...(state.finish.plinthHeight !== '100' ? ['Высота цоколя: '+state.finish.plinthHeight+' мм'] : []),
       ...(state.finish.topThickness !== '38' ? ['Толщина столешницы: '+state.finish.topThickness+' мм'] : []),
+      ...(state.finish.board !== '18' ? ['Толщина ДСП: '+state.finish.board+' мм'] : []),
+      ...(state.finish.lightRail !== 'none' ? ['Световая рейка: в цвет фасадов'] : []),
       ...(state.finish.corpus !== 'facade' ? ['Корпус: '+finishes.corpus[state.finish.corpus][0]] : []),
       ...(state.finish.edge !== 'same' ? ['Кромка столешницы: '+finishes.edge[state.finish.edge][0].toLowerCase()] : [])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
@@ -2510,6 +2546,8 @@
     if (project.utilities?.length) data[11] = project.utilities;
     const locked = modules.filter(m => m.locked).map(m => m.id);
     if (locked.length) data[12] = locked;
+    const turns = Object.fromEntries(modules.filter(m => m.angle).map(m => [m.id,[m.angle,m.length]]));
+    if (Object.keys(turns).length) data[13] = turns;
     return shareCode(data);
   }
   function projectURL() {
@@ -3058,7 +3096,10 @@
     document.addEventListener('keydown',(e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeEditor(); });
     $('next-modules').addEventListener('click',() => setTab('modules'));
     $('add-wall').addEventListener('change',(e) => {addWall = e.target.value; renderCatalog();});
-    $('module-width').addEventListener('change',(e) => edit({[turned(current()) ? 'depth' : 'width']:Number(e.target.value)}));
+    $('module-width').addEventListener('change',(e) => {
+      const m = current(), width = Number(e.target.value);
+      edit(m?.type === 'table' ? turnedTo(width,tableAngle(m)) : {width});
+    });
     $('shelf-count').onchange = e => edit({shelves:Number(e.target.value)});
     $('divider').onchange = e => edit({divider:e.target.value === '2' || undefined});
     $('reset-storage').onclick = () => edit({shelves:undefined,divider:undefined});
@@ -3077,8 +3118,16 @@
       const m = current();
       if (m?.type !== 'table') return;
       if (m.locked) return announce(lockedMessage);
-      const depth = m.width === standardDepth(m) ? undefined : m.width;
-      edit({width:moduleDepth(m),depth});
+      edit(turnedTo(tableLength(m),tableAngle(m)+90));
+    });
+    $('module-angle').addEventListener('change',(e) => {
+      const m = current(), angle = e.target.valueAsNumber;
+      if (m?.type !== 'table') return;
+      if (m.locked || !Number.isInteger(angle) || angle < 0 || angle > 359) {
+        renderEditor();
+        return announce(m.locked ? lockedMessage : 'Укажите угол от 0 до 359°.');
+      }
+      edit(turnedTo(tableLength(m),angle));
     });
     $('quick-remove').addEventListener('click',deleteSelected);
     $('quick-less').addEventListener('click',() => stepWidth(-1));

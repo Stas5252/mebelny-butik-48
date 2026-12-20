@@ -114,6 +114,53 @@ class KitchenPlannerTests(unittest.TestCase):
         page.wait_for_timeout(500)
         self.assertEqual(errors,[])
 
+    def test_free_table_angle_floating_bases_board_and_light_rail(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=0,width=600),
+            dict(id=2,type='cabinet',row='back',start=0,width=600),
+            dict(id=3,type='table',row='furniture',start=1200,width=1200)
+        ])
+        stored = "JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))"
+        table = stored+'.modules.find(m=>m.id===3)'
+        before = page.locator('#top-total').inner_text()
+        page.locator('#dismiss-hint').click()
+        page.locator('#plan [data-module="3"]').click()
+        page.locator('#module-angle').fill('30')
+        page.locator('#module-angle').dispatch_event('change')
+        page.wait_for_function(table+'.angle===30')
+        turned = page.evaluate(table)
+        self.assertEqual((turned['length'],turned['width'],turned['depth']),(1200,1414,1250))
+        self.assertEqual(page.locator('#top-total').inner_text(),before)
+        page.locator('#module-width').select_option('800',force=True)
+        page.wait_for_function(table+'.length===800')
+        page.locator('#share').click()
+        expect(page.locator('#share-url')).to_be_visible()
+        link = page.locator('#share-url').input_value()
+        other = self.guarded_page(context)
+        other.goto(link)
+        other.wait_for_function(table+'?.angle===30')
+        other.close()
+        page.locator('#turn-module').click()
+        page.wait_for_function(table+'.angle===120')
+        page.locator('#module-angle').fill('180')
+        page.locator('#module-angle').dispatch_event('change')
+        page.wait_for_function('!'+table+'.angle')
+        self.assertEqual(page.evaluate(table+'.width'),800)
+
+        page.locator('#plinth').select_option('float',force=True)
+        page.locator('#board').select_option('16',force=True)
+        page.locator('#lightRail').select_option('trim',force=True)
+        self.assertEqual(page.evaluate(stored+'.finish.board'),'16')
+        errors = []
+        page.on('pageerror',errors.append)
+        page.locator('#view3d').click()
+        page.wait_for_function("document.querySelector('#view3d').getAttribute('aria-pressed')==='true'")
+        page.wait_for_timeout(500)
+        self.assertEqual(errors,[])
+
     def test_dragging_a_cabinet_to_another_wall_moves_it_there(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         self.addCleanup(context.close)
@@ -588,7 +635,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio40', url)
+                self.assertIn('?v=studio41', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
@@ -1872,7 +1919,7 @@ class KitchenPlannerTests(unittest.TestCase):
                           'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak',
                           'wall': 'linen', 'backsplash': 'stone', 'lighting': 'led', 'cornice': 'none',
                           'basin': 'steel', 'tap': 'steel', 'extractor': 'builtIn', 'rail': 'none',
-                          'grip': 'horizontal', 'corpus': 'facade', 'edge': 'same', 'plinthHeight': '100', 'topThickness': '38', 'lowerDepth': '600', 'upperDepth': '340'})
+                          'grip': 'horizontal', 'corpus': 'facade', 'edge': 'same', 'plinthHeight': '100', 'topThickness': '38', 'board': '18', 'lightRail': 'none', 'lowerDepth': '600', 'upperDepth': '340'})
         saved = page.evaluate('(key) => localStorage.getItem(key)', key)
         project['layout'] = ['line']
         page.goto(share())

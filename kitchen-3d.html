@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio40">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio41">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio40"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio41"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
-  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio40">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio40">
+  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio41">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio41">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
   <link rel="preload" as="image" id="photo-marble" href="images/kitchen-marble.webp">
@@ -153,7 +153,7 @@
       <aside class="editor" id="editor" aria-label="Параметры кухни">
         <div class="editor-head"><p class="eyebrow">Настройки проекта</p><button type="button" id="close-editor" aria-label="Закрыть настройки">✕</button></div>
         <div id="editor-tabs" class="segmented" role="group" aria-label="Шаги конструктора">
-          <button type="button" data-icon="folder" data-samples aria-haspopup="dialog">Кухни с ценами</button>
+          <button type="button" data-icon="folder" data-samples aria-haspopup="dialog">Готовые проекты</button>
           <button type="button" data-icon="sliders" data-estimate>Сравнить цены</button>
           <button type="button" data-icon="room" data-tab="room" aria-pressed="true">Помещение</button>
           <div data-menu="room">
@@ -188,6 +188,7 @@
           <button data-icon="handle" data-target="handles">Ручки</button>
           <button data-icon="lamp" data-target="lighting">Освещение</button>
           <button data-icon="frame" data-target="cornice">Карнизы и рейлинги</button>
+          <button data-icon="sliders" data-target="plinthHeight">Переменные</button>
         </div>
         <div class="inspector" id="inspector">
         <button type="button" id="fold" title="Свернуть панель" aria-label="Свернуть панель">×</button>
@@ -234,6 +235,7 @@
             <div class="fields">
               <label>Ширина, мм<select id="module-width"></select></label>
               <label>Переместить в ряд<select id="module-wall"></select></label>
+              <label id="angle-field" hidden>Угол поворота, °<input id="module-angle" type="number" inputmode="numeric" min="0" max="359" step="1"></label>
             </div>
             <div class="move">
               <button type="button" id="move-back" aria-label="Сдвинуть назад на 50 мм">−50 мм</button>
@@ -333,12 +335,17 @@
             <label>Мойка<select id="basin"></select></label>
             <label>Смеситель<select id="tap"></select></label>
             <label>Вытяжка<select id="extractor"></select></label>
+            <label>Световая рейка<select id="lightRail"></select></label>
             <label>Рейлинг<select id="rail"></select></label>
             <label>Ориентация ручек<select id="grip"></select></label>
             <label>Цвет корпуса<select id="corpus"></select></label>
             <label>Кромка столешницы<select id="edge"></select></label>
+          </div>
+          <h3>Переменные</h3>
+          <div class="fields">
             <label>Высота цоколя<select id="plinthHeight"></select></label>
             <label>Толщина столешницы<select id="topThickness"></select></label>
+            <label>Толщина ДСП<select id="board"></select></label>
             <label>Глубина новых нижних<select id="lowerDepth"></select></label>
             <label>Глубина новых верхних<select id="upperDepth"></select></label>
           </div>
