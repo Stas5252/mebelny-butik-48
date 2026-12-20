@@ -156,9 +156,11 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#note-text').fill('Розетка под вытяжку')
         page.locator('#info .primary').click()
         expect(page.locator('#note-list li')).to_have_count(1)
-        page.locator('#note-text').fill('Высота\n=1+1')
+        page.locator('#note-text').fill('100%20\n=1+1')
         page.locator('#info .primary').click()
         expect(page.locator('#note-list li')).to_have_count(2)
+        page.locator('#note-text').fill('50%')
+        page.locator('#info .primary').click()
         for _ in range(12):
             page.locator('#note-text').fill('я'*300)
             page.locator('#info .primary').click()
@@ -169,6 +171,8 @@ class KitchenPlannerTests(unittest.TestCase):
         with page.expect_download() as saved:
             page.locator('#save-file').click()
         code = json.loads(Path(saved.value.path()).read_text())['project']
+        saved_notes = json.loads(base64.urlsafe_b64decode(code + '==='))[15]
+        self.assertEqual(saved_notes[:3], ['Розетка под вытяжку', '100%20 =1+1', '50%'])
         for kind, head in (('obj', b'# '), ('glb', b'glTF')):
             page.locator('#menu-more summary').click()
             with page.expect_download() as model:
@@ -194,7 +198,8 @@ class KitchenPlannerTests(unittest.TestCase):
         other.goto(page.url.split('#')[0]+'#project='+code)
         other.locator('#estimate [data-info=notes]').click()
         expect(other.locator('#note-list li').first).to_have_text(re.compile('Розетка под вытяжку'))
-        expect(other.locator('#note-list li').nth(1)).to_have_text(re.compile('Высота =1\\+1'))
+        expect(other.locator('#note-list li').nth(1)).to_contain_text('100%20 =1+1')
+        expect(other.locator('#note-list li').nth(2)).to_contain_text('50%')
         expect(other.locator('#note-list li')).to_have_count(count)
         self.assertEqual(errors, [])
 

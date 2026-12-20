@@ -638,17 +638,19 @@
     return s;
   }
   function shareCode(value) {
-    return btoa(JSON.stringify(value)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   }
   function decodeProject(code) {
-    const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
+    const binary = atob(code.replace(/-/g,'+').replace(/_/g,'/'));
+    const value = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary,c => c.charCodeAt(0))));
     if (!Array.isArray(value)) return restore(value);
     const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts,utilities,locked,turns,quarters,notes] = value;
     const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
     }) : []) : modules;
-    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,utilities,notes:Array.isArray(notes) ? notes.map(n => {try {const text = decodeURIComponent(escape(n));return /^[\x00-\x7f]*$/.test(text) ? decodeURIComponent(text) : text;} catch (_) {return '';}}) : undefined,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
+    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,utilities,notes,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
@@ -2587,7 +2589,7 @@
     if (Object.keys(turns).length) data[13] = turns;
     const quarters = Object.fromEntries(modules.filter(m => m.turn).map(m => [m.id,m.turn]));
     if (Object.keys(quarters).length) data[14] = quarters;
-    if (project.notes?.length) data[15] = project.notes.map(n => unescape(encodeURIComponent(n)));
+    if (project.notes?.length) data[15] = project.notes;
     return shareCode(data);
   }
   function projectURL() {
