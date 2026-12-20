@@ -934,8 +934,10 @@ window.createKitchenScene = function (host, onLost, edit) {
       } else {
         box(cabinet,0,y+h/2,0,w-.005,h,d-.011,frameMat);
       }
-      box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,face);
-      if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,face);
+      const corpus = {white:'#f1efe9',oak:'#c9a878',graphite:'#3a3c3d'}[s.finish.corpus];
+      const shell = corpus ? mat(corpus,.7) : face;
+      box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,shell);
+      if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,shell);
       if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
       if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,face);
       if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-.019,.011,w,d+.022);

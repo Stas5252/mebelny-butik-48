@@ -124,6 +124,7 @@
     extractor:{builtIn:['Встроенная'],chimney:['Каминная'],angled:['Наклонная']},
     rail:{none:['Без рейлинга'],steel:['Рейлинг под шкафами']},
     grip:{horizontal:['Горизонтально'],vertical:['Вертикально']},
+    corpus:{facade:['В цвет фасадов'],white:['Белый','#f1efe9'],oak:['Дуб','#c9a878'],graphite:['Графит','#3a3c3d']},
     lowerDepth:{500:['500 мм'],560:['560 мм'],600:['600 мм']},
     upperDepth:{300:['300 мм'],340:['340 мм'],400:['400 мм']}
   };
@@ -131,7 +132,7 @@
   const constraints = {width:[1800,9000], depth:[1800,9000], height:[2200,4000]};
   const initial = {
     layout:'corner', width:3600, depth:3000, height:2700,
-    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none',grip:'horizontal',lowerDepth:'600',upperDepth:'340'},
+    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none',grip:'horizontal',corpus:'facade',lowerDepth:'600',upperDepth:'340'},
     modules:[
       {id:1,type:'drawers',row:'back',start:600,width:600},
       {id:2,type:'sink',row:'back',start:1200,width:600},
@@ -2404,7 +2405,8 @@
       'Верхние фасады: '+finishes['upper-facade'][state.finish['upper-facade']][0],
       'Рисунок фасадов: '+finishes.profile[state.finish.profile][0],
       ...['worktop','handles','plinth','floor','wall','backsplash','lighting','cornice','basin','tap','extractor','rail'].map((k) => labels[k]+': '+finishes[k][state.finish[k]][0]),
-      ...(state.finish.grip === 'vertical' && !['gola','push'].includes(state.finish.handles) ? ['Ориентация ручек: вертикально'] : [])];
+      ...(state.finish.grip === 'vertical' && !['gola','push'].includes(state.finish.handles) ? ['Ориентация ручек: вертикально'] : []),
+      ...(state.finish.corpus !== 'facade' ? ['Корпус: '+finishes.corpus[state.finish.corpus][0]] : [])];
     const modules = Object.keys(rows(state)).flatMap((row) => {
       const parts = state.modules.filter((m) => m.row === row).sort((a,b) => a.start-b.start);
       const descriptions = parts.map(m =>
