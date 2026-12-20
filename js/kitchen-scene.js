@@ -722,7 +722,8 @@ window.createKitchenScene = function (host, onLost, edit) {
       part(lamp,new T.CylinderGeometry(.07,.128,.12,20),frameMat,x,-.295,0,false);
       part(lamp,new T.CylinderGeometry(.095,.095,.01,20),glow,x,-.356,0,false);
     }
-    function horizontal(group,x,y,z,w,d) {return box(group,x,y,z,w,.038,d,countertop);}
+    const thick = (+s.finish.topThickness || 38)/1000, toe = (+s.finish.plinthHeight || 100)/1000+.003;
+    function horizontal(group,x,y,z,w,d) {return box(group,x,y,z,w,thick,d,countertop);}
     function bowl(cabinet,w,d,material) {
       const vertices = [], indices = [], steps = 9;
       const rings = [[-.018,.887,.034],[-.017,.894,.034],[-.013,.897,.033],
@@ -763,17 +764,17 @@ window.createKitchenScene = function (host, onLost, edit) {
       for (const sink of sinks) {
         const cut = Math.min(sink.width*.75,.48);
         const left = sink.x-cut/2, right = sink.x+cut/2;
-        slab(edge,.85,z,left-edge,.038,d,countertop);
-        slab(left,.85,z,cut,.038,sink.z-.20-z,countertop);
-        slab(left,.85,sink.z+.20,cut,.038,z+d-sink.z-.20,countertop);
+        slab(edge,.888-thick,z,left-edge,thick,d,countertop);
+        slab(left,.888-thick,z,cut,thick,sink.z-.20-z,countertop);
+        slab(left,.888-thick,sink.z+.20,cut,thick,z+d-sink.z-.20,countertop);
         edge = right;
       }
-      slab(edge,.85,z,x+w-edge,.038,d,countertop);
+      slab(edge,.888-thick,z,x+w-edge,thick,d,countertop);
     }
     for (const {x,z,size} of corners) {
-      slab(x+.016,0,z+.013,size-.035,.101,size-.035,plinth);
-      slab(x+.003,.10,z+.003,size-.006,.75,size-.006,facade);
-      slab(x,.85,z,size,.038,size,countertop);
+      slab(x+.016,0,z+.013,size-.035,toe-.002,size-.035,plinth);
+      slab(x+.003,toe-.003,z+.003,size-.006,.891-thick-toe,size-.006,facade);
+      slab(x,.888-thick,z,size,thick,size,countertop);
     }
     for (const m of parts) {
       const {row,width:w,depth,kind,type,x,z} = m;
@@ -782,8 +783,8 @@ window.createKitchenScene = function (host, onLost, edit) {
       const d = depth-inset;
       const upper=kind==='upper', tall=kind==='tall';
       const furniture = kind === 'furniture';
-      const y=furniture ? 0 : upper ? 1.455 : .103;
-      const h=m.height-(upper ? 0 : y)-(kind === 'lower' ? .038 : 0);
+      const y=furniture ? 0 : upper ? 1.455 : toe;
+      const h=m.height-(upper ? 0 : y)-(kind === 'lower' ? thick : 0);
       const side = row === 'left' || row === 'right';
       const halfX = (side ? depth : w)/2, halfZ = (side ? w : depth)/2;
       hits.push({id:m.id,axis:new T.Vector3(side ? 0 : 1,0,side ? 1 : 0),
@@ -938,9 +939,9 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
       box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,shell);
       if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,shell);
-      if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
+      if (!upper && type !== 'bar') box(cabinet,0,toe/2+.0035,-.038,w-.008,toe-.001,d-.096,plinth);
       if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,shell);
-      if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-.019,.011,w,d+.022);
+      if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-thick/2,.011,w,d+.022);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         if (material !== face || m.profile === 'plain') {
           box(cabinet,cx,cy,zpos,fw,fh,.020,material);
@@ -1099,9 +1100,9 @@ window.createKitchenScene = function (host, onLost, edit) {
         const sw=Math.min(w*.75,.48), sd=.40;
         for (const sign of [-1,1]) {
           if (row !== 'island' || !s.islandWorktop) {
-            horizontal(cabinet,sign*(w+sw)/4,.869,.011,(w-sw)/2,d+.022);
+            horizontal(cabinet,sign*(w+sw)/4,.888-thick/2,.011,(w-sw)/2,d+.022);
             const edge = d/2+(sign > 0 ? .022 : 0);
-            horizontal(cabinet,0,.869,sign*(edge+sd/2)/2,sw,edge-sd/2);
+            horizontal(cabinet,0,.888-thick/2,sign*(edge+sd/2)/2,sw,edge-sd/2);
           }
         }
         bowl(cabinet,sw,sd,basin);
