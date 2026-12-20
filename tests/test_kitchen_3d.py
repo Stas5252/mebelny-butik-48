@@ -2106,6 +2106,23 @@ class KitchenPlannerTests(unittest.TestCase):
         self.save_screenshot(page,'island-wall-focus.png')
         context.close()
 
+    def test_wall_projection_reframes_when_room_is_widened(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':900})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.watch_scene(page)
+        page.locator('#menu-projection summary').click()
+        page.locator('[data-camera=wall-back]').click()
+        page.wait_for_function('window.kitchenCamera?.fov === 9')
+        page.locator('[data-tab=room]').click()
+        page.locator('#room-width').fill('8000')
+        page.locator('#room-width').press('Tab')
+        expect(page.locator('#room-width')).to_have_value('8000')
+        page.wait_for_function("""() => {
+            kitchenCamera.updateMatrixWorld();
+            return [0,8].every(x => Math.abs(new THREE.Vector3(x,1.35,0).project(kitchenCamera).x) < 1);
+        }""", timeout=4000)
+
     def save_screenshot(self, page, name):
         if directory := os.getenv('PLANNER_SCREENSHOTS'):
             page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))')

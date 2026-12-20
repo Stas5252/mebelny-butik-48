@@ -607,7 +607,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       controls.maxDistance = reach+2;
       controls.target.set(x,h/2,z);
       camera.position.set(x+nx*reach,h/2,z+nz*reach);
-      autoFrame = false;
+      autoFrame = true;
       controls.update();
       edit.cameraChanged(next);
       invalidate();
