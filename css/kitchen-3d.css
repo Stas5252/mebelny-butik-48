@@ -241,7 +241,9 @@ textarea{resize:vertical}
 .placement-mode{display:flex;align-items:center;gap:8px;min-height:44px}
 .placement-mode input{width:18px;height:18px}
 .viewport:is(.placing,.measuring) :is(#plan,canvas){cursor:crosshair}
-#placement,#measure-guide{position:absolute;z-index:3;left:50%;top:8px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 24px);padding:6px 8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+#placement{position:absolute;z-index:3;left:50%;top:8px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 24px);padding:6px 8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+#measure-guide{display:flex;flex:none;justify-content:space-between;align-items:center;gap:8px;padding:4px 10px;background:var(--paper);color:var(--ink);border-top:1px solid var(--line);font-size:13px}
+.drawing:has(#measure-guide:not([hidden])) .viewport{min-height:0}
 #measure-instructions{display:block}
 #planner-guide{width:min(460px,calc(100% - 28px));padding:20px;background:var(--noir);color:var(--paper);border:1px solid var(--line-gold);border-radius:12px}
 #planner-guide::backdrop{background:#17130eb3}

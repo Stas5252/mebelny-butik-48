@@ -307,6 +307,19 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#measure-plan')).to_be_focused()
         expect(page.locator('#plan [data-measurement]')).to_have_count(0)
 
+    def test_short_viewport_measure_guide_does_not_cover_keyboard_cursor(self):
+        context = self.browser.new_context(viewport={'width':568,'height':320},has_touch=True,is_mobile=True)
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [])
+        page.locator('#measure-plan').press('Enter')
+        for _ in range(30):
+            page.keyboard.press('ArrowUp')
+        cursor = page.locator('#plan [data-measurement] path').bounding_box()
+        guide = page.locator('#measure-guide').bounding_box()
+        self.assertLessEqual(cursor['y']+cursor['height'],guide['y'])
+        self.save_screenshot(page,'phone-keyboard-measure.png')
+
     def test_phone_3d_touch_previews_before_confirming(self):
         engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
         if engine is not self.browser:
