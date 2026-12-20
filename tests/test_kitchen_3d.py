@@ -43,8 +43,8 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#view3d')).to_be_enabled(timeout=30000)
         return page
 
-    def load_project(self, page, modules, layout='line', width=3600, features=None):
-        project = dict(layout=layout, width=width, depth=3000, height=2700, modules=modules, features=features or [])
+    def load_project(self, page, modules, layout='line', width=3600, features=None, depth=3000):
+        project = dict(layout=layout, width=width, depth=depth, height=2700, modules=modules, features=features or [])
         code = base64.urlsafe_b64encode(json.dumps(project).encode()).decode().rstrip('=')
         page.goto(f'{page.url.split("?")[0]}?project={code}')
 
@@ -121,6 +121,94 @@ class KitchenPlannerTests(unittest.TestCase):
         project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
         self.assertAlmostEqual(project['modules'][0]['pose']['x'],1250,delta=5)
 
+    def test_room_resize_keeps_automatic_opening_size_and_names_blockers(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='free',start=0,width=900,pose=dict(x=3500,z=1300,angle=0)),
+            dict(id=2,type='sink',row='free',start=0,width=900,pose=dict(x=1900,z=1300,angle=0)),
+        ],width=4000,depth=3200,features=[dict(type='window',wall='left',start=1920,width=1080,
+                                    height=1120,sill=1060,depth=0,automatic=True)])
+        page.locator('[data-tab=room]').click()
+        page.locator('.room-details summary').click()
+        page.locator('#room-depth').fill('2800')
+        page.locator('#room-depth').press('Tab')
+        expect(page.locator('#feature-0-width')).to_have_value('1080')
+        expect(page.locator('#feature-0-start')).to_have_value('1720')
+        expect(page.locator('#editor-message')).to_contain_text('Окно')
+        page.locator('#room-width').fill('2400')
+        page.locator('#room-width').press('Tab')
+        expect(page.locator('#room-width')).to_have_value('4000')
+        expect(page.locator('#editor-message')).to_contain_text('Тумба')
+        expect(page.locator('#editor-message')).to_contain_text('мешает')
+        page.locator('#room-width').fill('3300')
+        page.locator('#room-width').press('Tab')
+        project = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))")
+        self.assertEqual(project['modules'][0]['pose']['x'],2850)
+        expect(page.locator('#editor-message')).to_contain_text('перемещено модулей: 1')
+
+    def test_new_kitchen_resets_the_project_and_undo_restores_it(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        stored = "JSON.parse(localStorage.getItem('mb48-kitchen-project-v1'))"
+        code = base64.urlsafe_b64encode(json.dumps(dict(
+            layout='u',width=4200,depth=3500,height=2900,finish={'color':'blue'},notes=['Сохранить'],
+            modules=[dict(id=1,type='base',row='back',start=600,width=600)],
+            features=[dict(type='door',wall='front',start=500,width=800,height=2000,sill=0,depth=0)],
+            utilities=[dict(type='water',wall='back',start=550,height=500)],
+        )).encode()).decode().rstrip('=')
+        page.goto(f'{page.url}?project={code}')
+        before = page.evaluate(stored)
+        self.assertEqual(before['notes'],['Сохранить'])
+        page.locator('#view3d').click()
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        page.locator('#empty').click()
+        self.assertEqual(page.evaluate(stored),before)
+        page.once('dialog', lambda dialog: dialog.accept())
+        page.locator('#empty').click()
+        expect(page.locator('#view2d')).to_have_attribute('aria-pressed','true')
+        empty = page.evaluate(stored)
+        self.assertEqual([empty[k] for k in ['layout','width','depth','height','modules']],['line',3000,3000,2700,[]])
+        self.assertNotEqual(empty['finish']['color'],before['finish']['color'])
+        self.assertEqual([f['type'] for f in empty['features']],['window','door'])
+        for field in ('notes','utilities','sample','walls'):
+            self.assertFalse(empty.get(field))
+        page.locator('#undo').click()
+        self.assertEqual(page.evaluate(stored),before)
+        page.get_by_role('button',name='Как начать',exact=True).click()
+        page.once('dialog', lambda dialog: dialog.accept())
+        page.locator('#guide-empty').click()
+        self.assertEqual(page.evaluate(stored),empty)
+
+    def test_drag_free_base_to_back_wall_reattaches_only_when_aligned(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='free',start=0,width=600,pose=dict(x=1300,z=1300,angle=0)),
+        ])
+        page.locator('#view2d').click()
+        stored = "JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules[0]"
+        def drag(x,z):
+            m = page.evaluate(stored)
+            a,b = page.locator('#plan').evaluate("""(svg,points) => points.map(([x,z]) => {
+                const p = new DOMPoint(x,z).matrixTransform(svg.getScreenCTM());
+                return [p.x,p.y];
+            })""", [[m['pose']['x'],m['pose']['z']],[x,z]])
+            page.mouse.move(*a)
+            page.mouse.down()
+            page.mouse.move(*b,steps=7)
+            page.mouse.up()
+        drag(1300,800)
+        self.assertEqual(page.evaluate(stored)['row'],'free')
+        drag(1300,375)
+        part = page.evaluate(stored)
+        self.assertEqual(part['row'],'back')
+        self.assertNotIn('pose',part)
+        self.assertAlmostEqual(part['start'],1000,delta=8)
+
     def test_catalog_row_add_skips_free_module_at_first_slot(self):
         context = self.browser.new_context(viewport={'width':1440,'height':960})
         self.addCleanup(context.close)
@@ -135,6 +223,9 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(len(project['modules']),2)
         self.assertGreaterEqual(project['modules'][1]['start'],650)
         expect(page.locator('#notice')).to_contain_text('Добавлено:')
+        expect(page.locator('#viewport #move-hint')).to_contain_text('Перетащите модуль')
+        expect(page.locator('#viewport #move-hint')).to_be_visible()
+        expect(page.locator('#viewport #move-hint')).to_be_hidden(timeout=6000)
 
     def test_free_bases_snap_and_block_overlap_but_allow_upper_above(self):
         context = self.browser.new_context(viewport={'width':1440,'height':960})
@@ -1100,7 +1191,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio50', url)
+                self.assertIn('?v=studio51', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
@@ -4009,9 +4100,9 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#room-depth').press('Tab')
         expect(page.locator('#room-depth')).to_have_value('2700')
         page.locator('.room-details summary').click()
-        expect(page.locator('#feature-0-start')).to_have_value('1620')
+        expect(page.locator('#feature-0-start')).to_have_value('1560')
 
-    def test_reopened_automatic_openings_follow_room_dimensions(self):
+    def test_reopened_automatic_openings_keep_size_and_stay_inside_room(self):
         context = self.browser.new_context()
         context.grant_permissions(['clipboard-read', 'clipboard-write'])
         page = self.open_planner(context)
@@ -4023,11 +4114,11 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#room-depth').fill('2900')
         page.locator('#room-depth').press('Tab')
         expect(page.locator('#room-depth')).to_have_value('2900')
-        expect(page.locator('#feature-0-start')).to_have_value('1740')
-        expect(page.locator('#feature-0-width')).to_have_value('1102')
+        expect(page.locator('#feature-0-start')).to_have_value('1760')
+        expect(page.locator('#feature-0-width')).to_have_value('1140')
         page.locator('#feature-0-start').fill('1900')
         page.locator('#feature-0-start').press('Tab')
-        expect(page.locator('#feature-0-start')).to_have_value('1740')
+        expect(page.locator('#feature-0-start')).to_have_value('1760')
         page.locator('#feature-0-start').fill('1750')
         page.locator('#feature-0-start').press('Tab')
         page.locator('#room-depth').fill('3000')

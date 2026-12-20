@@ -33,12 +33,12 @@
   }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio50">
+  <link rel="stylesheet" href="css/kitchen-3d.css?v=studio51">
   <title>3D-конструктор кухни | Мебельный бутик 48</title>
-  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio50"></script>
+  <script defer fetchpriority="high" src="js/kitchen-3d.js?v=studio51"></script>
   <link rel="preload" as="script" id="three-script" href="js/three.min.js">
-  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio50">
-  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio50">
+  <link rel="preload" as="script" id="controls-script" href="js/OrbitControls.js?v=studio51">
+  <link rel="preload" as="script" id="scene-script" href="js/kitchen-scene.js?v=studio51">
   <link rel="preload" as="script" id="models-script" href="js/GLTFLoader.js?v=128">
   <link rel="preload" as="script" id="settings-script" href="js/contact-settings.js?v=20261103-legal2">
   <link rel="preload" as="image" id="photo-oak" href="images/kitchen-oak.webp">
@@ -146,6 +146,7 @@
           <div id="scene" role="region" aria-label="Трёхмерная модель кухни" hidden>
             <svg id="measures" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
           </div>
+          <div id="move-hint" role="status" hidden></div>
           <div id="zoom" role="group" aria-label="Масштаб кухни">
             <button type="button" data-zoom="in" aria-label="Приблизить кухню">+</button>
             <button type="button" data-zoom="out" aria-label="Отдалить кухню">−</button>
@@ -355,7 +356,7 @@
             <input id="search" type="search" placeholder="Поиск модуля" aria-label="Поиск по каталогу">
             <label class="placement-mode"><input type="checkbox" id="place-manually"> Указать место на плане или в 3D</label>
           </div>
-          <p class="note catalog-drag-help">Карточку можно перетащить на сцену.</p>
+          <p class="note catalog-drag-help">Перетащите карточку в любое место комнаты или включите «Указать место на плане или в 3D» и нажмите на карточку.</p>
           <div id="catalog" class="catalog"></div>
           </section>
           <section aria-labelledby="module-list-title">

@@ -505,6 +505,12 @@ window.createKitchenScene = function (host, onLost, edit) {
       const start = performance.now();
       renderer.render(scene,camera);
       drawMeasurements();
+      const hintId = edit.moveHint(), hint = hintId == null ? null : measuredParts.find(m => m.id === hintId);
+      if (hint) {
+        const p = new T.Vector3(hint.x,(hint.kind === 'upper' ? 1.455 : 0)+hint.height,hint.z).project(camera);
+        if (Math.abs(p.z) <= 1) edit.positionMoveHint((p.x+1)*viewportWidth/2,(1-p.y)*viewportHeight/2);
+        else edit.positionMoveHint();
+      } else if (hintId != null) edit.positionMoveHint();
       const slow = changed && lastFrame && (performance.now()-start > 40 || now-lastFrame > 48);
       slowFrames = slow ? slowFrames+1 : 0;
       if (!lowQuality && slowFrames >= 8) {
@@ -1362,8 +1368,8 @@ window.createKitchenScene = function (host, onLost, edit) {
     renderer.shadowMap.needsUpdate = true;
     dims=[W,D,s.layout,H];
     const nextSize = dims.join(':');
-    if (size !== nextSize) {size=nextSize;setCamera(preset);}
-    else invalidate();
+    if (size !== nextSize && (!size || autoFrame || aisleFocus)) {size=nextSize;setCamera(preset);}
+    else {size=nextSize;invalidate();}
   }
   function snapshot() {
     if (!dims.length || renderer.getContext().isContextLost()) return '';

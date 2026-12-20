@@ -1056,8 +1056,24 @@
           return {next:{...project,modules:project.modules.map(other => other.id === m.id ? n : other)},offset:n.start-m.start};
       }
     }
-    const {candidate,snap} = snapFree(project,freeModule(m,x,z));
+    const snapped = snapFree(project,freeModule(m,x,z));
+    let {candidate} = snapped;
+    const {snap} = snapped;
     const block = freeBlocker(project,candidate);
+    if (!block && m.pose && category(m) !== 'furniture') {
+      const a = oriented(project,candidate);
+      for (const [row,r] of Object.entries(rows(project))) {
+        if (!['back','left','right'].includes(row) || rowAngle(row) !== a.angle) continue;
+        const side = r.axis === 'z', cross = side ? a.x-r.x : a.z-r.z;
+        if (Math.abs(cross-(row === 'right' ? -1 : 1)*a.d/2) > .501) continue;
+        const start = Math.round((side ? a.z-r.z : a.x-r.x)-a.w/2);
+        const {pose,...part} = candidate, attached = {...part,row,start};
+        if (validSize(project,attached) && gaps(project,attached).some(([lo,hi]) => lo <= start && start <= hi)) {
+          candidate = attached;
+          break;
+        }
+      }
+    }
     return {candidate,snap,block,next:block ? null : {...project,modules:project.modules.map(other => other.id === m.id ? candidate : other)}};
   }
   function exchangePositions(project,m,other) {
@@ -1131,6 +1147,37 @@
     $('editor-message').textContent = message;
     notify(message);
   }
+  let moveHintId, moveHintTimer;
+  function hideMoveHint() {
+    moveHintId = null;
+    $('move-hint').hidden = true;
+  }
+  function positionMoveHint(x,y) {
+    if (moveHintId == null) return;
+    const hint = $('move-hint'), viewport = $('viewport');
+    const w = viewport.clientWidth, h = viewport.clientHeight;
+    hint.hidden = x == null || x < 0 || x > w || y < 0 || y > h || !w || !h;
+    if (hint.hidden) return;
+    hint.style.left = clamp(x-hint.offsetWidth/2,8,w-hint.offsetWidth-8)+'px';
+    hint.style.top = clamp(y-hint.offsetHeight-11 < 4 ? y+9 : y-hint.offsetHeight-11,4,h-hint.offsetHeight-4)+'px';
+  }
+  function positionPlanMoveHint() {
+    if (moveHintId == null || mode !== '2d') return;
+    const m = state.modules.find(n => n.id === moveHintId);
+    const matrix = $('plan').getScreenCTM();
+    if (!m || !matrix) return;
+    const {x,z} = oriented(state,m);
+    const p = new DOMPoint(x,z).matrixTransform(matrix), bounds = $('viewport').getBoundingClientRect();
+    positionMoveHint(p.x-bounds.left,p.y-bounds.top);
+  }
+  function showMoveHint(id) {
+    clearTimeout(moveHintTimer);
+    moveHintId = id;
+    $('move-hint').textContent = 'Перетащите модуль в любое место комнаты';
+    positionPlanMoveHint();
+    if (mode === '3d') view?.refresh();
+    moveHintTimer = setTimeout(hideMoveHint,4500);
+  }
   function remember(before,checkpoint) {
     undo.push({project:copy(before),checkpoint});
     redo.length = 0;
@@ -1158,7 +1205,7 @@
     save(checkpoint);
     return true;
   }
-  function reflow(next, packBack = false, compact = false) {
+  function reflow(next, packBack = false, compact = false, failures = []) {
     const list = next.modules;
     const pairedHoods = new Map();
     for (const hood of list.filter(m => m.type === 'hood' && !m.pose)) {
@@ -1175,7 +1222,10 @@
       if (m.pose) {
         const a = oriented(next,m), [x,z] = extent(a);
         const minX = Math.ceil(x-.001), minZ = Math.ceil(z-.001);
-        if (minX*2 > next.width || minZ*2 > next.depth) break;
+        if (minX*2 > next.width || minZ*2 > next.depth) {
+          failures.push([m,'габариты больше комнаты']);
+          continue;
+        }
         next.modules.push({...m,pose:{...m.pose,x:clamp(m.pose.x,minX,next.width-minX),z:clamp(m.pose.z,minZ,next.depth-minZ)}});
         continue;
       }
@@ -1189,10 +1239,17 @@
         if (hood) next.modules.push({...hood,row,start:pos+(m.width-hood.width)/2});
         break;
       }
+      if (!next.modules.some(n => n.id === m.id)) failures.push([m,'нет места в рядах']);
     }
-    if (list.length !== next.modules.length || next.modules.some(m => m.pose && (!validSize(next,m) || freeBlocker(next,m)))) {
+    for (const m of next.modules.filter(m => m.pose)) {
+      const reason = freeBlocker(next,m) || (!validSize(next,m) && 'габариты не подходят');
+      if (reason) failures.push([m,reason]);
+    }
+    if (list.length !== next.modules.length || failures.length) {
       next.modules = list;
-      return !compact && reflow(next,packBack,true);
+      if (compact) return false;
+      failures.length = 0;
+      return reflow(next,packBack,true,failures);
     }
     const byId = new Map(next.modules.map(m => [m.id,m]));
     next.modules = list.map(m => byId.get(m.id));
@@ -1233,24 +1290,36 @@
   }
   function changeRoom(changes) {
     const next = {...copy(state),...changes};
+    const openingChanges = [];
+    const failures = [];
     function applyRoom(project) {
       const resized = Object.keys(constraints).some(k => project[k] !== state[k]) ||
         ['left','right'].some(wall => sideLength(project,wall) !== sideLength(state,wall));
       const previous = new Map(state.modules.map(m => [m.id,m]));
-      const moved = resized && project.modules.filter(m => {
+      const moved = (resized || project.layout !== state.layout) && project.modules.filter(m => {
         const old = previous.get(m.id);
         if (!old) return false;
         const a = box(state,old,moduleDepth(old)), b = box(project,m,moduleDepth(m));
         return old.row !== m.row || a.x !== b.x || a.z !== b.z;
       }).length;
-      commit(project);
-      if (moved) announce('После изменения размеров перемещено модулей: '+moved+'. Проверьте их положение или отмените изменение.');
+      if (!commit(project)) return;
+      const feedback = [...openingChanges];
+      if (moved) feedback.push('После изменения комнаты перемещено модулей: '+moved+'.');
+      if (feedback.length) announce(feedback.join(' ')+' Проверьте изменения или отмените их.');
     }
     if (next.layout !== 'island') delete next.legacyIslandTop;
     if (next.walls) for (const k of ['left','right']) if (next.walls[k] > next.depth) next.walls[k] = next.depth;
-    if (next.features && !changes.features) {
-      const defaults = automaticFeatures(next);
-      next.features = next.features.map(f => f.automatic ? defaults.find(item => item.type === f.type) ?? f : f);
+    if (!changes.features) {
+      next.features = features(state).map(f => {
+        if (!f.automatic) return f;
+        const length = wallLength(next,f.wall), width = Math.min(f.width,length);
+        const height = Math.min(f.height,next.height-f.sill), start = Math.min(f.start,length-width);
+        const edits = [];
+        if (start !== f.start) edits.push('положение '+f.start+' → '+start+' мм');
+        if (width !== f.width || height !== f.height) edits.push('размер '+f.width+' × '+f.height+' → '+width+' × '+height+' мм');
+        if (edits.length) openingChanges.push(featureNames[f.type]+': '+edits.join(', ')+'.');
+        return {...f,start,width,height};
+      });
     }
     if (next.layout === 'island' && !canIsland(next)) {
       renderEditor();
@@ -1260,7 +1329,7 @@
       announce('Точка коммуникаций выходит за пределы стены. Измените её положение в разделе «Коммуникации».');
     } else if (!validFeatures(next)) {
       renderEditor();
-      announce('Проёмы или препятствия выходят за пределы стены либо перекрываются.');
+      announce('Проёмы или препятствия выходят за пределы стены либо перекрываются. Проверьте их положение и размеры в разделе «Стены, проёмы и препятствия».');
     } else {
       const arranged = changes.layout === 'island' && state.layout !== 'island' ? seedIsland(next) : next;
       if (arranged !== next) {
@@ -1275,10 +1344,15 @@
           return;
         }
       }
-      if (reflow(arranged)) {applyRoom(arranged);return;}
-      if (arranged !== next && reflow(next)) {applyRoom(next);return;}
+      if (reflow(arranged,false,false,failures)) {applyRoom(arranged);return;}
+      if (arranged !== next) {
+        failures.length = 0;
+        if (reflow(next,false,false,failures)) {applyRoom(next);return;}
+      }
       renderEditor();
-      announce('Модули не помещаются. Увеличьте помещение или удалите часть модулей.');
+      const blocked = failures.slice(0,3).map(([m,reason]) => '«'+moduleName(m,next.finish)+'» — '+reason);
+      if (failures.length > 3) blocked.push('ещё модулей: '+(failures.length-3));
+      announce('Модули не помещаются: '+blocked.join('; ')+'. Увеличьте комнату либо переместите или удалите указанные модули.');
     }
   }
   function add(type, source, point, requestedWidth) {
@@ -1296,21 +1370,27 @@
       }
       return announce('Нет места для копии рядом с модулем.');
     }
-    for (const width of source ? [source.width] : requestedWidth ? [requestedWidth] :
-      [standard,...widths.filter((w) => w !== standard)]) {
-      const module = {...(source || newDepth(next.finish,type,row)),id,type,row,start:0,width};
-      const desired = point ? point.along-width/2 : source ? source.start+source.width : rows(next)[row].start;
-      const pos = locate(next,module,desired);
-      if (pos === null) continue;
-      module.start = pos;
-      next.modules.push(module);
-      selected = id;
-      if (!commit(next)) return false;
-      announce('Добавлено: '+moduleName(module,state.finish)+'. Ширина: '+shownWidth(module)+' мм.');
-      return true;
+    const choices = source || point || row === 'furniture' ? [row] :
+      [row,...Object.keys(rows(next)).filter(r => r !== row && r !== 'furniture')];
+    const sizes = source ? [source.width] : requestedWidth ? [requestedWidth] :
+      [standard,...widths.filter(w => w !== standard)];
+    for (const target of choices) {
+      for (const width of sizes) {
+        const module = {...(source || newDepth(next.finish,type,target)),id,type,row:target,start:0,width};
+        const desired = point ? point.along-width/2 : source ? source.start+source.width : rows(next)[target].start;
+        const pos = locate(next,module,desired);
+        if (pos === null) continue;
+        module.start = pos;
+        next.modules.push(module);
+        selected = id;
+        if (!commit(next)) return false;
+        announce('Добавлено: '+moduleName(module,state.finish)+'. Ширина: '+shownWidth(module)+' мм.');
+        showMoveHint(id);
+        return true;
+      }
     }
     const width = source?.width ?? requestedWidth ?? Math.min(...widths);
-    announce(rowNames[row]+': '+placementBlocker({id,type,row,width,start:0},next)+' Выберите другой ряд.');
+    announce(rowNames[row]+': '+placementBlocker({id,type,row,width,start:0},next)+' Укажите другое место или освободите ряд.');
     return false;
   }
   function addFree(m) {
@@ -1319,6 +1399,7 @@
     selected = m.id;
     if (!commit({...state,modules:[...state.modules,m]})) return false;
     announce(mountingWarning(state,m) || 'Добавлено: '+moduleName(m,state.finish)+'.');
+    showMoveHint(m.id);
     return true;
   }
   function setPlacement(type = null, dragging = false) {
@@ -2687,6 +2768,8 @@
     },{
       deselect,
       mobileLayout,
+      moveHint:() => moveHintId,
+      positionMoveHint,
       placing:() => placement && (category({type:placement}) === 'upper' ? 1.455 : .50),
       place:placeAt,
       cameraChanged(preset) {
@@ -2776,6 +2859,7 @@
   function setView(next, message, focus = false) {
     if (next === '3d') {stopWall();stopMeasurement();}
     mode = next;
+    if (next === '3d') $('move-hint').hidden = true;
     $('studio').classList.toggle('is-3d',next === '3d');
     $('fullscreen').hidden = !document.fullscreenEnabled || (next !== '3d' && document.fullscreenElement !== $('studio'));
     $('plan').toggleAttribute('hidden',next !== '2d');
@@ -2787,7 +2871,7 @@
     $('plan-tip').textContent = message || (next === '2d' ? 'Нажмите на модуль, чтобы открыть его настройки, или перетащите его на свободное место.' : 'Нажмите на модуль или перетащите его на свободное место. Потяните за свободную область для вращения.');
     if (message && !$('onboarding').offsetHeight) notify(message);
     clearTimeout(sceneUpdate);
-    if (next !== '3d') return;
+    if (next !== '3d') {positionPlanMoveHint();return;}
     sceneUpdate = setTimeout(() => {
       sceneUpdate = 0;
       try {
@@ -3372,17 +3456,28 @@
       svg.append(shape('path',{d:paths[b.dataset.layout],stroke:'#57634e','stroke-width':6,fill:'none'}));
       b.prepend(svg);
     }
-    const reset = (demo) => {
-      if ((demo || state.modules.length) && !confirm(demo ? 'Заменить текущую комнату и мебель примером?' : 'Убрать всю мебель? Размеры и отделка останутся.')) return;
+    const reset = (demo, fromGuide = false) => {
+      if (!confirm(demo ? 'Заменить текущую комнату и мебель примером?' :
+        'Начать новую кухню? Модули, размеры, отделка и заметки будут сброшены. Действие можно отменить.')) return false;
       selected = null;
       addWall = 'back';
-      setTab(demo ? 'room' : 'modules');
-      commit(demo ? demoProject() : {...state,modules:[],sample:undefined},state,true);
-      renderEditor();
+      const project = demoProject();
+      if (!demo) {
+        Object.assign(project,{layout:'line',width:3000,depth:3000,height:2700,modules:[]});
+        setPlacement();
+        stopMeasurement();
+        stopWall();
+        setView('2d');
+        view?.setCamera('studio');
+      }
+      setTab(demo || fromGuide ? 'room' : 'modules',fromGuide);
+      if (!commit(project,state,true)) render();
       $('studio').scrollIntoView();
+      return true;
     };
     $('empty').onclick = () => reset(false);
     $('demo').onclick = () => reset(true);
+    installGuide(reset);
     $('fold').onclick = () => { $('inspector').hidden = true; };
     mobileLayout.addEventListener('change',() => { $('inspector').hidden = false; });
     for (const b of document.querySelectorAll('[data-estimate]')) b.onclick = showEstimate;
@@ -3419,7 +3514,7 @@
       renderCatalog();
     });
   }
-  function installGuide() {
+  function installGuide(reset) {
     const dialog = $('planner-guide');
     const steps = [
       ['О конструкторе','В разделе «Помещение» выберите планировку, введите размеры в миллиметрах и добавьте двери и окна.'],
@@ -3445,9 +3540,8 @@
     $('guide-close').onclick = () => dialog.close();
     $('guide-empty').onclick = () => {
       dialog.close();
-      $('empty').click();
+      if (!reset(false,true)) {dialog.showModal();return;}
       $('dismiss-hint').click();
-      setTab('room',true);
     };
     $('guide-next').onclick = () => {
       if (step === steps.length-1) {
@@ -3461,7 +3555,8 @@
     };
   }
   function init() {
-    installGuide();
+    new ResizeObserver(positionPlanMoveHint).observe($('viewport'));
+    $('viewport').addEventListener('pointerdown',hideMoveHint,true);
     options($('utility-type'),Object.entries(utilityTypes).map(([id,[label]]) => [id,label]),'water');
     $('add-utility').onclick = () => {
       const type = $('utility-type').value;

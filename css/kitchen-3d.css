@@ -65,6 +65,7 @@ h3{font-size:21px}
 .tools #top-total:hover{border-color:var(--accent)}
 button[aria-pressed=true]{background:var(--noir);border-color:var(--noir);color:#fff}
 .viewport{position:relative;flex:1;min-height:0;background:#f4f0e8;overflow:hidden}
+#move-hint{position:absolute;z-index:2;width:max-content;max-width:calc(100% - 16px);padding:4px 8px;border-radius:6px;background:var(--noir-2);color:white;font-size:12px;pointer-events:none}
 .drag-feedback{position:absolute;z-index:2;top:78px;left:50%;transform:translateX(-50%);max-width:calc(100% - 20px);padding:6px 10px;border-radius:6px;background:var(--noir-2);color:white;font-size:13px;pointer-events:none}
 #mounting-warning:empty,#footprint-size:empty{display:none}
 .camera-tools,#zoom{background:#0e0d0bf2;color:white;border-radius:8px;box-shadow:0 4px 18px #0004,inset 0 0 0 1px var(--line-gold)}
@@ -336,7 +337,7 @@ textarea{resize:vertical}
 @media(max-width:1150px){.project-links a{display:none}.camera-tools [data-motion=up],.camera-tools [data-motion=down]{display:none}}
 @media(max-width:1000px){.tools .send,.project-tools [data-action=screenshot],.project-tools [data-action=draw-wall]{display:none}.camera-tools [data-motion]{display:none}}
 @media(max-width:820px),(max-width:1000px) and (max-height:500px){
-  .catalog-drag-help{display:none}
+  .catalog-drag-help{margin:4px 0;font-size:12px}
   .catalog-fields,.catalog-actions{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:6px}
   .catalog-actions{grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);align-items:center}
   .catalog-actions #search{margin:0}
@@ -413,6 +414,7 @@ textarea{resize:vertical}
   .editor.open{grid-area:2/2;border-radius:0}
 }
 @media(max-width:1000px) and (orientation:landscape) and (max-height:350px){
+  .catalog-drag-help{display:none}
   #module-catalog>.fields{margin-bottom:4px}
   .catalog-fields{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
   .panel .catalog-fields select{appearance:none;padding-inline:4px 16px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' viewBox='0 0 8 6'%3E%3Cpath d='M0 1l4 4 4-4' fill='none' stroke='%23f4f0e8'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 4px center}
