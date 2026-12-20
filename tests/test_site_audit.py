@@ -59,7 +59,7 @@ class AuditFixTests(unittest.TestCase):
   self.assertEqual(self.page.locator('#contactEmailLink').get_attribute('href'),'mailto:mebelbutik.48@yandex.ru')
   self.page.locator('#mainForm [name="name"]').fill('Тест аудита')
   self.page.locator('#mainForm [name="furniture"]').select_option('Кухня')
-  self.page.locator('#mainForm [name="channel"]').select_option('MAX')
+  self.page.locator('#mainForm [name="channel"][value="MAX"]').check()
   self.page.locator('#mainForm [name="phone"]').fill('+7 (900) 000-00-00')
   self.page.locator('#mainForm [name="comment"]').fill('Кухня & остров, 270 см')
   self.page.locator('#mainForm button[type="submit"]').click()
@@ -88,7 +88,7 @@ class AuditFixTests(unittest.TestCase):
   self.page.evaluate('()=>{window.auditDraftCalls=0;window.openContactDraft=()=>{window.auditDraftCalls++;};}')
   self.page.locator('#mainForm [name="name"]').fill('Локальный черновик')
   self.page.locator('#mainForm [name="furniture"]').select_option('Шкаф')
-  self.page.locator('#mainForm [name="channel"]').select_option('Звонок')
+  self.page.locator('#mainForm [name="channel"][value="Звонок"]').check()
   self.page.locator('#mainForm [name="phone"]').fill('+7 (900) 000-00-00')
   self.page.locator('#mainForm [name="comment"]').fill('Шкаф под лестницей')
   self.page.locator('#mainForm [name="consent"]').check()
@@ -105,7 +105,7 @@ class AuditFixTests(unittest.TestCase):
 
  def test_quiz_carries_selection_into_email_form(self):
   for _ in range(3):self.page.locator('#kzNext').click()
-  self.page.locator('[data-msg="MAX"]').click()
+  expect(self.page.locator('[data-msg="MAX"]')).to_have_attribute('aria-pressed','true')
   self.page.locator('#kzSubmit').click()
   comment=self.page.locator('#projectText').input_value()
   self.assertIn('Форма: Прямая',comment)
@@ -139,7 +139,8 @@ class AuditFixTests(unittest.TestCase):
   self.assertIn('Подбор кухни:',content)
   self.assertNotIn('Телефон:',content)
  def test_configurator_home_links(self):
-  for selector in ['.nv','#mm','.cfg-banner','#quiz','.ft']:
+  self.assertEqual(self.page.locator('.hd__in > .hd__planner[href="kitchen-3d.html"]').count(),1)
+  for selector in ['#mm','.cfg-banner','#quiz','.ft']:
    links=self.page.locator(selector+' a[href="kitchen-3d.html"]')
    self.assertEqual(links.count(),3 if selector=='.cfg-banner' else 1)
   self.assertEqual(self.page.locator('a[href*="configurator.html"]').count(),0)
@@ -183,6 +184,7 @@ class AuditFixTests(unittest.TestCase):
  def test_configurator_passes_accurate_cost_and_russian_labels(self):
   self.page.goto('http://localhost:3000/configurator.html')
   self.page.wait_for_url('**/kitchen-3d.html')
+  expect(self.page.locator('#plan [data-module]')).to_have_count(12,timeout=30000)
   self.page.locator('#open-editor').click()
   self.page.locator('[data-layout=island]').click()
   price=self.page.locator('#dock-total').inner_text()
