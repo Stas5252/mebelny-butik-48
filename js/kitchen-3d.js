@@ -1076,6 +1076,8 @@
         const start = Math.round((side ? a.z-r.z : a.x-r.x)-a.w/2);
         const {pose,...part} = candidate, attached = {...part,row,start};
         if (validSize(project,attached) && gaps(project,attached).some(([lo,hi]) => lo <= start && start <= hi)) {
+          const next = {...project,modules:project.modules.map(other => other.id === m.id ? attached : other)};
+          if (next.modules.some(other => other.pose && freeBlocker(next,other,true))) continue;
           candidate = attached;
           break;
         }

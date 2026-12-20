@@ -227,6 +227,29 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#viewport #move-hint')).to_be_visible()
         expect(page.locator('#viewport #move-hint')).to_be_hidden(timeout=6000)
 
+    def test_wall_snap_stays_free_when_attachment_would_block_a_corner(self):
+        context = self.browser.new_context(viewport={'width':1440,'height':960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page,[
+            dict(id=1,type='base',row='back',start=600,width=600),
+            dict(id=2,type='base',row='free',start=0,width=450,pose=dict(x=250,z=300,angle=0)),
+            dict(id=3,type='base',row='free',start=0,width=600,pose=dict(x=1400,z=900,angle=90)),
+        ],layout='corner')
+        page.locator('#view2d').click()
+        page.locator('#plan [data-module="3"]').press('Enter')
+        a,b = page.locator('#plan').evaluate("""svg => [[1400,900],[300,900]].map(([x,z]) => {
+            const p = new DOMPoint(x,z).matrixTransform(svg.getScreenCTM()); return [p.x,p.y];
+        })""")
+        page.mouse.move(*a)
+        page.mouse.down()
+        page.mouse.move(*b,steps=8)
+        page.mouse.up()
+        expect(page.locator('#plan [data-corner-unit]')).to_have_count(0)
+        part = page.evaluate("JSON.parse(localStorage.getItem('mb48-kitchen-project-v1')).modules.find(m=>m.id===3)")
+        self.assertEqual(part['row'],'free')
+        self.assertAlmostEqual(part['pose']['x'],300,delta=5)
+
     def test_free_bases_snap_and_block_overlap_but_allow_upper_above(self):
         context = self.browser.new_context(viewport={'width':1440,'height':960})
         self.addCleanup(context.close)
