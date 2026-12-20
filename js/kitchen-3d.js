@@ -652,8 +652,8 @@
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   }
   function importNote(text) {
-    // Early links used encodeURIComponent; an intermediate version also allowed raw ASCII.
-    if (typeof text !== 'string' || !text.includes('%') || /^\d*%[0-9]{2}$/.test(text)) return text;
+    // Unmarked ASCII escapes are ambiguous. Only migrate canonical encoded multibyte text.
+    if (typeof text !== 'string' || !/%[C-F][0-9A-F]%[89AB][0-9A-F]/.test(text)) return text;
     try {
       const decoded = decodeURIComponent(text);
       return encodeURIComponent(decoded) === text ? decoded : text;
