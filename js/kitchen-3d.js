@@ -704,6 +704,7 @@
   let addWall = 'back';
   let drag = null;
   let placement = null;
+  let placementPreview = null;
   const catalogWidths = new Map();
   let mode = '2d';
   let view;
@@ -944,12 +945,16 @@
       announce('Добавлено: '+moduleName(module,state.finish)+'. Ширина: '+width+' мм.');
       return true;
     }
-    announce('В этом ряду нет места для модуля. Выберите другой ряд.');
+    const width = source?.width ?? requestedWidth ?? Math.min(...widths);
+    announce(rowNames[row]+': '+placementBlocker({id,type,row,width,start:0},next)+' Выберите другой ряд.');
     return false;
   }
   function setPlacement(type = null) {
     placement = type;
+    placementPreview = null;
+    drawPlacementPreview($('plan'));
     $('placement').hidden = !type;
+    $('confirm-placement').hidden = true;
     $('viewport').classList.toggle('placing',!!type);
     if (type) {
       stopWall();
@@ -957,7 +962,7 @@
       closeEditor(true);
     }
   }
-  function placeAt(x,z) {
+  function placeAt(x,z,drop = false) {
     if (!placement) return false;
     const type = placement, kind = category({type});
     const list = Object.entries(rows(state)).filter(([key]) =>
@@ -970,8 +975,53 @@
       const d = standardDepth({type})*(key === 'right' ? -1 : 1);
       return {row:key,along,distance:Math.hypot(along-clamp(along,row.start,row.end),cross-clamp(cross,Math.min(0,d),Math.max(0,d)))};
     }).sort((a,b) => a.distance-b.distance || Number(b.row === addWall)-Number(a.row === addWall));
-    if (candidates.length && add(type,null,candidates[0],catalogWidths.get(type))) setPlacement();
+    const point = candidates[0];
+    if (!point) return true;
+    if (drop) {
+      if (add(type,null,point,catalogWidths.get(type))) setPlacement();
+      return true;
+    }
+    const [,,widths,standard] = catalog[type];
+    const requested = catalogWidths.get(type);
+    const sizes = requested ? [requested] : [standard,...widths.filter(w => w !== standard)];
+    const id = Math.max(0,...state.modules.map(m => m.id))+1;
+    placementPreview = null;
+    for (const width of sizes) {
+      const module = {id,type,row:point.row,start:0,width};
+      const start = locate(state,module,point.along-width/2);
+      if (start !== null && state.modules.length < 48) {
+        placementPreview = {...module,start};
+        break;
+      }
+    }
+    $('confirm-placement').hidden = !placementPreview;
+    $('placement-name').textContent = placementPreview ?
+      `${rowNames[point.row]} · ${placementPreview.width} мм · от начала ряда ${placementPreview.start-rows(state)[point.row].start} мм` :
+      state.modules.length >= 48 ? 'В проекте уже 48 модулей.' :
+      rowNames[point.row]+': '+placementBlocker({id,type,row:point.row,start:0,width:sizes.at(-1)});
+    drawPlacementPreview($('plan'));
     return true;
+  }
+  function placementBlocker(module, project = state) {
+    const row = rows(project)[module.row];
+    if (!row || row.end-row.start < module.width) return 'ряд слишком короткий.';
+    const items = features(project);
+    const feature = items.find(f => gaps({...project,features:items.filter(item => item !== f)},module).length);
+    if (feature) return 'мешает «'+featureNames[feature.type]+'».';
+    const cabinet = project.modules.find(m => m.id !== module.id &&
+      gaps({...project,modules:project.modules.filter(item => item !== m)},module).length);
+    if (cabinet) return 'мешает «'+moduleName(cabinet,project.finish)+'».';
+    return 'нет подходящего свободного места.';
+  }
+  function drawPlacementPreview(svg) {
+    svg.querySelector('[data-placement-preview]')?.remove();
+    const preview = placementPreview && box(state,placementPreview,moduleDepth(placementPreview));
+    view?.setPlacementPreview?.(preview && {...preview,bottom:category(placementPreview) === 'upper' ? 1455 : 0,
+      height:moduleHeight(placementPreview)});
+    if (!placementPreview) return;
+    const b = preview;
+    svg.append(shape('rect',{'data-placement-preview':'',x:b.x,y:b.z,width:b.w,height:b.d,
+      fill:'#80ad92','fill-opacity':.45,stroke:'#326747','stroke-width':24,'stroke-dasharray':'48 24','pointer-events':'none'}));
   }
   function stepWidth(step) {
     const m = current();
@@ -1033,7 +1083,7 @@
     const pos = desired ?? locate(next,m,m.start);
     if (pos === null) {
       renderEditor();
-      announce('В этом ряду не хватает места.');
+      announce(rowNames[m.row]+': '+placementBlocker(m,next));
       return;
     }
     m.start = pos;
@@ -1688,6 +1738,7 @@
       svg.append(g);
     }
     svg.append(...openings);
+    if (interactive) drawPlacementPreview(svg);
   }
   function planPoint(e) {
     const svg = $('plan');
@@ -1956,6 +2007,7 @@
       refresh:scene.refresh,
       moveCamera:scene.moveCamera,
       placeAtPointer:scene.placeAtPointer,
+      setPlacementPreview:scene.setPlacementPreview,
       snapshot() {
         if (mode !== '3d' || sceneUpdate || move) this.draw();
         return scene.snapshot();
@@ -2419,6 +2471,7 @@
   }
   function render() {
     stopWall();
+    if (placementPreview) setPlacement(placement);
     $('clearance-warning').hidden = !tapConflict();
     renderChecks();
     drawPlan($('plan'),true);
@@ -2599,6 +2652,12 @@
       announce('Отделка применена ко всем фасадам.');
     };
     $('cancel-placement').onclick = () => setPlacement();
+    $('confirm-placement').onclick = () => {
+      const m = placementPreview;
+      if (!m) return;
+      setPlacement();
+      add(m.type,null,{row:m.row,along:m.start+m.width/2},m.width);
+    };
     $('place-manually').onchange = e => {if (!e.target.checked) setPlacement();};
     $('viewport').ondragover = e => {
       if (placement && e.dataTransfer.types.includes('application/x-mb48-cabinet')) {
@@ -2609,10 +2668,10 @@
     $('viewport').ondrop = e => {
       if (!placement || e.dataTransfer.getData('application/x-mb48-cabinet') !== placement) return;
       e.preventDefault();
-      if (mode === '3d') view?.placeAtPointer(e);
+      if (mode === '3d') view?.placeAtPointer(e,true);
       else {
         const p = planPoint(e);
-        placeAt(p.x,p.y);
+        placeAt(p.x,p.y,true);
       }
     };
     document.addEventListener('keydown',e => {if (e.key === 'Escape' && placement) setPlacement();});

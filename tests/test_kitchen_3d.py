@@ -165,6 +165,9 @@ class KitchenPlannerTests(unittest.TestCase):
           return [pt.x,pt.y];
         }""")
         page.touchscreen.tap(*p)
+        expect(page.locator('#plan [data-placement-preview]')).to_be_visible()
+        expect(page.locator('#plan [data-module]')).to_have_count(0)
+        page.locator('#confirm-placement').tap()
         expect(page.locator('#plan [data-module]')).to_have_count(1)
         expect(page.locator('#quick-name')).to_contain_text('Тумба под посудомойку')
         expect(page.locator('#quick-dimensions')).to_contain_text('450 ×')
@@ -192,6 +195,39 @@ class KitchenPlannerTests(unittest.TestCase):
         self.assertEqual(page.evaluate(stored+'[2].start'),2700)
         page.locator('#undo').click()
         self.assertEqual(page.evaluate(stored+'[2].start'),3000)
+
+    def test_phone_3d_touch_previews_before_confirming(self):
+        engine = self.playwright.webkit.launch() if os.getenv('PLANNER_WEBKIT') else self.browser
+        if engine is not self.browser:
+            self.addCleanup(engine.close)
+        context = engine.new_context(**self.playwright.devices['iPhone 13'])
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [], layout='line')
+        page.locator('#dismiss-hint').tap()
+        page.evaluate("""() => {
+            const Controls = THREE.OrbitControls;
+            THREE.OrbitControls = class extends Controls {
+                constructor(...args) { super(...args); window.placementCamera = this.object; }
+            };
+        }""")
+        page.locator('#view3d').tap()
+        page.locator('#open-modules').tap()
+        page.locator('#place-manually').check()
+        page.locator('[data-add=dishwasher]').tap()
+        point = page.locator('#scene canvas').evaluate("""canvas => {
+            const b = canvas.getBoundingClientRect();
+            placementCamera.updateMatrixWorld();
+            const p = new THREE.Vector3(1.4,.5,.42).project(placementCamera);
+            return [b.x+(p.x+1)*b.width/2,b.y+(1-p.y)*b.height/2];
+        }""")
+        page.touchscreen.tap(*point)
+        expect(page.locator('#placement-name')).to_contain_text('Основная стена · 600 мм')
+        expect(page.locator('#plan [data-module]')).to_have_count(0)
+        self.save_screenshot(page,'phone-3d-placement-preview.png')
+        page.locator('#confirm-placement').tap()
+        expect(page.locator('#placement')).to_be_hidden()
+        expect(page.locator('#quick-name')).to_contain_text('Тумба под посудомойку')
 
     def test_scene_supports_cached_controller_without_individual_fronts(self):
         context = self.browser.new_context()

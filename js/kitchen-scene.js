@@ -17,6 +17,18 @@ window.createKitchenScene = function (host, onLost, edit) {
   renderer.domElement.addEventListener('webglcontextlost',onLost);
   const scene = new T.Scene();
   scene.background = new T.Color('#f6f5f2');
+  const preview = new T.Mesh(new T.BoxGeometry(1,1,1),
+    new T.MeshBasicMaterial({color:'#548e68',transparent:true,opacity:.42,depthWrite:false}));
+  preview.visible = false;
+  scene.add(preview);
+  function setPlacementPreview(box) {
+    preview.visible = !!box;
+    if (box) {
+      preview.scale.set(box.w/1000,box.height/1000,box.d/1000);
+      preview.position.set((box.x+box.w/2)/1000,(box.bottom+box.height/2)/1000,(box.z+box.d/2)/1000);
+    }
+    schedule();
+  }
   const camera = new T.PerspectiveCamera(36,1,.08,80);
   const controls = new T.OrbitControls(camera,renderer.domElement);
   Object.assign(controls,{minDistance:1.6,maxDistance:28,minPolarAngle:.08,maxPolarAngle:Math.PI*.485,enablePan:false,enableDamping:true,dampingFactor:.13});
@@ -55,13 +67,13 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     return nearest?.axis ? nearest : null;
   }
-  function placeAtPointer(event) {
+  function placeAtPointer(event,drop = false) {
     const height = edit.placing?.();
     if (!height) return;
     const line = pointerRay(event);
     const hit = pick(event);
     const point = hit?.point || line.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-height),new T.Vector3());
-    if (point) edit.place(point.x*1000,point.z*1000);
+    if (point) edit.place(point.x*1000,point.z*1000,drop);
   }
   host.closest('.studio').addEventListener('pointerdown',(event) => {
     if (event.isPrimary || event.pointerType !== 'touch') return;
@@ -1157,6 +1169,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   }
   function snapshot() {
     if (!dims.length || renderer.getContext().isContextLost()) return '';
+    const previewVisible = preview.visible;
     const size = renderer.getSize(new T.Vector2());
     const aspect = camera.aspect;
     const hidden = !host.clientWidth;
@@ -1169,11 +1182,13 @@ window.createKitchenScene = function (host, onLost, edit) {
     }
     try {
       if (outline) outline.visible = false;
+      preview.visible = false;
       updateWalls();
       renderer.render(scene,camera);
       return canvas.toDataURL('image/png');
     } finally {
       if (outline) outline.visible = true;
+      preview.visible = previewVisible;
       if (hidden) {
         renderer.setSize(size.x,size.y,false);
         camera.aspect = aspect;
@@ -1181,5 +1196,5 @@ window.createKitchenScene = function (host, onLost, edit) {
       }
     }
   }
-  return {build,setCamera,moveCamera,snapshot,refresh:schedule,placeAtPointer};
+  return {build,setCamera,moveCamera,snapshot,refresh:schedule,placeAtPointer,setPlacementPreview};
 };
