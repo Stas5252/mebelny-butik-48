@@ -204,6 +204,20 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(other.locator('#note-list li')).to_have_count(count)
         self.assertEqual(errors, [])
 
+    def test_import_legacy_uri_notes_before_applying_length_limit(self):
+        from urllib.parse import quote
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        note = 'Замер окна и стены. ' * 10
+        data = ['line', 3600, 3000, 2700, {}, ''] + [None]*9 + [[quote(note), '100%20', '50%']]
+        code = base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip('=')
+        page.goto(page.url.split('#')[0]+'#project='+code)
+        page.locator('#estimate [data-info=notes]').click()
+        expect(page.locator('#note-list li').first).to_contain_text(note.strip())
+        expect(page.locator('#note-list li').nth(1)).to_contain_text('100%20')
+        expect(page.locator('#note-list li').nth(2)).to_contain_text('50%')
+
     def test_cabinet_turns_in_place_keeps_price_and_survives_share_link(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         self.addCleanup(context.close)

@@ -641,6 +641,14 @@
     const bytes = new TextEncoder().encode(JSON.stringify(value));
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   }
+  function importNote(text) {
+    // Early links used encodeURIComponent; an intermediate version also allowed raw ASCII.
+    if (typeof text !== 'string' || !text.includes('%') || /^\d*%[0-9]{2}$/.test(text)) return text;
+    try {
+      const decoded = decodeURIComponent(text);
+      return encodeURIComponent(decoded) === text ? decoded : text;
+    } catch (_) {return text;}
+  }
   function decodeProject(code) {
     const binary = atob(code.replace(/-/g,'+').replace(/_/g,'/'));
     const value = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary,c => c.charCodeAt(0))));
@@ -650,7 +658,9 @@
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
     }) : []) : modules;
-    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,utilities,notes,walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
+    return restore({layout,width,depth,height,finish,legacyIslandTop,sample,utilities,
+      notes:Array.isArray(notes) && !value[16]?.utf8 ? notes.map(importNote) : notes,
+      walls:walls ?? undefined,features:Array.isArray(room) ? room.map(f => {
       if (!Array.isArray(f)) return null;
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
@@ -2589,7 +2599,10 @@
     if (Object.keys(turns).length) data[13] = turns;
     const quarters = Object.fromEntries(modules.filter(m => m.turn).map(m => [m.id,m.turn]));
     if (Object.keys(quarters).length) data[14] = quarters;
-    if (project.notes?.length) data[15] = project.notes;
+    if (project.notes?.length) {
+      data[15] = project.notes;
+      data[16] = {utf8:true};
+    }
     return shareCode(data);
   }
   function projectURL() {
