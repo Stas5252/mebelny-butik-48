@@ -122,13 +122,16 @@
     basin:{steel:['Стальная'],black:['Чёрная композитная']},
     tap:{steel:['Хром, дуга'],black:['Чёрный, Г-образный']},
     extractor:{builtIn:['Встроенная'],chimney:['Каминная'],angled:['Наклонная']},
-    rail:{none:['Без рейлинга'],steel:['Рейлинг под шкафами']}
+    rail:{none:['Без рейлинга'],steel:['Рейлинг под шкафами']},
+    grip:{horizontal:['Горизонтально'],vertical:['Вертикально']},
+    lowerDepth:{500:['500 мм'],560:['560 мм'],600:['600 мм']},
+    upperDepth:{300:['300 мм'],340:['340 мм'],400:['400 мм']}
   };
   const key = 'mb48-kitchen-project-v1';
   const constraints = {width:[1800,9000], depth:[1800,9000], height:[2200,4000]};
   const initial = {
     layout:'corner', width:3600, depth:3000, height:2700,
-    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none'},
+    finish:{color:'sage', facade:'enamel', profile:'plain', 'upper-facade':'ivory', worktop:'stone', handles:'bar', plinth:'color',floor:'oak',wall:'linen',backsplash:'stone',lighting:'led',cornice:'none',basin:'steel',tap:'steel',extractor:'builtIn',rail:'none',grip:'horizontal',lowerDepth:'600',upperDepth:'340'},
     modules:[
       {id:1,type:'drawers',row:'back',start:600,width:600},
       {id:2,type:'sink',row:'back',start:1200,width:600},
@@ -169,6 +172,12 @@
   const standardHeight = m => m.type === 'freeFridge' ? 2000 : ({lower:worktopHeight,upper:720,tall:2176,furniture:750})[category(m)];
   const moduleDepth = m => m.depth ?? standardDepth(m);
   const moduleHeight = m => m.height ?? standardHeight(m);
+  // Kitchen parameters: the depth chosen for new cabinets, where the type allows a custom depth.
+  const newDepth = (finish,type,row) => {
+    const depth = +finish[{lower:'lowerDepth',upper:'upperDepth'}[category({type})]];
+    return depth && customTypes.has(type) && row !== 'island' && depth !== standardDepth({type}) ? {depth} : {};
+  };
+  const lockedMessage = 'Модуль закреплён. Нажмите «Открепить», чтобы двигать или удалить его.';
   const shelfDefaults = {base:1,cabinet:2,shelves:2,tall:5,openBase:1,openTall:5,glassUpper:2,glassTall:5,glassBase:1};
   const openTypes = new Set(['shelves','openBase','openTall','wineBase','wineUpper']);
   const wineColumns = m => Math.floor((m.width-18)/108);
@@ -514,6 +523,7 @@
         if (Number.isInteger(m.shelves) && m.shelves >= 0 && m.shelves <= maxShelves(m)) item.shelves = m.shelves;
         if (m.divider === true) item.divider = true;
       }
+      if (m.locked === true) item.locked = true;
       if (moduleHeight(m) !== standardHeight(m)) item.height = m.height;
       if (moduleDepth(m) !== standardDepth(m)) item.depth = m.depth;
       if (m.row === 'furniture' && category(m) === 'furniture' && Number.isFinite(m.start)) furniture.push(item);
@@ -575,7 +585,7 @@
   function decodeProject(code) {
     const value = JSON.parse(atob(code.replace(/-/g,'+').replace(/_/g,'/')));
     if (!Array.isArray(value)) return restore(value);
-    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts,utilities] = value;
+    const [layout,width,depth,height,finish,modules,walls,room,legacyIslandTop,sample,fronts,utilities,locked] = value;
     const parts = typeof modules === 'string' ? (modules ? modules.split(';').map(part => {
       const [id,type,row,start,width,...sizes] = part.split(',');
       return [parseInt(id,36),type,row,parseInt(start,36),parseInt(width,36),...sizes.map(n => parseInt(n,36))];
@@ -585,7 +595,7 @@
       const [type,wall,start,width,height,sill,depth,automatic,legacyLow] = f;
       return {type,wall,start,width,height,sill,depth,automatic,legacyLow};
     }) : room ?? undefined,modules:parts.map(([id,type,row,start,width,height,depth,shelves,divider]) =>
-      ({id,type,row,start,width,height,depth,shelves,divider:divider === 1,front:fronts?.[id]}))});
+      ({id,type,row,start,width,height,depth,shelves,divider:divider === 1,front:fronts?.[id],locked:Array.isArray(locked) && locked.includes(id)}))});
   }
   const projectCodeLimit = 10000;
   const recentKey = key+'-recent';
@@ -744,7 +754,7 @@
     if (m.type === 'cornerUpper') return null;
     const center = desired+m.width/2;
     const other = project.modules.find(n => n.id !== m.id && n.row === m.row && category(n) === category(m) &&
-      n.type !== 'cornerUpper' && center >= n.start && center < n.start+n.width);
+      n.type !== 'cornerUpper' && !n.locked && center >= n.start && center < n.start+n.width);
     if (!other) return null;
     const near = other.start < m.start;
     if (near ? center > other.start+other.width/2 : center < other.start+other.width/2) return null;
@@ -975,7 +985,7 @@
     const row = source?.row ?? point?.row ?? (category({type}) === 'furniture' ? 'furniture' : addWall);
     for (const width of source ? [source.width] : requestedWidth ? [requestedWidth] :
       [standard,...widths.filter((w) => w !== standard)]) {
-      const module = {...source,id,type,row,start:0,width};
+      const module = {...(source || newDepth(next.finish,type,row)),id,type,row,start:0,width};
       const desired = point ? point.along-width/2 : source ? source.start+source.width : rows(next)[row].start;
       const pos = locate(next,module,desired);
       if (pos === null) continue;
@@ -1029,7 +1039,7 @@
     const id = Math.max(0,...state.modules.map(m => m.id))+1;
     placementPreview = null;
     for (const width of sizes) {
-      const module = {id,type,row:point.row,start:0,width};
+      const module = {...newDepth(state.finish,type,point.row),id,type,row:point.row,start:0,width};
       const start = locate(state,module,point.along-width/2);
       if (start !== null && state.modules.length < 48) {
         placementPreview = {...module,start};
@@ -1105,10 +1115,12 @@
     edit(n,position);
   }
   function deleteSelected() {
+    if (current()?.locked) return announce(lockedMessage);
     commit({...state,modules:state.modules.filter((m) => m.id !== selected)});
   }
   function nudge(delta) {
     const m = current();
+    if (m?.locked) return announce(lockedMessage);
     if (m) edit({},dragPosition(m,m.start,delta,false));
   }
   function edit(change, desired) {
@@ -1344,6 +1356,8 @@
         for (const b of $('cabinet-swatches').children) b.setAttribute('aria-pressed',String(b.dataset.cabinetColor === finish.color));
         $('cabinet-reset').hidden = !m.front;
       }
+      $('lock-module').textContent = m.locked ? 'Открепить' : 'Закрепить';
+      $('lock-module').setAttribute('aria-pressed',String(!!m.locked));
       const widths = [...new Set([...item[2],m.width])].sort((a,b) => a-b);
       options($('module-width'),widths.map((n) => [n,n+' мм']),m.width);
       renderSizes(m);
@@ -2020,7 +2034,8 @@
       drag = {id:e.pointerId,clientX:e.clientX,clientY:e.clientY,moved:false};
       svg.setPointerCapture(e.pointerId);
       if (e.pointerType !== 'touch') select(id,false);
-      if (m) Object.assign(drag,{transform:svg.getScreenCTM().inverse(),module:m.id,from:m.start,snapshot:copy(state)});
+      if (m?.locked) announce(lockedMessage);
+      else if (m) Object.assign(drag,{transform:svg.getScreenCTM().inverse(),module:m.id,from:m.start,snapshot:copy(state)});
     });
     svg.addEventListener('pointermove',(e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -2156,6 +2171,7 @@
       start(id,preview = false) {
         const m = state.modules.find((item) => item.id === id);
         if (!m) return;
+        if (m.locked) {select(id,false);announce(lockedMessage);return;}
         move = {id,from:m.start,pos:m.start,preview};
         if (preview) setView('3d');
         else select(id,false);
@@ -2457,6 +2473,8 @@
     const fronts = Object.fromEntries(modules.filter(m => m.front).map(m => [m.id,m.front]));
     if (Object.keys(fronts).length) data[10] = fronts;
     if (project.utilities?.length) data[11] = project.utilities;
+    const locked = modules.filter(m => m.locked).map(m => m.id);
+    if (locked.length) data[12] = locked;
     return shareCode(data);
   }
   function projectURL() {
@@ -2904,6 +2922,7 @@
     $('swap-modules').onclick = () => {
       const m = current(), target = state.modules.find(n => n.id === Number($('swap-target').value));
       if (!m || !target) return;
+      if (m.locked || target.locked) return announce(lockedMessage);
       const next = exchangePositions(state,m,target);
       if (!next) return announce('Не хватает места для перестановки этих модулей.');
       commit(next);
@@ -3013,6 +3032,12 @@
     $('move-back').addEventListener('click',() => nudge(-50));
     $('move-next').addEventListener('click',() => nudge(50));
     $('remove').addEventListener('click',deleteSelected);
+    $('lock-module').addEventListener('click',() => {
+      const m = current();
+      if (!m) return;
+      commit({...state,modules:state.modules.map(n => n === m ? {...n,locked:!m.locked || undefined} : n)});
+      announce(m.locked ? 'Модуль откреплён.' : 'Модуль закреплён: его нельзя сдвинуть или удалить.');
+    });
     $('quick-remove').addEventListener('click',deleteSelected);
     $('quick-less').addEventListener('click',() => stepWidth(-1));
     $('quick-more').addEventListener('click',() => stepWidth(1));

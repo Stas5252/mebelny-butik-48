@@ -56,6 +56,57 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#startup a[href="./"]').click(trial=True, timeout=3000)
         page.locator('footer a[href="tel:+79042822376"]').click(trial=True, timeout=3000)
 
+    def test_lock_new_cabinet_depth_and_handle_orientation(self):
+        context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
+        self.addCleanup(context.close)
+        page = self.open_planner(context)
+        self.load_project(page, [
+            dict(id=1,type='base',row='back',start=600,width=600),
+            dict(id=2,type='drawers',row='back',start=1800,width=600)
+        ])
+        page.locator('#dismiss-hint').click()
+        stored = 'JSON.parse(localStorage.getItem("mb48-kitchen-project-v1"))'
+        page.locator('#plan [data-module="1"]').click()
+        page.locator('#lock-module').click()
+        self.assertEqual(page.locator('#lock-module').inner_text(),'Открепить')
+        a = page.locator('#plan [data-module="1"]').bounding_box()
+        page.mouse.move(a['x']+a['width']/2,a['y']+a['height']/2)
+        page.mouse.down()
+        page.mouse.move(a['x']+a['width']*3,a['y']+a['height']/2,steps=8)
+        page.mouse.up()
+        page.locator('#move-next').click()
+        page.locator('#remove').click()
+        self.assertIn('закреплён',page.locator('#editor-message').inner_text())
+        locked = page.evaluate(stored+'.modules.find(m=>m.id===1)')
+        self.assertEqual((locked['start'],locked['locked']),(600,True))
+        # The lock survives a project link.
+        page.locator('#share').click()
+        expect(page.locator('#share-url')).to_be_visible()
+        link = page.locator('#share-url').input_value()
+        other = self.guarded_page(context)
+        other.goto(link)
+        other.wait_for_function(stored+'?.modules.some(m=>m.id===1&&m.locked)')
+        other.close()
+        page.locator('#lock-module').click()
+        page.locator('#move-next').click()
+        self.assertEqual(page.evaluate(stored+'.modules.find(m=>m.id===1).start'),650)
+
+        page.locator('#lowerDepth').select_option('500',force=True)
+        page.locator('#grip').select_option('vertical',force=True)
+        count = page.evaluate(stored+'.modules.length')
+        page.evaluate("document.querySelector('[data-add=\"base\"]').click()")
+        page.wait_for_function(stored+'.modules.length==='+str(count+1))
+        added = page.evaluate(stored+'.modules.at(-1)')
+        self.assertEqual(added['depth'],500)
+        self.assertEqual(page.evaluate(stored+'.modules.find(m=>m.id===2).depth'),None)
+        self.assertEqual(page.evaluate(stored+'.finish.grip'),'vertical')
+        errors = []
+        page.on('pageerror',errors.append)
+        page.locator('#view3d').click()
+        page.wait_for_function("document.querySelector('#view3d').getAttribute('aria-pressed')==='true'")
+        page.wait_for_timeout(500)
+        self.assertEqual(errors,[])
+
     def test_dragging_a_cabinet_to_another_wall_moves_it_there(self):
         context = self.browser.new_context(viewport={'width': 1440, 'height': 960})
         self.addCleanup(context.close)
@@ -530,7 +581,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio32', url)
+                self.assertIn('?v=studio33', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
@@ -1813,7 +1864,8 @@ class KitchenPlannerTests(unittest.TestCase):
                          {'color': 'sage', 'facade': 'enamel', 'profile': 'plain', 'upper-facade': 'same',
                           'worktop': 'stone', 'handles': 'black', 'plinth': 'color', 'floor': 'oak',
                           'wall': 'linen', 'backsplash': 'stone', 'lighting': 'led', 'cornice': 'none',
-                          'basin': 'steel', 'tap': 'steel', 'extractor': 'builtIn', 'rail': 'none'})
+                          'basin': 'steel', 'tap': 'steel', 'extractor': 'builtIn', 'rail': 'none',
+                          'grip': 'horizontal', 'lowerDepth': '600', 'upperDepth': '340'})
         saved = page.evaluate('(key) => localStorage.getItem(key)', key)
         project['layout'] = ['line']
         page.goto(share())

@@ -1080,7 +1080,9 @@ window.createKitchenScene = function (host, onLost, edit) {
         const split = type!=='dishwasher' && type!=='hood' && w>=.6;
         for (const cx of split ? [-w/4,w/4] : [0]) {
           door(cx,y+h/2,split ? w/2-.009 : w-.012,h-.012,face);
-          handle(cx,y+(tall ? h*.55 : upper ? .065 : h-.067),split ? w*.22 : w*.40,tall);
+          const side = s.finish.grip === 'vertical' && !tall && type!=='dishwasher' && type!=='hood' && s.finish.handles !== 'gola';
+          if (side) handle(cx+(split && cx>0 ? -1 : 1)*((split ? w/2 : w)/2-.04),y+(upper ? .1 : h-.1),.128,true);
+          else handle(cx,y+(tall ? h*.55 : upper ? .065 : h-.067),split ? w*.22 : w*.40,tall);
         }
       }
       if (type === 'oven' || type === 'hob') {
