@@ -230,6 +230,9 @@ textarea{resize:vertical}
 .choices button,.catalog button{padding:9px 7px}
 .catalog button,.colors button{display:flex;flex-direction:column;gap:2px;font-size:14px}
 .catalog small{color:var(--muted);font-size:11px}
+.catalog-card{display:flex;min-width:0;flex-direction:column}
+.catalog-card button{width:100%;flex:1}
+.catalog-card select{margin-top:2px}
 .colors{grid-template-columns:repeat(3,minmax(0,1fr))}
 .swatch{width:25px;height:25px;border-radius:50%;border:1px solid #82796b}
 .selected{margin-top:10px;padding:10px;border:1px solid var(--line-gold);border-radius:10px;background:var(--noir)}

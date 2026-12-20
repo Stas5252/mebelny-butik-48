@@ -704,6 +704,7 @@
   let addWall = 'back';
   let drag = null;
   let placement = null;
+  const catalogWidths = new Map();
   let mode = '2d';
   let view;
   let sceneUpdate = 0;
@@ -907,13 +908,14 @@
       announce('Модули не помещаются. Увеличьте помещение или удалите часть модулей.');
     }
   }
-  function add(type, source, point) {
+  function add(type, source, point, requestedWidth) {
     const next = copy(state);
     if (next.modules.length >= 48) return announce('В проект можно добавить до 48 модулей.');
     const id = Math.max(0,...next.modules.map((m) => m.id)) + 1;
     const [,,widths,standard] = catalog[type];
     const row = source?.row ?? point?.row ?? (category({type}) === 'furniture' ? 'furniture' : addWall);
-    for (const width of source ? [source.width] : [standard,...widths.filter((w) => w !== standard)]) {
+    for (const width of source ? [source.width] : requestedWidth ? [requestedWidth] :
+      [standard,...widths.filter((w) => w !== standard)]) {
       const module = {...source,id,type,row,start:0,width};
       const desired = point ? point.along-width/2 : source ? source.start+source.width : rows(next)[row].start;
       const pos = locate(next,module,desired);
@@ -951,7 +953,7 @@
       const d = standardDepth({type})*(key === 'right' ? -1 : 1);
       return {row:key,along,distance:Math.hypot(along-clamp(along,row.start,row.end),cross-clamp(cross,Math.min(0,d),Math.max(0,d)))};
     }).sort((a,b) => a.distance-b.distance || Number(b.row === addWall)-Number(a.row === addWall));
-    if (candidates.length && add(type,null,candidates[0])) setPlacement();
+    if (candidates.length && add(type,null,candidates[0],catalogWidths.get(type))) setPlacement();
     return true;
   }
   function stepWidth(step) {
@@ -1228,14 +1230,16 @@
     const query = $('search').value.trim().toLowerCase();
     const groups = {shelves:[...openTypes,'radius','wine','glassUpper','glassTall','glassBase'],equipment:['oven','dishwasher','hood','fridge','freeFridge','appliance','microwave','hob','ovenOnly','ovenTower','duoTower']};
     const matches = Object.entries(catalog).filter(([type,item]) => query ?
-      moduleName({type},state.finish).toLowerCase().includes(query) : filter === 'all' || item[1] === filter || groups[filter]?.includes(type));
+      moduleName({type},state.finish).toLowerCase().includes(query) ||
+        (type === 'dishwasher' && ['пмм','посудомоечная машина'].some(alias => alias.includes(query))) :
+      filter === 'all' || item[1] === filter || groups[filter]?.includes(type));
     for (const b of $('editor-tabs').querySelectorAll('[data-kind]')) {
       b.setAttribute('aria-pressed',String(!query && b.dataset.kind === filter));
     }
     $('add-wall').disabled = filter === 'furniture' && !query;
     $('catalog').replaceChildren(...matches.map(([type,item]) => {
       const b = button(moduleName({type},state.finish),{'data-add':type},() =>
-        $('place-manually').checked ? setPlacement(type) : add(type));
+        $('place-manually').checked ? setPlacement(type) : add(type,null,null,catalogWidths.get(type)));
       b.draggable = !mobileLayout.matches;
       b.ondragstart = e => {
         if (b.disabled) {e.preventDefault();return;}
@@ -1246,10 +1250,23 @@
       b.ondragend = () => {if (placement === type) setPlacement();};
       b.prepend(moduleIcon(type,item[1]));
       b.title = item[2].join(' / ')+' мм';
-      b.append(element('small',item[3]+' мм'));
+      const caption = element('small',(catalogWidths.get(type) || item[3])+' мм');
+      b.append(caption);
       b.disabled = (addWall === 'island' && !['lower','furniture'].includes(item[1])) ||
         (type === 'cornerUpper' && (addWall !== 'back' || !['corner','u'].includes(state.layout)));
-      return b;
+      if (item[2].length < 2) return b;
+      const width = element('select',null,{'data-catalog-width':type,
+        'aria-label':'Ширина: '+moduleName({type},state.finish)});
+      options(width,[['','Авто · '+item[3]+' мм'],...item[2].map(w => [w,w+' мм'])],catalogWidths.get(type) || '');
+      width.disabled = b.disabled;
+      width.onchange = () => {
+        if (width.value) catalogWidths.set(type,Number(width.value));
+        else catalogWidths.delete(type);
+        caption.textContent = (catalogWidths.get(type) || item[3])+' мм';
+      };
+      const card = element('div',null,{class:'catalog-card'});
+      card.append(b,width);
+      return card;
     }));
     if (!matches.length) $('catalog').textContent = 'Ничего не найдено';
   }

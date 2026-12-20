@@ -150,6 +150,11 @@ class KitchenPlannerTests(unittest.TestCase):
         page.locator('#guide-close').tap()
         page.locator('#open-editor').tap()
         page.locator('[data-tab=modules]').tap()
+        for query in ['ПММ','посудомоечная']:
+            page.locator('#search').fill(query)
+            expect(page.locator('#catalog button')).to_have_count(1)
+            expect(page.locator('[data-add=dishwasher]')).to_be_visible()
+        page.locator('[data-catalog-width=dishwasher]').select_option('450')
         page.locator('#place-manually').check()
         page.locator('[data-add=dishwasher]').tap()
         expect(page.locator('#editor')).to_be_hidden()
@@ -162,6 +167,7 @@ class KitchenPlannerTests(unittest.TestCase):
         page.touchscreen.tap(*p)
         expect(page.locator('#plan [data-module]')).to_have_count(1)
         expect(page.locator('#quick-name')).to_contain_text('Тумба под посудомойку')
+        expect(page.locator('#quick-dimensions')).to_contain_text('450 ×')
 
     def test_scene_supports_cached_controller_without_individual_fronts(self):
         context = self.browser.new_context()
@@ -185,7 +191,7 @@ class KitchenPlannerTests(unittest.TestCase):
                 'nodes => nodes.map(node => node.href || node.src)')
             self.assertTrue(urls)
             for url in urls:
-                self.assertIn('?v=studio23', url)
+                self.assertIn('?v=studio24', url)
 
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
