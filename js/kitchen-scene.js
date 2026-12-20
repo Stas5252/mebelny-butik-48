@@ -1035,7 +1035,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         box(cabinet,0,y+.82,0,w-.032,.035,d,face);
         box(cabinet,0,y+1.41,0,w-.032,.035,d,face);
         door(0,y+.41,w-.020,.80);
-        door(0,y+1.74,w-.020,.64);
+        door(0,y+1.42+(h-1.433)/2,w-.020,h-1.433);
         handle(w*.34,y+.66,.18,true);handle(w*.34,y+1.58,.18,true);
       } else if (type === 'drying') {
         for (const height of [y+.16,y+.42]) {
@@ -1064,11 +1064,11 @@ window.createKitchenScene = function (host, onLost, edit) {
         door(0,y+h/2,w*.93,.65,glass,d/2+.023);
         for (let i=-2;i<=2;i++) box(cabinet,0,y+h/2+i*.11,d/2+.034,w*.82,.014,.01,steel);
       } else if (type === 'oven' || type === 'ovenOnly') {
-        door(0,y+.07,w-.012,.128,face);
-        ovenAt(y+.141);
+        door(0,y+(h-.606)/2,w-.012,h-.619,face);
+        ovenAt(y+h-.606);
       } else if (type === 'fridge') {
         door(0,y+.352,w-.012,.691,face);
-        door(0,y+1.398,w-.012,1.336,face);
+        door(0,y+.73+(h-.737)/2,w-.012,h-.737,face);
         box(cabinet,0,y+.714,d/2+.004,w-.018,.025,.018,dark);
         for (const offset of [.7,.728]) box(cabinet,0,y+offset,d/2+.016,w-.015,.006,.009,steel);
         handle(w*.36,y+.485,.31,true);

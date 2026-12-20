@@ -184,11 +184,14 @@
   const shelfDefaults = {base:1,cabinet:2,shelves:2,tall:5,openBase:1,openTall:5,glassUpper:2,glassTall:5,glassBase:1};
   const openTypes = new Set(['shelves','openBase','openTall','wineBase','wineUpper']);
   const wineColumns = m => Math.floor((m.width-18)/108);
+  // Height taken from a floor cabinet by the plinth and, for base cabinets, the worktop.
+  const trim = (kind,finish) => kind === 'lower' || kind === 'tall' ?
+    (+finish?.plinthHeight || 100)+3+(kind === 'lower' ? +finish?.topThickness || 38 : 0) : 0;
   function solidFrontArea(m,finish) {
     const kind = category(m);
     if (kind === 'furniture' || openTypes.has(m.type) || m.type.startsWith('glass') ||
         ['drying','bar','radius','wine'].includes(m.type) || standalone(m,finish)) return 0;
-    const height = moduleHeight(m)-({lower:141,upper:0,tall:103})[kind];
+    const height = moduleHeight(m)-trim(kind,finish);
     const cut = {oven:619,ovenOnly:619,ovenTower:610,duoTower:1000,niche:633,microwave:404,appliance:404}[m.type] || 0;
     return m.width*(height-cut)/1e6;
   }
@@ -200,10 +203,10 @@
     color:m.front?.color ?? (category(m) === 'upper' ? upperColor(finish) : finish.color)
   });
   const customTypes = new Set([...Object.keys(shelfDefaults),'drawers','drawers2','drawers4','bottle']);
-  const innerHeight = m => moduleHeight(m)-({lower:141,upper:0,tall:103})[category(m)]-36;
-  const maxShelves = m => Math.min(9,Math.floor((innerHeight(m)-100)/118));
-  const standardShelves = m => Math.min(shelfDefaults[m.type],maxShelves(m));
-  const shelfCount = m => m.shelves ?? standardShelves(m);
+  const innerHeight = (m,finish = state.finish) => moduleHeight(m)-trim(category(m),finish)-36;
+  const maxShelves = (m,finish) => Math.max(0,Math.min(9,Math.floor((innerHeight(m,finish)-100)/118)));
+  const standardShelves = (m,finish) => Math.min(shelfDefaults[m.type],maxShelves(m,finish));
+  const shelfCount = (m,finish) => Math.min(m.shelves ?? 9,standardShelves(m,finish) < (m.shelves ?? 0) ? maxShelves(m,finish) : m.shelves ?? standardShelves(m,finish));
   function storageSpec(m) {
     if (!own(shelfDefaults,m.type)) return '';
     const n = shelfCount(m), columns = m.divider ? 2 : 1;
@@ -523,7 +526,7 @@
         .map(([k]) => [k,m.front[k]]));
       if (Object.keys(front).length && supportsCustomFront(m,s.finish)) item.front = front;
       if (own(shelfDefaults,m.type)) {
-        if (Number.isInteger(m.shelves) && m.shelves >= 0 && m.shelves <= maxShelves(m)) item.shelves = m.shelves;
+        if (Number.isInteger(m.shelves) && m.shelves >= 0 && m.shelves <= maxShelves(m,s.finish)) item.shelves = m.shelves;
         if (m.divider === true) item.divider = true;
       }
       if (m.locked === true) item.locked = true;
@@ -1640,7 +1643,7 @@
     const checks = [];
     for (const m of s.modules) {
       const kind = category(m), w = m.width, name = moduleName(m,s.finish);
-      const low = kind === 'upper' ? 1455 : kind === 'furniture' ? 0 : 103;
+      const low = kind === 'upper' ? 1455 : kind === 'furniture' ? 0 : trim('tall',s.finish);
       const high = (kind === 'upper' ? low : 0)+moduleHeight(m);
       bodies.push({...box(s,m,moduleDepth(m)),id:m.id,name,low,high});
       if (kind === 'furniture' || standalone(m,s.finish)) continue;
@@ -1649,7 +1652,7 @@
       const split = hinged.has(m.type) && w >= 600 && !['cornerUpper','niche'].includes(m.type);
       const radius = drawer ? Math.min(500,moduleDepth(m)-50) : w/(split ? 2 : 1)-10;
       const reach = s.finish.handles === 'push' ? 0 : s.finish.handles === 'gola' && kind !== 'tall' && !m.type.startsWith('glass') ? 15 : 42;
-      const top = high-(kind === 'lower' ? 38 : 0);
+      const top = high-(kind === 'lower' ? +s.finish.topThickness || 38 : 0);
       const glass = m.type.startsWith('glass');
       const vertical = kind === 'tall' || glass;
       const side = s.finish.grip === 'vertical' && !vertical && hinged.has(m.type) && s.finish.handles !== 'gola';
@@ -1665,7 +1668,7 @@
         bodies.push({...frame.world(grip.start,0,width,depth),id:m.id,name:'Ручка: '+name,low:grip.low,high:grip.high});
       };
       if (['oven','ovenOnly','ovenTower','duoTower'].includes(m.type)) {
-        handle(w/2,(w-19)*.83,kind === 'tall' ? 1177 : 686,24,67);
+        handle(w/2,(w-19)*.83,kind === 'tall' ? 1177 : top-164,24,67);
       }
       if (!reach) continue;
       if (drawer && m.type !== 'bottle') {
@@ -1694,7 +1697,7 @@
       check.blocks = bodies.filter(body => {
         const overlaps = (bottom,upper) => body.low < upper && body.high > bottom;
         if (body.id === m.id || !overlaps(low,top)) return false;
-        if (m.type === 'niche' && !overlaps(low+10,low+810) && !overlaps(low+1420,low+2060)) return false;
+        if (m.type === 'niche' && !overlaps(low+10,low+810) && !overlaps(low+1420,top-13)) return false;
         const b = frame.local(body);
         if (b.z+b.d <= 0 || b.z >= radius+reach) return false;
         const atHeight = grip => body.low < grip.high && body.high > grip.low;
@@ -2385,7 +2388,7 @@
     const modules = project.modules.map(m => ({
       ...m,
       locked:undefined,
-      shelves:m.shelves === standardShelves(m) ? undefined : m.shelves,
+      shelves:m.shelves === standardShelves(m,project.finish) ? undefined : m.shelves,
       front:solidFrontArea(m,project.finish) ? m.front : undefined
     }));
     const {lowerDepth,upperDepth} = initial.finish;
