@@ -1088,8 +1088,9 @@
     const m = current();
     if (!m) return;
     const widths = catalog[m.type][2];
-    const width = step < 0 ? widths.filter(n => n < m.width).at(-1) : widths.find(n => n > m.width);
-    if (width) edit({width});
+    const key = turned(m) ? 'depth' : 'width';
+    const width = step < 0 ? widths.filter(n => n < m[key]).at(-1) : widths.find(n => n > m[key]);
+    if (width) edit({[key]:width});
   }
   function swap(type) {
     const m = current();
