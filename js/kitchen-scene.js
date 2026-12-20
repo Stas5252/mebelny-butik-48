@@ -795,6 +795,8 @@ window.createKitchenScene = function (host, onLost, edit) {
       room.add(cabinet);
       const front = m.front ?? {color:upper ? palette.upperColor : s.finish.color,tint:upper ? palette.upper : palette.front};
       const face = facadeMaterial(front.color,front.tint,front.facade);
+      const corpus = {white:'#f1efe9',oak:'#c9a878',graphite:'#3a3c3d'}[s.finish.corpus];
+      const shell = corpus ? mat(corpus,.7) : face;
       if (selected===m.id) {
         const bounds = new T.BoxGeometry(w+.008,h+.018,d+.07);
         outline=new T.LineSegments(new T.EdgesGeometry(bounds),new T.LineBasicMaterial({color:0xe7b765,transparent:true,opacity:.88}));
@@ -861,7 +863,7 @@ window.createKitchenScene = function (host, onLost, edit) {
       if (m.wineColumns) {
         const columns = m.wineColumns, stepX = (w-.024)/columns, stepY = (h-.024)/6;
         box(cabinet,0,y+h/2,-d/2+.009,w-.036,h,.018,walnut);
-        for (const yy of [y+.009,y+h-.009]) box(cabinet,0,yy,0,w-.036,.018,d,face);
+        for (const yy of [y+.009,y+h-.009]) box(cabinet,0,yy,0,w-.036,.018,d,shell);
         for (let i=1;i<columns;i++) box(cabinet,-w/2+.012+i*stepX,y+h/2,0,.012,h-.036,d-.004,walnut);
         for (let j=1;j<6;j++) box(cabinet,0,y+.012+j*stepY,0,w-.036,.012,d,walnut);
         const bottles = [];
@@ -883,7 +885,7 @@ window.createKitchenScene = function (host, onLost, edit) {
         bottle(.017,.035,.03,clay);
         bottle(.011,.005,.011,walnut);
       } else if (showShelves || cutaway) {
-        const finish = m.open ? face : pale;
+        const finish = m.open ? shell : pale;
         box(cabinet,0,y+h/2,-d/2+.014,w-.036,h-.036,.012,walnut);
         for (const edge of [y+.009,y+h-.009]) box(cabinet,0,edge,0,w-.036,.018,d,finish);
         if (drawers) {
@@ -934,12 +936,10 @@ window.createKitchenScene = function (host, onLost, edit) {
       } else {
         box(cabinet,0,y+h/2,0,w-.005,h,d-.011,frameMat);
       }
-      const corpus = {white:'#f1efe9',oak:'#c9a878',graphite:'#3a3c3d'}[s.finish.corpus];
-      const shell = corpus ? mat(corpus,.7) : face;
       box(cabinet,-w/2+.009,y+h/2,0,.018,h,d,shell);
       if (type !== 'radius') box(cabinet,w/2-.009,y+h/2,0,.018,h,d,shell);
       if (!upper && type !== 'bar') box(cabinet,0,.055,-.038,w-.008,.102,d-.096,plinth);
-      if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,face);
+      if (row === 'island') box(cabinet,0,y+h/2,-d/2+.009,w,h,.018,shell);
       if (!upper && !tall && type!=='sink' && (row !== 'island' || !s.islandWorktop)) horizontal(cabinet,0,m.height-.019,.011,w,d+.022);
       function door(cx,cy,fw,fh,material=face,zpos=d/2+.010) {
         if (material !== face || m.profile === 'plain') {
