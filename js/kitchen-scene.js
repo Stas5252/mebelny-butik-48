@@ -56,7 +56,7 @@ window.createKitchenScene = function (host, onLost, edit) {
     return nearest?.axis ? nearest : null;
   }
   function placeAtPointer(event) {
-    const height = edit.placing();
+    const height = edit.placing?.();
     if (!height) return;
     const line = pointerRay(event);
     const hit = pick(event);
@@ -76,7 +76,7 @@ window.createKitchenScene = function (host, onLost, edit) {
   },true);
   canvas.addEventListener('pointerdown',(event) => {
     if (!event.isPrimary || event.button !== 0 || pointer) return;
-    if (edit.placing()) {
+    if (edit.placing?.()) {
       placementTap = {id:event.pointerId,x:event.clientX,y:event.clientY};
       canvas.setPointerCapture(event.pointerId);
       event.stopImmediatePropagation();
@@ -779,7 +779,8 @@ window.createKitchenScene = function (host, onLost, edit) {
       cabinet.rotation.y=row==='left' ? Math.PI/2 : row==='right' ? -Math.PI/2 : row==='island' ? Math.PI : 0;
       cabinet.translateZ(-inset/2);
       room.add(cabinet);
-      const face = facadeMaterial(m.front.color,m.front.tint,m.front.facade);
+      const front = m.front ?? {color:upper ? palette.upperColor : s.finish.color,tint:upper ? palette.upper : palette.front};
+      const face = facadeMaterial(front.color,front.tint,front.facade);
       if (selected===m.id) {
         const bounds = new T.BoxGeometry(w+.008,h+.018,d+.07);
         outline=new T.LineSegments(new T.EdgesGeometry(bounds),new T.LineBasicMaterial({color:0xe7b765,transparent:true,opacity:.88}));

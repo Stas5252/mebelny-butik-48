@@ -163,6 +163,30 @@ class KitchenPlannerTests(unittest.TestCase):
         expect(page.locator('#plan [data-module]')).to_have_count(1)
         expect(page.locator('#quick-name')).to_contain_text('Тумба под посудомойку')
 
+    def test_scene_supports_cached_controller_without_individual_fronts(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+
+        def legacy_controller(route):
+            response = route.fetch()
+            body = response.text().replace('placing:() =>', 'unusedPlacement:() =>').replace(
+                'scene.build({...s', 'parts.forEach(m => delete m.front); scene.build({...s')
+            route.fulfill(response=response, body=body)
+
+        context.route('**/js/kitchen-3d.js*', legacy_controller)
+        page = self.open_planner(context)
+        page.locator('#dismiss-hint').click()
+        page.locator('#view3d').click()
+        canvas = page.locator('#scene canvas')
+        expect(canvas).to_be_visible(timeout=30000)
+        expect(page.locator('#view3d')).to_have_attribute('aria-pressed','true')
+        for path in ('kitchen-3d.css', 'kitchen-3d.js', 'kitchen-scene.js'):
+            urls = page.locator(f'[href*="{path}"],[src*="{path}"]').evaluate_all(
+                'nodes => nodes.map(node => node.href || node.src)')
+            self.assertTrue(urls)
+            for url in urls:
+                self.assertIn('?v=studio23', url)
+
     def test_plan_ready_while_engine_and_settings_are_pending(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
