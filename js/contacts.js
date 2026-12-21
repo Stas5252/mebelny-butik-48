@@ -35,19 +35,46 @@
     if(target) target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
   window.openContactDraft=function(url){ window.location.href=url; };
-  window.prepareContactProject=function(text){
+  function resizeProjectSummary(){
+    var box=document.getElementById('projectSummary');
+    var field=document.getElementById('projectText');
+    if(!box || box.hidden || !field) return;
+    field.style.height='auto';
+    field.style.height=(field.scrollHeight+2)+'px';
+  }
+  window.addEventListener('resize',resizeProjectSummary);
+  const channels = form ? Array.from(form.querySelectorAll('[name="channel"]')) : [];
+  function contactChannels(){
+    return channels.filter(field=>field.checked).map(field=>field.value).join(', ');
+  }
+  function projectText(){
+    return description ? description+(contactChannels()?'\n• Способ связи: '+contactChannels():'') : '';
+  }
+  function updateFurniture(){
+    var other=form.elements.furniture.value==='Другое';
+    form.elements.comment.required=other;
+    form.elements.comment.placeholder=other?'Укажите, какая мебель нужна':'Размеры, сроки, пожелания (необязательно)';
+    if(form.elements.furniture.value!=='Кухня'){
+      description='';
+      document.getElementById('projectSummary').hidden=true;
+      document.getElementById('projectText').value='';
+    }
+  }
+  window.prepareContactProject=function(text,channel){
     if(sending){scrollToContact();return;}
     requestId='';
     description=String(text).slice(0,4000);
     contactDraft='';
     document.getElementById('downloadContactDraft').hidden=true;
     document.getElementById('mainFormStatus').textContent='';
-    var comment=form && form.elements.comment;
-    if(comment) comment.value=description;
+    form.elements.furniture.value='Кухня';
+    if(channel) channels.forEach(field=>{field.checked=channel.split(', ').includes(field.value);});
+    updateFurniture();
     var box=document.getElementById('projectSummary');
     var field=document.getElementById('projectText');
-    if(field) field.value=description;
+    if(field) field.value=projectText();
     if(box) box.hidden=false;
+    resizeProjectSummary();
     scrollToContact();
   };
   function refreshContactMode(){
@@ -82,6 +109,13 @@
   window.refreshContactMode=refreshContactMode;
   refreshContactMode();
   if(form){
+    document.querySelectorAll('[data-furniture]').forEach(function(link){
+      link.addEventListener('click',function(){
+        if(sending) return;
+        form.elements.furniture.value=link.dataset.furniture;
+        form.elements.furniture.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+    });
     form.addEventListener('submit',async function(event){
       event.preventDefault();
       if(settings.requestsEnabled !== true) return;
@@ -92,16 +126,21 @@
       contactDraft='';
       document.getElementById('downloadContactDraft').hidden=true;
       var name=form.elements.name,phone=form.elements.phone,consent=form.elements.consent;
-      [name,phone,consent].forEach(function(field){field.removeAttribute('aria-invalid');});
+      var furniture=form.elements.furniture,channel=contactChannels(),comment=form.elements.comment;
+      [furniture,...channels,name,phone,comment,consent].forEach(function(field){field.removeAttribute('aria-invalid');});
+      if(!furniture.value){error('Выберите, какая мебель нужна.',furniture);return;}
+      if(!channel){error('Выберите хотя бы один способ связи: MAX или звонок.',channels[0]);return;}
+      if(furniture.value==='Другое' && !comment.value.trim()){error('Напишите в комментарии, какая мебель нужна.',comment);return;}
       if(!name.value.trim()){error('Укажите имя.',name);return;}
-      if(!/^[78]\d{10}$/.test(phone.value.replace(/\D/g,''))){error('Укажите телефон РФ: 11 цифр, начиная с +7 или 8.',phone);return;}
+      if(!/^\+?[0-9 ()\u00a0\u202f-]+$/.test(phone.value.trim()) || !/^[78]\d{10}$/.test(phone.value.replace(/\D/g,''))){error('Укажите телефон РФ без букв: 11 цифр, начиная с +7 или 8.',phone);return;}
       if(!consent.checked){error(contactEmail()?'Подтвердите отдельное согласие на обработку данных.':'Ознакомьтесь с проектом согласия и отметьте галочку для подготовки локального черновика.',consent);return;}
       var email=contactEmail();
-      var body='Заявка на мебель\nИмя: '+name.value.trim()+'\nТелефон: '+phone.value.trim()+'\n\n'+form.elements.comment.value.trim()+
-        (email?'\n\nСогласие на обработку персональных данных для ответа на обращение: подтверждено.':'\n\nЛокальный черновик. Получатель не настроен; временные документы необходимо дополнить. Ознакомление с проектом согласия: отмечено.')+
-        '\nРедакция согласия: '+settings.consentVersion+'.\nТекст: '+new URL('consent.html',location.href).href+
-        '\nДата подготовки письма: '+new Date().toISOString();
-      contactDraft=(email?'Кому: '+email+'\nТема: Заявка — Мебельный Бутик 48\n\n':'')+body;
+      var subject='Заявка: '+furniture.value+' — '+channel;
+      var quiz=description;
+      var body='Мебель: '+furniture.value+'\nСпособ связи: '+channel+'\nИмя: '+name.value.trim()+'\nТелефон: '+phone.value.trim()+
+        (comment.value.trim()?'\n\nКомментарий: '+comment.value.trim():'')+(quiz?'\n\n'+quiz:'')+
+        (email?'':'\n\nЛокальный черновик. Получатель не настроен; временные документы необходимо дополнить. Ознакомление с проектом согласия: отмечено.');
+      contactDraft=(email?'Кому: '+email+'\nТема: '+subject+'\n\n':'')+body;
       document.getElementById('downloadContactDraft').hidden=false;
       if(!email){
         status.textContent='Черновик подготовлен на вашем устройстве. Заявка не отправлена: email получателя пока не настроен. Сохраните черновик или позвоните нам.';
@@ -110,7 +149,9 @@
       var endpoint=requestEndpoint();
       if(endpoint){
         if(!requestId) requestId=newRequestId();
-        var payload={requestId:requestId,name:name.value.trim(),phone:phone.value.trim(),comment:form.elements.comment.value.trim(),consent:consent.checked,consentVersion:settings.consentVersion,website:form.elements.website?form.elements.website.value:''};
+        var payload={requestId:requestId,name:name.value.trim(),phone:phone.value.trim(),comment:comment.value.trim(),
+          furniture:furniture.value,channel:channel,quiz:quiz,
+          consent:consent.checked,consentVersion:settings.consentVersion,website:form.elements.website?form.elements.website.value:''};
         sending=true;form.setAttribute('aria-busy','true');
         var fields=Array.from(form.elements),disabled=fields.map(function(field){return field.disabled;});
         fields.forEach(function(field){field.disabled=true;});
@@ -131,12 +172,18 @@
         }
         return;
       }
-      var url='mailto:'+email+'?subject='+encodeURIComponent('Заявка — Мебельный Бутик 48')+'&body='+encodeURIComponent(body);
+      var url='mailto:'+email+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
       window.openContactDraft(url);
       status.textContent='Письмо подготовлено. Отправьте его в вашем почтовом приложении. Если приложение не открылось, сохраните черновик и отправьте его на '+email+' через свою почту.';
     });
     form.addEventListener('input',function(event){
       if(sending) return;
+      if(event.target===form.elements.furniture) updateFurniture();
+      if(channels.includes(event.target) && description){
+        channels.forEach(field=>field.removeAttribute('aria-invalid'));
+        document.getElementById('projectText').value=projectText();
+        resizeProjectSummary();
+      }
       requestId='';
       event.target.removeAttribute('aria-invalid');
       contactDraft='';
@@ -147,8 +194,23 @@
   var download=document.getElementById('downloadProject');
   if(download) download.addEventListener('click',function(){
     if(!description) return;
-    saveText(description,'mebelny-butik-48-project.txt');
+    saveText(projectText(),'mebelny-butik-48-project.txt');
   });
+  var copyPhone=document.getElementById('copy-contact-phone');
+  var copyStatus=document.getElementById('copy-contact-phone-status');
+  var phoneLink=copyPhone?.previousElementSibling;
+  if(copyStatus && phoneLink?.protocol==='tel:'){
+    copyPhone.hidden=false;
+    copyPhone.addEventListener('click',async function(){
+      var number=phoneLink.pathname;
+      try {
+        await navigator.clipboard.writeText(number);
+        copyStatus.textContent='Номер скопирован';
+      } catch {
+        copyStatus.textContent='Номер для звонка: '+number;
+      }
+    });
+  }
   var draftDownload=document.getElementById('downloadContactDraft');
   if(draftDownload) draftDownload.addEventListener('click',function(){
     if(contactDraft) saveText(contactDraft,'mebelny-butik-48-request.txt');
